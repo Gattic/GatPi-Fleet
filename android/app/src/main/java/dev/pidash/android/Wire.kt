@@ -54,6 +54,12 @@ data class Session(
     }
 }
 data class Ask(val id: Int, val question: String, val answer: String, val status: String, val error: String?, val cost: Double?)
+/** A decision the session waits on; [expiresAt] is when the host stops waiting for a remote answer. */
+data class Approval(val id: String, val title: String, val detail: String?, val since: Long, val expiresAt: Long) {
+    companion object {
+        fun parse(j: JSONObject) = Approval(j.getString("id"), j.getString("title"), j.text("detail"), j.getLong("since"), j.getLong("expiresAt"))
+    }
+}
 /** One tool run from the selected session's recent tools; [arguments] and [result] are bounded by the host. */
 data class Tool(
     val name: String, val detail: String, val arguments: String?, val result: String?,
@@ -65,7 +71,7 @@ data class Tool(
     val duration: Long? get() = endedAt?.let { (it - startedAt).coerceAtLeast(0) }
 }
 /** [prompts] are the session's earlier prompts to recall, oldest first. [allModels] is the host's full catalogue when the session is scoped to fewer models. */
-data class Detail(val session: Session, val prompt: String?, val prompts: List<String>, val reply: String?, val suggestion: String?, val error: String?, val models: List<String>, val asks: List<Ask>, val tools: List<Tool>, val roadmap: Roadmap? = null, val context: SessionContext? = null, val allModels: List<String> = emptyList()) {
+data class Detail(val session: Session, val prompt: String?, val prompts: List<String>, val reply: String?, val suggestion: String?, val error: String?, val models: List<String>, val asks: List<Ask>, val tools: List<Tool>, val roadmap: Roadmap? = null, val context: SessionContext? = null, val allModels: List<String> = emptyList(), val approvals: List<Approval> = emptyList()) {
     companion object {
         fun parse(j: JSONObject) = Detail(Session.parse(j), j.text("lastPrompt"), j.getJSONArray("prompts").let { a -> (0 until a.length()).map(a::getString) },
             j.text("lastSaid"), j.text("suggestion"), j.text("error"),
@@ -78,7 +84,9 @@ data class Detail(val session: Session, val prompt: String?, val prompts: List<S
             j.optJSONObject("roadmap")?.let(Roadmap::parse),
             j.optJSONObject("context")?.let(SessionContext::parse),
             // A host that predates the field offers no models beyond the session's own list.
-            j.optJSONArray("allModels")?.let { a -> (0 until a.length()).map(a::getString) } ?: emptyList())
+            j.optJSONArray("allModels")?.let { a -> (0 until a.length()).map(a::getString) } ?: emptyList(),
+            // Additive: a host without approvals simply has none pending.
+            j.optJSONArray("approvals")?.objects()?.map(Approval::parse) ?: emptyList())
     }
 }
 /** [host] is a remote host of the gateway's pi-dash, or null for the gateway's own machine. */
