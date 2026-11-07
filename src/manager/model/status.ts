@@ -54,6 +54,9 @@ export function deriveStatus(input: StatusInput, now: number): Status {
 	if (input.exitedAt !== undefined) return { kind: "exited", label: "exited", since: input.exitedAt };
 	if (!bridge) return { kind: "unbridged", label: "no bridge" };
 	if (!input.connected) return { kind: "connecting", label: "reconnecting" };
+	// A tool call is blocked until someone decides, so the board must point at the session that waits.
+	const approvals = bridge.approvals ?? [];
+	if (approvals.length) return { kind: "needs-you", label: approvals.length === 1 ? "approval" : `${approvals.length} approvals`, since: approvals[0].since };
 	if (bridge.phase === "working") {
 		if (bridge.rateLimited && now - bridge.rateLimited.at < RATE_LIMIT_MS) return { kind: "rate-limited", label: "429 rate limited", since: bridge.rateLimited.at };
 		// Remote inference, compaction and continuation can be silent with no local CPU.

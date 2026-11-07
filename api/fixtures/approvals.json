@@ -1,0 +1,79 @@
+{
+  "id": "178464e5ea5f1f1ac96e9627b16da774",
+  "revision": "564fcbfafa7433d8080146d1316bed7d",
+  "label": "project",
+  "project": "/project",
+  "status": {
+    "kind": "needs-you",
+    "label": "2 approvals",
+    "since": 1700000000000
+  },
+  "attentionKey": "178464e5ea5f1f1ac96e9627b16da774:needs-you:1700000000000",
+  "connected": true,
+  "model": null,
+  "thinking": null,
+  "contextPercent": null,
+  "plan": null,
+  "resources": null,
+  "usage": {
+    "tokens": 0,
+    "cost": 0
+  },
+  "commands": {
+    "prompt": null,
+    "ask": null,
+    "abort": null,
+    "shutdown": null,
+    "compact": null,
+    "rename": null,
+    "model": null,
+    "thinking": null,
+    "reload": null,
+    "new": null,
+    "restart": "Restart requires a saved conversation",
+    "suggest": null,
+    "dismiss": "Only exited sessions can be dismissed",
+    "approval": null
+  },
+  "roadmap": null,
+  "lastPrompt": null,
+  "slashCommands": [
+    {
+      "name": "model",
+      "description": "Switch the session's model",
+      "argumentHint": "<provider/modelId>",
+      "source": "builtin"
+    },
+    {
+      "name": "skill:commit",
+      "description": "Commit work",
+      "argumentHint": null,
+      "source": "skill"
+    }
+  ],
+  "context": null,
+  "prompts": [],
+  "lastSaid": null,
+  "suggestion": null,
+  "error": null,
+  "models": [],
+  "allModels": [],
+  "tools": [],
+  "asks": [],
+  "approvals": [
+    {
+      "id": "approval-3f1c9a",
+      "title": "Policy approval required",
+      "detail": "bash: rm -rf build\noutside-repo-write: /tmp/report",
+      "since": 1700000000000,
+      "expiresAt": 1700000300000
+    },
+    {
+      "id": "approval-9a0207",
+      "title": "Allow tool call?",
+      "detail": null,
+      "since": 1700000010000,
+      "expiresAt": 1700000310000
+    }
+  ]
+}

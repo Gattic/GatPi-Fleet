@@ -254,6 +254,39 @@
           {
             "type": "object",
             "required": [
+              "kind",
+              "id",
+              "decision"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "approval"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "\\S"
+              },
+              "decision": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "accept"
+                  },
+                  {
+                    "type": "string",
+                    "const": "deny"
+                  }
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
               "kind"
             ],
             "properties": {

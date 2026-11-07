@@ -208,6 +208,43 @@ export interface AskRun {
 /** How many asks a session keeps. */
 export const MAX_ASKS = 10;
 
+/** A decision on a pending approval; `timeout` means the requester stopped waiting for one. */
+export type ApprovalDecision = "accept" | "deny" | "timeout";
+
+/** A decision a session's extension waits on: published to the dashboard and phone until answered or expired. */
+export interface PendingApproval {
+	id: string;
+	/** Short question, e.g. "Policy approval required". */
+	title: string;
+	/** What the requester wants to do, control-stripped and bounded by the requester. */
+	detail?: string;
+	since: number;
+	/** When the requester stops waiting for a remote answer. */
+	expiresAt: number;
+}
+
+/** How many approvals a session publishes at once. */
+export const MAX_APPROVALS = 8;
+
+/**
+ * Published by an extension that needs a human decision. The bridge publishes the request as a pending
+ * approval and calls `respond` once with the answer, or with "timeout" when the request expires. A bridge
+ * that can deliver the request sets `handled` before returning; otherwise the requester asks locally.
+ */
+export const APPROVAL_REQUEST_EVENT = "approval:request";
+export interface ApprovalRequestData {
+	request: { id: string; title: string; detail?: string; timeoutMs: number };
+	respond: (decision: ApprovalDecision) => void;
+	/** Set by the bridge when it took the request; false/absent means the requester must ask locally. */
+	handled?: boolean;
+}
+
+/** Published by a requester that resolved its approval another way (e.g. at the desktop); the bridge drops it. */
+export const APPROVAL_SETTLE_EVENT = "approval:settle";
+export interface ApprovalSettleData {
+	id: string;
+}
+
 /** How many earlier prompts a session offers to recall, as many as pi's editor history. */
 export const MAX_PROMPTS = 100;
 
@@ -338,6 +375,8 @@ export interface SessionState extends SessionIdentity {
 	slashCommands: SlashCommand[];
 	/** Side questions asked since the session started in this process, the last MAX_ASKS, oldest first. */
 	asks: AskRun[];
+	/** Approvals the session is waiting on, oldest first; absent when none are pending. */
+	approvals?: PendingApproval[];
 }
 
 /** Top-level field replacement; `null` clears a field. */
@@ -366,7 +405,9 @@ export type Command =
 	| { kind: "model"; provider: string; id: string }
 	| { kind: "thinking"; level: ThinkingLevel }
 	/** Acknowledged once the answer starts; one ask at a time. */
-	| { kind: "ask"; question: string };
+	| { kind: "ask"; question: string }
+	/** Answers one pending approval by its id; unknown or expired ids are refused. */
+	| { kind: "approval"; id: string; decision: "accept" | "deny" };
 
 export type ClientMessage = { type: "command"; id: number; target: SessionIdentity; command: Command };
 

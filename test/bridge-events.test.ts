@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import piDashBridge from "../src/bridge/index.ts";
-import { emptyUsage, LineDecoder, MAX_PROMPTS, MAX_SUGGESTION_DIRECTION, socketPath, type BridgeMessage, type SessionState } from "../src/protocol/index.ts";
+import { type ApprovalRequestData, emptyUsage, LineDecoder, MAX_PROMPTS, MAX_SUGGESTION_DIRECTION, socketPath, type BridgeMessage, type SessionState } from "../src/protocol/index.ts";
 import { RecoveryJournal } from "../src/manager/recovery.ts";
 import { roadmapFixture } from "../scripts/roadmap-fixture.ts";
 
@@ -110,7 +110,51 @@ function startBridge(t: TestContext, entries: unknown[] = [], catalogue: { scope
 			await closed;
 		}
 	}
-	return { commands, sent, bus, command, handlers, snapshot, root, session, ctx, calls, setIdle: (value: boolean) => { idle = value; }, publish: (data: unknown) => bus.get("roadmap:changed")!(data) };
+	/** A client that stays connected, so the bridge can deliver approvals while the test observes its frames. */
+	async function stream() {
+		const socket = connect(socketPath(process.pid));
+		socket.setEncoding("utf8");
+		t.after(() => socket.destroy());
+		const iterator = socket.iterator({ destroyOnReturn: false });
+		const queue: BridgeMessage[] = [];
+		const decoder = new LineDecoder();
+		const next = async (): Promise<BridgeMessage> => {
+			while (!queue.length) {
+				const { value, done } = await iterator.next();
+				if (done) throw new Error("bridge closed");
+				queue.push(...(decoder.push(String(value)) as BridgeMessage[]));
+			}
+			return queue.shift()!;
+		};
+		const hello = await next();
+		assert.equal(hello.type, "hello");
+		const opened = await next();
+		assert.equal(opened.type, "snapshot");
+		const target = (opened as Extract<BridgeMessage, { type: "snapshot" }>).state;
+		// Frames that are not the one being awaited stay available for the next wait.
+		const seen: BridgeMessage[] = [];
+		async function take(match: (message: BridgeMessage) => boolean): Promise<BridgeMessage> {
+			for (let index = 0; index < seen.length; index++) if (match(seen[index])) return seen.splice(index, 1)[0];
+			for (;;) {
+				const message = await next();
+				if (match(message)) return message;
+				seen.push(message);
+			}
+		}
+		return {
+			target,
+			send: (command: object, id = 1) => socket.write(JSON.stringify({ type: "command", id, target, command }) + "\n"),
+			close: () => socket.destroy(),
+			next,
+			ack: async (id?: number) => take((message) => message.type === "ack" && (id === undefined || message.id === id)) as Promise<Extract<BridgeMessage, { type: "ack" }>>,
+			/** The approvals carried by the next patch that changes them. */
+			approvals: async () => {
+				const message = await take((frame) => frame.type === "patch" && "approvals" in frame.changes);
+				return (message as Extract<BridgeMessage, { type: "patch" }>).changes.approvals ?? undefined;
+			},
+		};
+	}
+	return { commands, sent, bus, command, handlers, snapshot, stream, root, session, ctx, calls, setIdle: (value: boolean) => { idle = value; }, publish: (data: unknown) => bus.get("roadmap:changed")!(data) };
 }
 
 test("a scoped session reports the models it could still switch to", async (t) => {
@@ -498,4 +542,92 @@ test("/new, /clear and /reload dispatch the bridge's idle-only commands after th
 	assert.equal((await command({ kind: "prompt", text: "/reload" })).ok, false);
 	assert.equal((await command({ kind: "prompt", text: "/new" })).ok, false);
 	assert.equal(sent.length, 3);
+});
+
+test("approvals are published only when a client can answer, and the decision reaches the requester once", async (t) => {
+	const { stream, bus } = startBridge(t);
+	const client = await stream();
+	const decisions: string[] = [];
+	const ask = (id: string, timeoutMs = 60_000) => {
+		const payload: ApprovalRequestData = { request: { id, title: "Policy approval required", detail: "bash: rm -rf build", timeoutMs }, respond: (decision) => decisions.push(decision) };
+		bus.get("approval:request")!(payload);
+		return payload;
+	};
+
+	assert.equal(ask("a1").handled, true);
+	const pending = await client.approvals();
+	assert.deepEqual(pending?.map((approval) => [approval.id, approval.title, approval.detail]), [["a1", "Policy approval required", "bash: rm -rf build"]]);
+	client.send({ kind: "approval", id: "a1", decision: "accept" });
+	assert.equal((await client.ack(1)).ok, true);
+	assert.deepEqual(decisions, ["accept"]);
+	assert.equal(await client.approvals(), undefined, "an answered approval leaves the pending list");
+
+	// An id that is no longer pending, or a decision the wire does not define, is refused without inventing one.
+	client.send({ kind: "approval", id: "a1", decision: "deny" }, 2);
+	const stale = await client.ack(2);
+	assert.equal(stale.ok, false);
+	assert.match(stale.error!, /no longer pending/);
+	ask("a2");
+	await client.approvals();
+	client.send({ kind: "approval", id: "a2", decision: "maybe" }, 3);
+	const invalid = await client.ack(3);
+	assert.equal(invalid.ok, false);
+	assert.match(invalid.error!, /unknown decision/);
+	client.send({ kind: "approval", id: "a2", decision: "deny" }, 4);
+	assert.equal((await client.ack(4)).ok, true);
+	assert.deepEqual(decisions, ["accept", "deny"]);
+	assert.equal(await client.approvals(), undefined);
+});
+
+test("a requester that answered at the desktop withdraws its request before it expires", async (t) => {
+	const { stream, bus } = startBridge(t);
+	const client = await stream();
+	const decisions: string[] = [];
+	const payload: ApprovalRequestData = { request: { id: "desktop", title: "Policy approval required", timeoutMs: 60_000 }, respond: (decision) => decisions.push(decision) };
+	bus.get("approval:request")!(payload);
+	assert.equal(payload.handled, true);
+	assert.equal((await client.approvals())?.length, 1);
+	bus.get("approval:settle")!({ id: "desktop" });
+	assert.equal(await client.approvals(), undefined, "the withdrawn request leaves the pending list");
+	assert.deepEqual(decisions, [], "withdrawing is not a decision and must not answer the requester again");
+	bus.get("approval:settle")!({ id: "desktop" });
+	bus.get("approval:settle")!({});
+});
+
+test("an unanswered approval expires at the requester's deadline and leaves the session", async (t) => {
+	const { stream, bus } = startBridge(t);
+	const client = await stream();
+	const decisions: string[] = [];
+	bus.get("approval:request")!({
+		request: { id: "short", title: "Allow tool call?", timeoutMs: 400 },
+		respond: (decision: string) => decisions.push(decision),
+	} satisfies ApprovalRequestData);
+	assert.equal((await client.approvals())?.length, 1);
+	assert.equal(await client.approvals(), undefined, "the bridge stops waiting at the requester's deadline");
+	assert.deepEqual(decisions, ["timeout"]);
+});
+
+test("requests a bridge cannot deliver are left for the requester's own UI", async (t) => {
+	const { stream, bus } = startBridge(t);
+	const client = await stream();
+	const emit = (request: ApprovalRequestData["request"], respond: (decision: string) => void = () => undefined) => {
+		const payload: ApprovalRequestData = { request, respond };
+		bus.get("approval:request")!(payload);
+		return payload;
+	};
+	// No id, no title, an unusable deadline, an over-long id, and the bounded queue full.
+	assert.equal(emit({ id: "", title: "x", timeoutMs: 1000 }).handled, undefined);
+	assert.equal(emit({ id: "b1", title: "  ", timeoutMs: 1000 }).handled, undefined);
+	assert.equal(emit({ id: "b2", title: "x", timeoutMs: 0 }).handled, undefined);
+	assert.equal(emit({ id: "b3", title: "x", timeoutMs: 11 * 60_000 }).handled, undefined);
+	assert.equal(emit({ id: "c".repeat(81), title: "x", timeoutMs: 1000 }).handled, undefined);
+	for (let index = 0; index < 8; index++) assert.equal(emit({ id: `full-${index}`, title: "x", timeoutMs: 60_000 }).handled, true);
+	assert.equal(emit({ id: "full-8", title: "x", timeoutMs: 60_000 }).handled, undefined, "a full queue falls back instead of dropping an approval");
+	assert.equal(emit({ id: "full-0", title: "x", timeoutMs: 60_000 }).handled, undefined, "an id already pending is not taken twice");
+	assert.equal((await client.approvals())?.length, 8);
+
+	// With nobody connected there is no answer surface, so the requester must ask locally.
+	client.close();
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	assert.equal(emit({ id: "offline", title: "x", timeoutMs: 60_000 }).handled, undefined);
 });
