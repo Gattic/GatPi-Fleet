@@ -1,6 +1,12 @@
 #!/usr/bin/env sh
-# Node >= 22.19 runs the TypeScript sources directly (type stripping).
+# Runs the dashboard from dist/, the sources with their types already stripped (scripts/build.ts),
+# built here first when it is missing or a source is newer. Run from src/, Node would strip the
+# types itself, with a compiler that then stays in the dashboard's process: about 20 MB.
+root=$(dirname "$(readlink -f "$0")")/..
+if [ ! -e "$root/dist/.built" ] || [ -n "$(find "$root/src" "$root/scripts/build.ts" -newer "$root/dist/.built" | head -n 1)" ]; then
+	node "$root/scripts/build.ts" || exit
+fi
 # The dashboard's garbage is short-lived: the strings of the next frame, a few MB per second. By
 # default V8 grows the young generation to about 28 MB for it; with 4 MB semi-spaces (about one
 # scavenge per second) it stays at 8 MB.
-exec node --max-semi-space-size=4 "$(dirname "$(readlink -f "$0")")/../src/dashboard/main.ts" "$@"
+exec node --max-semi-space-size=4 "$root/dist/dashboard/main.js" "$@"

@@ -1,5 +1,8 @@
 node_modules/
 
+# The sources with their types stripped (scripts/build.ts); bin/pi-dash rebuilds it as needed
+dist/
+
 # pi harness runtime state for this project (roadmap, traces, memories, caches)
 .pi/
 .codegraph/

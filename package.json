@@ -28,6 +28,7 @@
     "server": "node src/server/main.ts",
     "check:android": "cd android && ./gradlew --no-daemon --max-workers=2 testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest",
     "api:generate": "node scripts/export-api.ts",
+    "build": "node scripts/build.ts",
     "check": "tsc -p tsconfig.json",
     "test": "node --test --test-reporter=spec 'test/*.test.ts'",
     "test:e2e": "node --test --test-reporter=spec 'test/e2e/*.test.ts'"

@@ -96,7 +96,9 @@ one to put it at the start of the draft.
 ## Requirements
 
 - Linux (`/proc`, cgroup v2), Node ≥ 22.19 (runs the TypeScript sources directly), GNU screen,
-  `flock` (util-linux) for shared Anthropic usage polling.
+  `flock` (util-linux) for shared Anthropic usage polling. `pi-dash` itself runs from `dist/`, the
+  sources with their types already stripped, which it builds on its first start and again
+  whenever a source is newer: stripping them as it loads them would cost the dashboard about 20 MB.
 - pi ≥ 1.0 with the bridge extension installed (below).
 - Remote hosts (optional): key-based ssh from this machine, and on the host GNU screen, pi, and
   Node ≥ 22.19 on its login PATH or under `~/.nvm` (see [Remote hosts](#remote-hosts)).
@@ -433,6 +435,7 @@ notification delivery.
 
 ```sh
 npm run check      # tsc (strict, type stripping compatible)
+npm run build      # dist/: the sources with their types stripped; pi-dash runs this itself when a source is newer
 npm test           # unit, attribution (real processes / systemd units) and render tests
 npm run test:e2e   # real interactive pi in a detached screen with a local scripted model; real pi-dash TUI quota renewal and session menu
 ```
