@@ -1,9 +1,9 @@
 # pi-dash — Plan 7: TUI redesign and reorganization
 
-Status: **implemented** on the branch `feat/tui-redesign`, with decisions D1–D6 accepted as
-written. Results, what differs from the design below, and the two steps that are left outside the
-branch (the relay 8 rollout to the remote hosts, and the cost check against the real fleet that
-needs it) are in §18. Written against pi-dash at `01e9e51`, from the source of
+Status: **implemented** (branch `feat/tui-redesign`), with decisions D1–D6 accepted as written,
+and relay 8 rolled out to the nine remote hosts. One acceptance figure is not met: the CPU budget
+of §14.4, which the code before the redesign does not meet either (§18.3). Results, what differs
+from the design below, and the rollout are in §18. Written against pi-dash at `01e9e51`, from the source of
 `src/dashboard/ui`, the six screenshots then in `screenshots/linux-tui`, and the owner's
 page-by-page feedback (quoted in §2).
 
@@ -787,7 +787,7 @@ before) and `npm run test:e2e` 49 (44 before), on real pi sessions in tmux.
 | O5 | done | "O5": 40 milestones with the 31st active |
 | O6 | done | "O6": 20 runs, control sequences, the cut notice, follow |
 | O7 | done | "O7" |
-| O8 | done on this machine; remote hosts after the rollout (§18.4) | `test/work.test.ts` (records, bounds, log, monitor, page); `test/relay.test.ts` for `work` / `workLog` through an in-process relay and their refusals |
+| O8 | done | `test/work.test.ts` (records, bounds, log, monitor, page); `test/relay.test.ts` for `work` / `workLog` through an in-process relay and their refusals; the real hosts in §18.4 |
 | O9 | done | "O9" |
 | O10 | done; a session shows it after its `/reload` | "O10"; `test/context.test.ts` for sums and bounds; `npm run api:generate` leaves `api/` unchanged |
 | O11 | done | `test/roadmap-view.test.ts`: the 300-entry roadmap, folds, jumps, filters, sanitizing |
@@ -825,10 +825,25 @@ an empty configuration (no remote hosts, no logins), the main page at 160×50, m
 | CPU | 4.54 / 2.88 / 2.30 % | 4.76 / 2.86 / 2.43 % | see below |
 | Frame, fixture main page 212×50 (`scripts/bench-render.ts`) | 0.40–0.43 ms | 0.44–0.47 ms | within 20 % of M0: met |
 
-- **CPU is at parity with M0 (1.03×, 0.99–1.06 per run), but the absolute figure of the plan,
-  under 2 % of a core, is not shown.** The sessions that were live during the measurement were
-  busy, and M0 itself measured 2.3–5.4 % over the day. The run the plan names, against the real fleet, cannot
-  be repeated before the rollout of §18.4: the nine hosts would be offline in M9.
+- Without remote hosts, CPU is at parity with M0 (1.03×, 0.99–1.06 per run).
+- **Against the real fleet the CPU budget of §14.4, under 2 % of a core, is not met, and M0 does
+  not meet it either.** After the rollout of §18.4, with the owner's configuration and logins,
+  ten machines online and eight sessions of which four were working, main page at 160×50:
+
+  | | M0 (`01e9e51`) | M9 | Budget |
+  |---|---|---|---|
+  | Memory, mean of minutes 2–12 | 117.2 and 117.8 MB (`73152a7`) | 115.6 MB (118.4 at most) | under 150 MB, within 5 MB of M0: met |
+  | Memory, side by side after 4 minutes | 115.6 MB | 116.2 MB | |
+  | CPU, minutes 2–12 | not measured then | 8.4 % | under 2 %: **not met** |
+  | CPU, side by side over the same 3 minutes | 8.6 % | 9.2 % (1.07×) | under 2 %: **not met by either** |
+
+  M0 for the side-by-side run is `01e9e51` with its relay version set to 8 in a scratch copy, so
+  that it can talk to the hosts; nothing else differs. A profile of M9 puts about 4 points of a
+  core in drawing the page ten times a second while a session works (1.6 in the session table's
+  rows, which are unchanged, 1.0 in the dock, 0.6 in the host grid, which is drawn again whenever
+  one of nine hosts sends a sample), 1.0 in sampling this machine's processes, and the rest in
+  the terminal library's own pass over the frame. The 2 % of §14.4 was not a measured figure and
+  is not within reach of this page as it draws today; what it should be is the owner's decision.
 - Two costs were found and removed by the check. `Number.toLocaleString` in one constant loaded
   ICU's number formats, 4.5 MB of file-backed memory. Truncating a cell costs about 34 µs, and
   the dock truncates more cells than the reply preview did: CPU was 1.16× M0 until `fit` kept the
@@ -836,13 +851,21 @@ an empty configuration (no remote hosts, no logins), the main page at 160×50, m
 - The dock's roadmap, context and tool rows are drawn when their object changes, not on every
   frame (`src/dashboard/ui/memo.ts`), and the host grid when a sample or a second does.
 
-### 18.4 Left outside the branch
+### 18.4 Rollout
 
-1. **Relay 8 on the nine hosts (D6).** A dashboard and a relay must be the same version, so the
-   rollout is one sitting after the branch is merged: restart pi-dash and the gateway, then
-   `pi-dash-host add HOST` for each host. That replaces the host's install and does not touch
-   its running pi sessions; the bridge protocol is unchanged (version 8), so they stay connected.
-   Until then `work` and `workLog` are verified against an in-process relay only.
-2. **The cost run against the real fleet**, after 1.
+1. **Relay 8 on the nine hosts (D6): done on 2026-11-30**, from the branch, with
+   `pi-dash-host add HOST` one host at a time. Every host answers a relay 8 controller. On the
+   three hosts that had bridged pi sessions, each session kept its process (the same pid and
+   start time before and after) and its screen. `work` and `workLog` answer on every host and
+   refuse a log outside their sessions' projects; on a host with a real project `work` returned
+   50 records, and `workLog` the size of the log on disk for the six jobs compared.
+2. **The controllers follow the hosts.** A controller and a relay of different versions do not
+   talk, and a controller that was already running keeps a link only until it reconnects. So
+   pi-dash on the owner's machine restarts from the merged `main`; the gateway, which runs on
+   another machine from its own checkout, is updated there and restarted; and the install
+   through which the gateway reaches the owner's machine is updated from the gateway's machine
+   with `pi-dash-host add`.
 3. A session publishes the second level of its context (O10) once it has loaded the new bridge:
-   `/reload` in it, at the owner's choice. Until then its panel says `needs /reload`.
+   `/reload` in it, at the owner's choice. Until then its panel says `needs /reload`. Three
+   remote sessions still run the bridge of protocol 7 from before this plan and show
+   `bridge v7: /reload it`, as they did before the rollout.
