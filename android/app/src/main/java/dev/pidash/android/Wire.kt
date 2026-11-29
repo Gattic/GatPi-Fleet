@@ -285,8 +285,11 @@ fun reduceFrame(old: Dashboard, frame: JSONObject, now: Long): Dashboard {
             // re-sends it, and replacing the page with a loading placeholder meanwhile is jarring.
             // A different gateway epoch or a session that no longer exists drops it (and the selection).
             val detail = old.detail?.takeIf { old.epoch == epoch && it.session.id == selectedSession?.id }
-            state = state.copy(sessions = sessions, selected = selectedSession?.id,
-                detail = if (selectedSession == null) null else detail?.copy(session = selectedSession),
+            // The overview omits the prompt's slash commands, so the retained detail keeps the ones its last
+            // detail frame sent: a summary-only refresh must not empty the composer's command menu.
+            val refreshed = if (selectedSession == null || detail == null) null
+                else detail.copy(session = selectedSession.copy(slashCommands = detail.session.slashCommands))
+            state = state.copy(sessions = sessions, selected = selectedSession?.id, detail = refreshed,
                 detailStale = detail != null && (old.detailStale || !old.connected))
         }
         "detail" -> if (frame.getString("id") == old.selected) state = state.copy(
