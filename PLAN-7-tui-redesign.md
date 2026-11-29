@@ -1,7 +1,10 @@
 # pi-dash — Plan 7: TUI redesign and reorganization
 
-Status: **proposed**. Nothing here is implemented. Written against pi-dash at `01e9e51`, from the
-source of `src/dashboard/ui`, the six screenshots in `screenshots/linux-tui`, and the owner's
+Status: **implemented** on the branch `feat/tui-redesign`, with decisions D1–D6 accepted as
+written. Results, what differs from the design below, and the two steps that are left outside the
+branch (the relay 8 rollout to the remote hosts, and the cost check against the real fleet that
+needs it) are in §18. Written against pi-dash at `01e9e51`, from the source of
+`src/dashboard/ui`, the six screenshots then in `screenshots/linux-tui`, and the owner's
 page-by-page feedback (quoted in §2).
 
 Scope: the terminal dashboard (`src/dashboard/ui`) and the data it needs from the manager, relay
@@ -767,3 +770,79 @@ Candidates that came up and were left out, so the scope stays what was asked:
   (as it does for the roadmap) instead of read from its files.
 - **Search** in the roadmap and in tool output.
 - The same pages on Android.
+
+## 18. Results
+
+Implemented in the order of §13. `npm run check` is clean; `npm test` passes 319 tests (288
+before) and `npm run test:e2e` 49 (44 before), on real pi sessions in tmux.
+
+### 18.1 Outcomes
+
+| Id | State | Evidence |
+|---|---|---|
+| O1 | done | `test/redesign.test.ts` "O1": 6 and 12 accounts at 80 / 100 / 140 / 212 columns |
+| O2 | done | "O2": 10 and 20 machines; no width removes a memory figure |
+| O3 | done | `test/pins.test.ts` against `test/fixtures/pins.json`, generated from `01e9e51` and not regenerated; "O3" for the overflow |
+| O4 | done | "O4" at 212×50, 150×40, 100×30 and 80×24 |
+| O5 | done | "O5": 40 milestones with the 31st active |
+| O6 | done | "O6": 20 runs, control sequences, the cut notice, follow |
+| O7 | done | "O7" |
+| O8 | done on this machine; remote hosts after the rollout (§18.4) | `test/work.test.ts` (records, bounds, log, monitor, page); `test/relay.test.ts` for `work` / `workLog` through an in-process relay and their refusals |
+| O9 | done | "O9" |
+| O10 | done; a session shows it after its `/reload` | "O10"; `test/context.test.ts` for sums and bounds; `npm run api:generate` leaves `api/` unchanged |
+| O11 | done | `test/roadmap-view.test.ts`: the 300-entry roadmap, folds, jumps, filters, sanitizing |
+| O12 | done | "every page fits every terminal size"; `test/e2e/pages.test.ts`; `test/app.test.ts` for tabs, `[` `]`, the mouse in every list, and the help; README and the six screenshots |
+| O13 | done | `test/pins.test.ts`: the usage frame at 100, 140 and 212 columns, both metrics |
+
+### 18.2 What differs from the design
+
+- **Quota strip.** An account whose reading failed is named at every width, with the provider's
+  reason while there is room (`anthropic#2 unknown · OAuth refresh required in Pi`): it is the one
+  quota state the owner has to act on. Only accounts that will never report are counted as
+  `+N no data`.
+- **Host grid.** The tightest tier is `m93% g62% v80%`: memory, GPU use and GPU memory in use. The
+  hosts table (`h`) drops load, cores and spend under 96 columns and puts an offline host's reason
+  in its row.
+- **Dock.** Three columns from 150 wide, two from 100, one below. The consumers card moves under
+  the roadmap when the middle column has fewer than 18 rows; a column that is too short shows its
+  first card cut rather than nothing.
+- **Tools workbench.** Under 100 columns the output pane is below the list and takes up to two
+  thirds of the height.
+- **Jobs.** A finished job's record does not name the session that started it, so ended jobs are
+  listed under the sessions of their project. The session column widens to 30 on a wide page.
+- **Help.** It scrolls, because it is longer than a 40-row terminal; `g` (Git) was missing from it
+  before and is listed now.
+
+### 18.3 Cost (§14.4)
+
+Measured with the dashboard of each revision side by side against the same live local sessions:
+an empty configuration (no remote hosts, no logins), the main page at 160×50, mean over seconds
+30–150 of three runs each.
+
+| | M0 (`01e9e51`) | M9 | Budget |
+|---|---|---|---|
+| Memory (RSS) | 90.1 / 91.3 / 92.0 MB | 89.5 / 91.9 / 92.3 MB | under 150 MB, within 5 MB of M0: met |
+| CPU | 4.54 / 2.88 / 2.30 % | 4.76 / 2.86 / 2.43 % | see below |
+| Frame, fixture main page 212×50 (`scripts/bench-render.ts`) | 0.40–0.43 ms | 0.44–0.47 ms | within 20 % of M0: met |
+
+- **CPU is at parity with M0 (1.03×, 0.99–1.06 per run), but the absolute figure of the plan,
+  under 2 % of a core, is not shown.** The sessions that were live during the measurement were
+  busy, and M0 itself measured 2.3–5.4 % over the day. The run the plan names, against the real fleet, cannot
+  be repeated before the rollout of §18.4: the nine hosts would be offline in M9.
+- Two costs were found and removed by the check. `Number.toLocaleString` in one constant loaded
+  ICU's number formats, 4.5 MB of file-backed memory. Truncating a cell costs about 34 µs, and
+  the dock truncates more cells than the reply preview did: CPU was 1.16× M0 until `fit` kept the
+  last 256 truncations (`src/dashboard/ui/format.ts`).
+- The dock's roadmap, context and tool rows are drawn when their object changes, not on every
+  frame (`src/dashboard/ui/memo.ts`), and the host grid when a sample or a second does.
+
+### 18.4 Left outside the branch
+
+1. **Relay 8 on the nine hosts (D6).** A dashboard and a relay must be the same version, so the
+   rollout is one sitting after the branch is merged: restart pi-dash and the gateway, then
+   `pi-dash-host add HOST` for each host. That replaces the host's install and does not touch
+   its running pi sessions; the bridge protocol is unchanged (version 8), so they stay connected.
+   Until then `work` and `workLog` are verified against an in-process relay only.
+2. **The cost run against the real fleet**, after 1.
+3. A session publishes the second level of its context (O10) once it has loaded the new bridge:
+   `/reload` in it, at the owner's choice. Until then its panel says `needs /reload`.
