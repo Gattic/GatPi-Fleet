@@ -141,6 +141,9 @@ export interface ToolRun {
 	isError?: boolean;
 }
 
+/** Characters of a tool run's arguments and of its result that a session publishes; a longer text ends in "…". */
+export const TOOL_TEXT_LIMIT = 4000;
+
 /** A slash command the session can run from a prompt; the name has no leading slash. */
 export interface SlashCommand {
 	name: string;
@@ -213,6 +216,32 @@ export interface ContextParts {
 }
 
 /**
+ * Second-level estimates of a session's context, from the same estimator as the parts: names and
+ * counts only, never prompt, reply or tool output text. Each list sums to its category.
+ */
+export interface ContextDetail {
+	/** Tool results by tool, largest first: at most CONTEXT_DETAIL_TOOLS names, then the rest as "other". */
+	toolResults: { tool: string; tokens: number; count: number }[];
+	/** Declared tools by the size of their schema, largest first, bounded like `toolResults`. */
+	toolSchemas: { tool: string; tokens: number }[];
+	/** How many tools the session declares. */
+	activeTools: number;
+	assistant: { text: number; thinking: number; toolCalls: number };
+	/** Injected context by the custom type of the extension that injected it: at most CONTEXT_DETAIL_SOURCES, then "other". */
+	injected: { source: string; tokens: number; count: number }[];
+	/** The largest single items, largest first, at most CONTEXT_DETAIL_LARGEST. `turnsAgo` counts user turns since. */
+	largest: { part: keyof ContextParts; tool?: string; tokens: number; turnsAgo: number }[];
+	/** Tokens of the conversation in the latest 5 turns, in turns 6 to 20, and in older ones. */
+	recency: { recent: number; middle: number; older: number };
+}
+
+export const CONTEXT_DETAIL_TOOLS = 8;
+export const CONTEXT_DETAIL_SOURCES = 6;
+export const CONTEXT_DETAIL_LARGEST = 5;
+/** The name of the row that sums what a bounded list of `ContextDetail` leaves out. */
+export const CONTEXT_DETAIL_OTHER = "other";
+
+/**
  * The breakdown of `SessionState.context`. `tokens`, `window` and `percent` stay pi's measurement;
  * the parts come from pi's chars/4 estimator, so `unattributed` is a real residual, not noise to hide.
  */
@@ -229,6 +258,8 @@ export interface ContextBreakdown {
 	compactAt: number | null;
 	/** Context tokens of the latest requests, oldest first, at most 32. */
 	history: number[];
+	/** Absent from older bridges. */
+	detail?: ContextDetail;
 	at: number;
 }
 

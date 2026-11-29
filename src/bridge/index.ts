@@ -30,6 +30,7 @@ import {
 	socketPath,
 	THINKING_LEVELS,
 	TIMELINE_MS,
+	TOOL_TEXT_LIMIT,
 	type TimelineEntry,
 	type TimelineState,
 	type ToolRun,
@@ -48,8 +49,6 @@ const USAGE_MINUTES = 120;
 const TEXT_LIMIT = 200;
 const DETAIL_LIMIT = 80;
 /** Bounded tool input/output kept for the selected session's tool details, never in overview broadcasts. */
-const TOOL_ARGS_LIMIT = 4000;
-const TOOL_RESULT_LIMIT = 4000;
 const SAID_LIMIT = 32_000;
 const SUGGESTION_LIMIT = 2000;
 /** Characters of prompt history: a few pasted logs must not make every session update large. */
@@ -126,11 +125,11 @@ function truncate(text: string, limit: number): string {
 
 /** The call's arguments as JSON, so the phone can show what the tool was asked to do. */
 function toolArguments(args: unknown): string {
-	return args === undefined ? "" : truncate(JSON.stringify(args), TOOL_ARGS_LIMIT);
+	return args === undefined ? "" : truncate(JSON.stringify(args), TOOL_TEXT_LIMIT);
 }
 
 function toolResult(content: unknown): string {
-	return truncate(textOf(content).trim(), TOOL_RESULT_LIMIT);
+	return truncate(textOf(content).trim(), TOOL_TEXT_LIMIT);
 }
 
 /**

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { estimateTokens, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { computeContextBreakdown, contextHistory, HISTORY_LIMIT } from "../src/bridge/context.ts";
+import { breakdownProjection } from "../src/server/sessions.ts";
 
 type AgentMessage = Parameters<typeof estimateTokens>[0];
 type SystemMessage = Extract<AgentMessage, { role: "system" }>;
@@ -138,4 +139,80 @@ test("an empty projection still yields a complete, zeroed breakdown", () => {
 	assert.equal(breakdown.compactAt, null);
 	assert.deepEqual(breakdown.history, []);
 	assert.equal(breakdown.at, at);
+});
+
+function calling(text: string, thinking: string, tool: string, args: Record<string, string>): AgentMessage {
+	return { ...(assistant(text) as Extract<AgentMessage, { role: "assistant" }>), content: [{ type: "thinking", thinking }, { type: "text", text }, { type: "toolCall", id: "call", name: tool, arguments: args }] };
+}
+
+function resultOf(tool: string, text: string): AgentMessage {
+	return { ...(toolResult(text) as Extract<AgentMessage, { role: "toolResult" }>), toolName: tool };
+}
+
+test("the second level sums to its categories: tool results by tool, schemas, the assistant's kinds, sources and recency", () => {
+	const messages = [
+		user("first question"),
+		calling("Looking.", "t".repeat(401), "read", { path: "a.ts" }),
+		resultOf("read", "r".repeat(801)),
+		injected("memory ".repeat(13)),
+		user("second question"),
+		calling("Running the tests now.", "plan the run", "bash", { command: "npm test" }),
+		resultOf("bash", "b".repeat(2003)),
+		bash("ls", "files ".repeat(31)),
+		summary("an earlier summary"),
+	];
+	const message = system("You are a careful assistant.", ["bash", "read", "roadmap_update"]);
+	const breakdown = computeContextBreakdown({ system: message, messages, usage: undefined, now: at });
+	const detail = breakdown.detail;
+	assert.ok(detail);
+	const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
+	assert.equal(sum(detail.toolResults.map((entry) => entry.tokens)), breakdown.parts.toolResults);
+	assert.deepEqual(detail.toolResults.map((entry) => [entry.tool, entry.count]), [["bash", 1], ["read", 1], ["user bash", 1]], "largest first; a command the user ran is named apart");
+	assert.equal(sum(detail.toolSchemas.map((entry) => entry.tokens)), breakdown.parts.tools);
+	assert.deepEqual(detail.toolSchemas.map((entry) => entry.tool), ["roadmap_update", "bash", "read"], "by the size of the declaration");
+	assert.equal(detail.activeTools, 3);
+	assert.equal(detail.assistant.text + detail.assistant.thinking + detail.assistant.toolCalls, breakdown.parts.assistant);
+	assert.ok(detail.assistant.thinking > detail.assistant.text && detail.assistant.toolCalls > 0);
+	assert.deepEqual(detail.injected, [{ source: "note", tokens: breakdown.parts.injected, count: 1 }]);
+	const conversation = breakdown.parts.injected + breakdown.parts.user + breakdown.parts.assistant + breakdown.parts.toolResults + breakdown.parts.summary;
+	assert.equal(detail.recency.recent + detail.recency.middle + detail.recency.older, conversation);
+	assert.deepEqual(detail.largest[0], { part: "toolResults", tool: "bash", tokens: estimateTokens(messages[6]), turnsAgo: 0 });
+	assert.deepEqual(detail.largest[1], { part: "toolResults", tool: "read", tokens: estimateTokens(messages[2]), turnsAgo: 1 }, "an item of the turn before is one turn ago");
+	assert.ok(detail.largest.length <= 5);
+	assert.deepEqual(Object.keys(breakdownProjection(breakdown)), ["parts", "unattributed", "totalBasis", "imageTokens", "counts", "compactAt"], "the gateway's projection lists its fields: the second level is not sent to the phone");
+});
+
+test("the second level is bounded, names what it leaves out as other, and carries no text of the conversation", () => {
+	const secret = "the-user-said-this";
+	const messages: AgentMessage[] = [];
+	for (let turn = 0; turn < 500; turn++) {
+		messages.push(user(`${secret} ${turn}`));
+		messages.push(calling(`${secret} reply`, `${secret} thought`, `tool-${turn % 40}`, { command: secret }));
+		messages.push(resultOf(`tool-${turn % 40}`, `${secret} ${"x".repeat(turn)}`));
+		messages.push({ ...(injected(`${secret} injected`) as Extract<AgentMessage, { role: "custom" }>), customType: `extension-${turn % 12}` });
+	}
+	assert.equal(messages.length, 2000);
+	const tools = Array.from({ length: 200 }, (_, index) => `tool-${index}-${"n".repeat(index % 80)}`);
+	const breakdown = computeContextBreakdown({ system: system(`${secret} prompt`, tools), messages, usage: undefined, now: at });
+	const detail = breakdown.detail;
+	assert.ok(detail);
+	assert.ok(JSON.stringify(detail).length <= 2048, `the detail is ${JSON.stringify(detail).length} characters`);
+	assert.ok(!JSON.stringify(detail).includes(secret), "names and counts only");
+	assert.equal(detail.toolResults.length, 9);
+	assert.equal(detail.toolResults.at(-1)?.tool, "other");
+	assert.equal(detail.toolResults.reduce((total, entry) => total + entry.count, 0), 500);
+	assert.equal(detail.toolResults.reduce((total, entry) => total + entry.tokens, 0), breakdown.parts.toolResults);
+	assert.equal(detail.toolSchemas.length, 9);
+	assert.equal(detail.toolSchemas.reduce((total, entry) => total + entry.tokens, 0), breakdown.parts.tools);
+	assert.ok(detail.toolSchemas.every((entry) => entry.tool.length <= 60), "a long name is cut");
+	assert.equal(detail.activeTools, 200);
+	assert.equal(detail.injected.length, 7);
+	assert.equal(detail.injected.reduce((total, entry) => total + entry.tokens, 0), breakdown.parts.injected);
+	assert.equal(detail.largest.length, 5);
+	assert.ok(detail.recency.older > detail.recency.middle && detail.recency.middle > detail.recency.recent, "500 turns: most of the context is old");
+});
+
+test("an empty projection has an empty second level", () => {
+	const detail = computeContextBreakdown({ messages: [], usage: undefined, now: at }).detail;
+	assert.deepEqual(detail, { toolResults: [], toolSchemas: [], activeTools: 0, assistant: { text: 0, thinking: 0, toolCalls: 0 }, injected: [], largest: [], recency: { recent: 0, middle: 0, older: 0 } });
 });
