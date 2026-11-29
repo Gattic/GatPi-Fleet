@@ -38,7 +38,7 @@ export function contextFixture() {
 			tokens: 40_000, window: 200_000, percent: 20,
 		}));
 		runtime.usage.apply({
-			type: "update", scanned: true, durationMs: 0, removed: [], changed: [
+			scanned: true, durationMs: 0, removed: [], changed: [
 				{
 					path: "/sessions/ended.jsonl", kind: "session", sessionId: "ended", cwd: "/home/user/dev/site",
 					name: "Fix the header", size: 1, mtimeMs: NOW - 2 * HOUR, offset: 1, hours: {},

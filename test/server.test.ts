@@ -538,7 +538,7 @@ test("usage is still indexing until this machine and every connected host have s
 	runtime.network.remote("up").status = { kind: "online", since: 1, hostname: "up" };
 	runtime.network.remote("down").status = { kind: "offline", since: 1, error: "unreachable" };
 	const report = () => usageReport(runtime, Date.UTC(2026, 0, 15, 12));
-	runtime.usage.apply({ type: "update", scanned: true, durationMs: 0, removed: [], changed: [] });
+	runtime.usage.apply({ scanned: true, durationMs: 0, removed: [], changed: [] });
 	assert.deepEqual([report().indexing, report().hosts.map((host) => host.indexing)], [true, [true, false]]);
 	runtime.usage.applyRemote("up", { reset: true, changed: [], removed: [], scanned: true });
 	assert.deepEqual([report().indexing, report().hosts.map((host) => host.indexing)], [false, [false, false]]);

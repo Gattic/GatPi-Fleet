@@ -61,7 +61,7 @@ function serve(): void {
 		},
 		onIncompatible: (pid, version) => write({ type: "incompatible", pid, version }),
 	});
-	// This host's usage, indexed in a worker so a first scan never delays the bridges. Updates go out as they
+	// This host's usage, indexed a few milliseconds at a time so a first scan does not hold up the bridges. Updates go out as they
 	// arrive: the first message replaces what an earlier relay of this host delivered.
 	let firstUsage = true;
 	let scanReported = false;
@@ -162,7 +162,7 @@ function serve(): void {
 	const stop = () => {
 		for (const timer of timers) clearInterval(timer);
 		hub.close();
-		void usage.close();
+		usage.close();
 		for (const file of peeks) {
 			try {
 				unlinkSync(file);

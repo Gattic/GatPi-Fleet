@@ -1,8 +1,14 @@
-// Main-thread view of the usage index maintained by the index worker.
-import { Worker } from "node:worker_threads";
-import type { FileUsage, IndexUpdate, ScanRequest, UsageBucket, UsageDelta } from "./types.ts";
+// The usage index: this machine's session files, indexed here, and the remote hosts' as their relays report them.
+import { type ScanResult, UsageIndexer } from "./indexer.ts";
+import type { FileUsage, IndexUpdate, UsageBucket, UsageDelta } from "./types.ts";
 
 const HOUR_MS = 3_600_000;
+/**
+ * A scan shares its thread with everything else its process does (drawing, input, the bridges), so it
+ * runs this long and then lets the event loop turn. A worker thread would spare the thread this
+ * work, but keeps a second JavaScript engine in memory: about 35 MB, for an index of under 1 MB.
+ */
+const SLICE_MS = 4;
 export const USAGE_RETENTION_MS = 30 * 86_400_000;
 
 export function emptyBucket(): UsageBucket {
@@ -70,13 +76,17 @@ export class UsageIndex {
 	scanned = false;
 	scanning = false;
 	lastScanMs = 0;
-	private worker?: Worker;
+	/** This machine's files; the entries it changes are these objects in `files`, updated in place. */
+	private indexer?: UsageIndexer;
+	/** The scan in progress. */
+	private task?: { steps: Generator<void, ScanResult>; startedAt: number };
+	private nextSlice?: NodeJS.Immediate;
 	/** Remote hosts whose relay has finished a scan of its session files. */
 	private readonly scannedHosts = new Set<string>();
 	/**
 	 * The views query the index on every frame, and walking the nested `hours` records allocates
 	 * per file each time (megabytes per frame for a fleet's files). Each file is flattened once
-	 * instead, when first queried; an update replaces the file and with it the list.
+	 * instead, when first queried, and again after an update to it.
 	 */
 	private readonly flat = new WeakMap<FileUsage, FileBuckets>();
 	private readonly options: UsageIndexOptions;
@@ -85,31 +95,65 @@ export class UsageIndex {
 		this.options = options;
 	}
 
+	/** Loads what the last run indexed, so usage shows before the first scan ends. */
 	start(): void {
-		this.worker = new Worker(new URL("./index-worker.ts", import.meta.url), { workerData: { cachePath: this.options.cachePath } });
-		this.worker.unref();
-		this.worker.on("message", (update: IndexUpdate) => this.apply(update));
-		this.worker.on("error", () => {
-			this.scanning = false;
-		});
+		this.indexer = new UsageIndexer(this.options.cachePath);
+		this.apply({ changed: this.indexer.load(), removed: [], scanned: false, durationMs: 0 });
 	}
 
+	/** Starts a scan unless one is running; `onUpdate` reports its result. */
 	scan(subagentCwds: readonly string[]): void {
-		if (!this.worker || this.scanning) return;
+		if (!this.indexer || this.scanning) return;
 		this.scanning = true;
-		const request: ScanRequest = { type: "scan", sessionRoot: this.options.sessionRoot, subagentCwds: [...subagentCwds], retentionMs: this.options.retentionMs };
-		this.worker.postMessage(request);
+		const request = { sessionRoot: this.options.sessionRoot, subagentCwds: [...subagentCwds], retentionMs: this.options.retentionMs };
+		this.task = { steps: this.indexer.steps(request), startedAt: Date.now() };
+		this.nextSlice = setImmediate(() => this.runSlice());
 	}
 
-	close(): Promise<number> | undefined {
-		return this.worker?.terminate();
+	close(): void {
+		clearImmediate(this.nextSlice);
+		// Ends the scan where it paused; that closes the file it was reading.
+		this.task?.steps.return({ changed: [], removed: [] });
+		this.task = undefined;
+		this.indexer = undefined;
+		this.scanning = false;
 	}
 
-	/** Load updates directly (used by tests without a worker). */
+	private runSlice(): void {
+		const { task, indexer } = this;
+		if (!task || !indexer) return;
+		const deadline = performance.now() + SLICE_MS;
+		let step: IteratorResult<void, ScanResult>;
+		try {
+			do step = task.steps.next();
+			while (!step.done && performance.now() < deadline);
+		} catch {
+			// A scan that fails must not take its process down; the next scan tries again.
+			this.task = undefined;
+			this.scanning = false;
+			return;
+		}
+		if (!step.done) {
+			this.nextSlice = setImmediate(() => this.runSlice());
+			return;
+		}
+		this.task = undefined;
+		const { changed, removed } = step.value;
+		// The cache only speeds up the next start. If it cannot be written (read-only home, full disk), the scan must
+		// still be reported, or usage would show as still indexing for good.
+		if (changed.length || removed.length) {
+			try {
+				indexer.save();
+			} catch {}
+		}
+		this.apply({ changed, removed, scanned: true, durationMs: Date.now() - task.startedAt });
+	}
+
+	/** Applies a change to this machine's files (tests apply theirs directly, without a scan). */
 	apply(update: IndexUpdate): void {
 		for (const file of update.changed) {
 			this.files.set(file.path, file);
-			// A caller that updates its file objects in place applies the same object again.
+			// The indexer updates its file objects in place, so a changed file is the same object again.
 			this.flat.delete(file);
 		}
 		for (const path of update.removed) this.files.delete(path);

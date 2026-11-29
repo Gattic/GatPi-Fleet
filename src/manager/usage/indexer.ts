@@ -6,20 +6,23 @@ import { type FileMeta, scanBuffer, type UsageRecord } from "./extract.ts";
 import type { FileUsage, ScanRequest } from "./types.ts";
 
 const CACHE_VERSION = 2;
-const CHUNK_BYTES = 8 * 1024 * 1024;
+/** One step of a scan reads this much (see `steps`): small, so that a step takes a millisecond or less. */
+const CHUNK_BYTES = 256 * 1024;
 const HOUR_MS = 3_600_000;
 
-interface Candidate {
-	path: string;
-	kind: FileUsage["kind"];
-	parentSessionId?: string;
+/**
+ * `name` inside `dir`. A scan names every session file there is, each time, and `join` allocates
+ * about 1 KB a call; `dir` is a normalized path here, so this is the same string.
+ */
+function inside(dir: string, name: string): string {
+	return dir.endsWith("/") ? dir + name : `${dir}/${name}`;
 }
 
 function listJsonl(dir: string): string[] {
 	try {
 		return readdirSync(dir)
 			.filter((name) => name.endsWith(".jsonl"))
-			.map((name) => join(dir, name));
+			.map((name) => inside(dir, name));
 	} catch {
 		return [];
 	}
@@ -29,7 +32,7 @@ function listDirs(dir: string): string[] {
 	try {
 		return readdirSync(dir, { withFileTypes: true })
 			.filter((entry) => entry.isDirectory())
-			.map((entry) => join(dir, entry.name));
+			.map((entry) => inside(dir, entry.name));
 	} catch {
 		return [];
 	}
@@ -60,10 +63,24 @@ function subagentParent(cwd: string, subagentId: string): string | undefined {
 	}
 }
 
+export interface ScanResult {
+	changed: FileUsage[];
+	removed: string[];
+}
+
+/** One scan's bookkeeping. */
+interface Scan {
+	cutoff: number;
+	changed: FileUsage[];
+	/** The entries whose files exist and are inside the retention window. */
+	seen: Set<FileUsage>;
+}
+
 export class UsageIndexer {
 	readonly files = new Map<string, FileUsage>();
 	private readonly cachePath: string | undefined;
 	private readonly parents = new Map<string, string | undefined>();
+	private readonly chunk = Buffer.allocUnsafe(CHUNK_BYTES);
 
 	constructor(cachePath?: string) {
 		this.cachePath = cachePath;
@@ -87,49 +104,37 @@ export class UsageIndexer {
 		renameSync(temp, this.cachePath);
 	}
 
-	scan(request: ScanRequest, now = Date.now()): { changed: FileUsage[]; removed: string[] } {
+	scan(request: ScanRequest, now = Date.now()): ScanResult {
+		const steps = this.steps(request, now);
+		let step = steps.next();
+		while (!step.done) step = steps.next();
+		return step.value;
+	}
+
+	/**
+	 * A scan in short steps (a directory checked, a chunk of a file indexed), for a caller that
+	 * shares its thread and pauses between them. A first scan reads every session file of the
+	 * retention window, which takes seconds. Every entry is whole at each step: its usage is that of
+	 * the bytes before its offset.
+	 */
+	*steps(request: ScanRequest, now = Date.now()): Generator<void, ScanResult> {
 		const cutoff = now - request.retentionMs;
 		const cutoffHour = Math.floor(cutoff / HOUR_MS);
-		const candidates: Candidate[] = [];
-		for (const dir of listDirs(request.sessionRoot)) {
-			for (const path of listJsonl(dir)) candidates.push({ path, kind: "session" });
-		}
+		const scan: Scan = { cutoff, changed: [], seen: new Set() };
+		for (const dir of listDirs(request.sessionRoot)) yield* this.scanDir(dir, "session", undefined, scan);
 		for (const cwd of request.subagentCwds) {
 			for (const dir of listDirs(join(cwd, ".pi", "subagents", "rpc-sessions"))) {
 				const id = dir.slice(dir.lastIndexOf("/") + 1);
 				if (!this.parents.has(dir)) this.parents.set(dir, subagentParent(cwd, id));
-				for (const path of listJsonl(dir)) candidates.push({ path, kind: "subagent", parentSessionId: this.parents.get(dir) });
+				yield* this.scanDir(dir, "subagent", this.parents.get(dir), scan);
 			}
+			yield;
 		}
 
-		const changed: FileUsage[] = [];
-		const seen = new Set<string>();
-		for (const candidate of candidates) {
-			let size: number;
-			let mtimeMs: number;
-			try {
-				({ size, mtimeMs } = statSync(candidate.path));
-			} catch {
-				continue;
-			}
-			if (mtimeMs < cutoff) continue;
-			seen.add(candidate.path);
-			let entry = this.files.get(candidate.path);
-			if (entry && entry.size === size && entry.mtimeMs === mtimeMs) continue;
-			if (!entry || size < entry.offset || !endsLineAt(candidate.path, entry.offset)) {
-				entry = { path: candidate.path, kind: candidate.kind, size: 0, mtimeMs: 0, offset: 0, hours: {} };
-				this.files.set(candidate.path, entry);
-			}
-			entry.parentSessionId = candidate.parentSessionId ?? entry.parentSessionId;
-			this.indexFile(entry, size, cutoff);
-			entry.size = size;
-			entry.mtimeMs = mtimeMs;
-			changed.push(entry);
-		}
-
+		const { changed, seen } = scan;
 		const removed: string[] = [];
 		for (const [path, entry] of this.files) {
-			if (!seen.has(path)) {
+			if (!seen.has(entry)) {
 				this.files.delete(path);
 				removed.push(path);
 				continue;
@@ -146,7 +151,41 @@ export class UsageIndexer {
 		return { changed, removed };
 	}
 
-	private indexFile(entry: FileUsage, size: number, cutoff: number): void {
+	/**
+	 * Checks the session files of one directory and indexes what was appended to them. A scan names
+	 * and checks every session file there is, thousands of them; nothing it makes for a file, its
+	 * path included, outlives that file's directory, so that all of it is collected young.
+	 */
+	private *scanDir(dir: string, kind: FileUsage["kind"], parentSessionId: string | undefined, scan: Scan): Generator<void> {
+		for (const path of listJsonl(dir)) {
+			let size: number;
+			let mtimeMs: number;
+			try {
+				({ size, mtimeMs } = statSync(path));
+			} catch {
+				continue;
+			}
+			if (mtimeMs < scan.cutoff) continue;
+			let entry = this.files.get(path);
+			if (entry && entry.size === size && entry.mtimeMs === mtimeMs) {
+				scan.seen.add(entry);
+				continue;
+			}
+			if (!entry || size < entry.offset || !endsLineAt(path, entry.offset)) {
+				entry = { path, kind, size: 0, mtimeMs: 0, offset: 0, hours: {} };
+				this.files.set(path, entry);
+			}
+			scan.seen.add(entry);
+			entry.parentSessionId = parentSessionId ?? entry.parentSessionId;
+			yield* this.indexFile(entry, size, scan.cutoff);
+			entry.size = size;
+			entry.mtimeMs = mtimeMs;
+			scan.changed.push(entry);
+		}
+		yield;
+	}
+
+	private *indexFile(entry: FileUsage, size: number, cutoff: number): Generator<void> {
 		const meta: FileMeta = { sessionId: entry.sessionId, cwd: entry.cwd, name: entry.name, firstPrompt: entry.firstPrompt };
 		const records: UsageRecord[] = [];
 		let fd: number;
@@ -156,14 +195,13 @@ export class UsageIndexer {
 			return;
 		}
 		try {
-			const chunk = Buffer.allocUnsafe(CHUNK_BYTES);
 			let position = entry.offset;
 			let carry = Buffer.alloc(0);
 			while (position < size) {
-				const read = readSync(fd, chunk, 0, Math.min(CHUNK_BYTES, size - position), position);
+				const read = readSync(fd, this.chunk, 0, Math.min(CHUNK_BYTES, size - position), position);
 				if (read <= 0) break;
 				position += read;
-				const data = carry.length ? Buffer.concat([carry, chunk.subarray(0, read)]) : chunk.subarray(0, read);
+				const data = carry.length ? Buffer.concat([carry, this.chunk.subarray(0, read)]) : this.chunk.subarray(0, read);
 				const consumed = scanBuffer(data, meta, records);
 				carry = Buffer.from(data.subarray(consumed));
 				for (const usage of records) {
@@ -187,14 +225,15 @@ export class UsageIndexer {
 					};
 				}
 				records.length = 0;
+				entry.offset = position - carry.length;
+				entry.sessionId = meta.sessionId;
+				entry.cwd = meta.cwd;
+				entry.name = meta.name;
+				entry.firstPrompt = meta.firstPrompt;
+				yield;
 			}
-			entry.offset = position - carry.length;
 		} finally {
 			closeSync(fd);
 		}
-		entry.sessionId = meta.sessionId;
-		entry.cwd = meta.cwd;
-		entry.name = meta.name;
-		entry.firstPrompt = meta.firstPrompt;
 	}
 }

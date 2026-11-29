@@ -201,7 +201,8 @@ export class ManagerRuntime {
 		this.listeners.clear();
 		this.hub.close();
 		for (const remote of this.network.remotes.values()) remote.close();
-		await Promise.all([this.usage.close(), this.quota.close()]);
+		this.usage.close();
+		await this.quota.close();
 	}
 
 	private sampleRemote(remote: RemoteHost): void {
