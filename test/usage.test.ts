@@ -3,9 +3,11 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { type FileMeta, scanBuffer, type UsageRecord } from "../src/manager/usage/extract.ts";
 import { UsageIndexer } from "../src/manager/usage/indexer.ts";
 import { ContextWindows } from "../src/manager/context/windows.ts";
+import type { FileUsage } from "../src/manager/usage/types.ts";
 import { UsageIndex } from "../src/manager/usage/usage-index.ts";
 
 const T0 = Date.parse("2026-10-03T10:00:00.000Z");
@@ -147,6 +149,17 @@ test("context windows stay unknown without a catalog and for unknown models", as
 	assert.equal(windows.window("nope/does-not-exist"), null);
 });
 
+test("context windows are the ones pi's own catalog gives each model", async () => {
+	const windows = new ContextWindows();
+	await windows.load();
+	const runtime = await ModelRuntime.create({ refreshOnCreate: false, allowModelNetwork: false });
+	const models = runtime.getModels();
+	assert.ok(models.length > 0, "pi ships a model catalog");
+	for (const model of models) {
+		assert.equal(windows.window(`${model.provider}/${model.id}`), runtime.getModel(model.provider, model.id)?.contextWindow, `${model.provider}/${model.id}`);
+	}
+});
+
 test("UsageIndex folds subagent usage into the parent session", () => {
 	const index = new UsageIndex({ sessionRoot: "", cachePath: "", retentionMs: 0, onUpdate: () => {} });
 	const hour = String(Math.floor(T0 / 3_600_000));
@@ -167,6 +180,26 @@ test("UsageIndex folds subagent usage into the parent session", () => {
 	assert.equal(index.byOwner(T0 - 1, "anthropic").get("parent")?.usage.cost, 3, "provider filter keeps only that provider's models");
 	assert.equal(index.subagentUsage(undefined, "parent").cost, 1.5);
 	assert.deepEqual(index.series(T0, T0 + 3_600_000, 1, "cost"), [3.5, 0]);
+});
+
+test("UsageIndex answers from a file's applied hours, within the asked range", () => {
+	const index = new UsageIndex({ sessionRoot: "", cachePath: "", retentionMs: 0, onUpdate: () => {} });
+	const HOUR = 3_600_000;
+	const hour = Math.floor(T0 / HOUR);
+	const bucket = (cost: number) => ({ tokens: cost * 1000, cost, cacheRead: 0, prompt: 0 });
+	const file: FileUsage = { path: "/a.jsonl", kind: "session", sessionId: "a", size: 1, mtimeMs: 1, offset: 1, hours: { [hour - 30]: { "p/m": bucket(1) }, [hour]: { "p/m": bucket(2), "p/n": bucket(4) } } };
+	const apply = () => index.apply({ type: "update", scanned: true, durationMs: 0, removed: [], changed: [file] });
+	apply();
+	assert.equal(index.total(0).cost, 7);
+	assert.equal(index.total(hour * HOUR).cost, 6, "hours before the range are left out");
+	assert.deepEqual(index.series((hour - 31) * HOUR, (hour - 30) * HOUR, 1, "cost"), [0, 1], "and so are hours after it");
+	assert.equal(index.total((hour + 1) * HOUR).cost, 0, "a file wholly outside the range adds nothing");
+
+	// An indexer in this process extends its file objects in place and reports them again.
+	file.hours[hour + 1] = { "p/m": bucket(8) };
+	apply();
+	assert.equal(index.total((hour + 1) * HOUR).cost, 8);
+	assert.deepEqual([...index.byModel(hour * HOUR)].map(([model, usage]) => [model, usage.cost]), [["p/m", 10], ["p/n", 4]]);
 });
 
 test("UsageIndex counts remote hosts' files beside this machine's without mixing them up", () => {

@@ -14,7 +14,9 @@ const record = (event: Record<string, unknown>) => {
 };
 let issued = 0;
 
-if (isMainThread) {
+// The dashboard's helper processes (the model catalog reader, a login renewal) load this preload too;
+// only the TUI's own lifecycle is the one under test.
+if (isMainThread && process.argv[1]?.endsWith("/src/dashboard/main.ts")) {
 	// `entry` proves which source tree actually ran.
 	record({ kind: "start", pid: process.pid, entry: process.argv[1] });
 	process.on("exit", (code) => record({ kind: "exit", code }));

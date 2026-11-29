@@ -38,6 +38,16 @@ test("charts render exactly the requested width", () => {
 	assert.deepEqual(stretch([1, 2], 5), [1, 1, 1, 2, 2], "a series covering the whole range spans the chart");
 });
 
+test("an activity lane column shows its slice's most frequent state", () => {
+	const { none, idle, waiting, working, error } = LANE;
+	assert.equal(strip(activityLane([working, working, idle, waiting, waiting, waiting], 2)), "█▒");
+	assert.equal(strip(activityLane([idle, working, working, idle], 1)), "░", "among equally frequent states the earlier one shows");
+	assert.equal(strip(activityLane([none, none, error, none], 1)), "▓", "time without a sample never outvotes a state");
+	assert.equal(strip(activityLane([none, none], 1)), " ");
+	assert.equal(strip(activityLane([working, idle], 5)), "   █░", "a short history fills the right end, one column per sample");
+	assert.equal(activityLane([], 3), "   ");
+});
+
 function state(pid: number, overrides: Partial<SessionState>): SessionState {
 	return {
 		pid,

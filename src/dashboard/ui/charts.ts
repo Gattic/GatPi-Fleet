@@ -102,26 +102,33 @@ const LANE_CELLS: Record<number, string> = {
 	[LANE.error]: theme.error("▓"),
 };
 
+const LANE_STATES = Object.keys(LANE_CELLS).length;
+
 /** Time lane: each column shows the most frequent state in its time slice. */
 export function activityLane(states: readonly number[], width: number): string {
 	if (width <= 0) return "";
+	// Fewer states than columns: one state per column, right-aligned.
+	const pad = width - states.length;
+	// Reused for every column: a lane is redrawn on each frame.
+	const counts = new Array<number>(LANE_STATES);
 	let out = "";
 	for (let column = 0; column < width; column++) {
-		const start = Math.floor((column * states.length) / width);
-		const end = Math.max(start + 1, Math.floor(((column + 1) * states.length) / width));
-		if (states.length < width && column < width - states.length) {
+		if (column < pad) {
 			out += " ";
 			continue;
 		}
-		const slice = states.length < width ? [states[column - (width - states.length)]] : states.slice(start, end);
-		const counts = new Map<number, number>();
-		for (const state of slice) counts.set(state, (counts.get(state) ?? 0) + 1);
+		const start = pad > 0 ? column - pad : Math.floor((column * states.length) / width);
+		const end = pad > 0 ? start + 1 : Math.max(start + 1, Math.floor(((column + 1) * states.length) / width));
+		counts.fill(0);
+		for (let index = start; index < end; index++) counts[states[index]]++;
+		// Among equally frequent states, the one that occurs first.
 		let best: number = LANE.none;
 		let bestCount = 0;
-		for (const [state, count] of counts) {
-			if (state !== LANE.none && count > bestCount) {
+		for (let index = start; index < end; index++) {
+			const state = states[index];
+			if (state !== LANE.none && counts[state] > bestCount) {
 				best = state;
-				bestCount = count;
+				bestCount = counts[state];
 			}
 		}
 		out += LANE_CELLS[best];

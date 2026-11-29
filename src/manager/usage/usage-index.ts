@@ -32,6 +32,31 @@ export function ownerKey(host: string | undefined, sessionId: string): string {
 	return qualified(host, sessionId);
 }
 
+/** One model's usage in one hour of a file. */
+interface HourBucket {
+	hour: number;
+	model: string;
+	bucket: UsageBucket;
+}
+
+/** A file's `hours` as one list, in their order, with the hours it spans. */
+interface FileBuckets {
+	first: number;
+	last: number;
+	buckets: HourBucket[];
+}
+
+function flatten(file: FileUsage): FileBuckets {
+	const flat: FileBuckets = { first: Number.POSITIVE_INFINITY, last: Number.NEGATIVE_INFINITY, buckets: [] };
+	for (const [hourKey, models] of Object.entries(file.hours)) {
+		const hour = Number(hourKey);
+		flat.first = Math.min(flat.first, hour);
+		flat.last = Math.max(flat.last, hour);
+		for (const [model, bucket] of Object.entries(models)) flat.buckets.push({ hour, model, bucket });
+	}
+	return flat;
+}
+
 export interface UsageIndexOptions {
 	sessionRoot: string;
 	cachePath: string;
@@ -48,6 +73,12 @@ export class UsageIndex {
 	private worker?: Worker;
 	/** Remote hosts whose relay has finished a scan of its session files. */
 	private readonly scannedHosts = new Set<string>();
+	/**
+	 * The views query the index on every frame, and walking the nested `hours` records allocates
+	 * per file each time (megabytes per frame for a fleet's files). Each file is flattened once
+	 * instead, when first queried; an update replaces the file and with it the list.
+	 */
+	private readonly flat = new WeakMap<FileUsage, FileBuckets>();
 	private readonly options: UsageIndexOptions;
 
 	constructor(options: UsageIndexOptions) {
@@ -76,7 +107,11 @@ export class UsageIndex {
 
 	/** Load updates directly (used by tests without a worker). */
 	apply(update: IndexUpdate): void {
-		for (const file of update.changed) this.files.set(file.path, file);
+		for (const file of update.changed) {
+			this.files.set(file.path, file);
+			// A caller that updates its file objects in place applies the same object again.
+			this.flat.delete(file);
+		}
 		for (const path of update.removed) this.files.delete(path);
 		if (update.scanned) {
 			this.scanning = false;
@@ -105,12 +140,21 @@ export class UsageIndex {
 		const first = Math.floor(sinceMs / HOUR_MS);
 		const last = Number.isFinite(untilMs) ? Math.floor(untilMs / HOUR_MS) : Number.POSITIVE_INFINITY;
 		for (const file of this.files.values()) {
-			for (const [hourKey, models] of Object.entries(file.hours)) {
-				const hour = Number(hourKey);
-				if (hour < first || hour > last) continue;
-				for (const [model, bucket] of Object.entries(models)) visit(file, hour, model, bucket);
+			const flat = this.bucketsOf(file);
+			if (flat.last < first || flat.first > last) continue;
+			for (const { hour, model, bucket } of flat.buckets) {
+				if (hour >= first && hour <= last) visit(file, hour, model, bucket);
 			}
 		}
+	}
+
+	private bucketsOf(file: FileUsage): FileBuckets {
+		let flat = this.flat.get(file);
+		if (!flat) {
+			flat = flatten(file);
+			this.flat.set(file, flat);
+		}
+		return flat;
 	}
 
 	total(sinceMs: number): UsageBucket {
@@ -184,7 +228,7 @@ export class UsageIndex {
 		const sum = emptyBucket();
 		for (const file of this.files.values()) {
 			if (file.kind !== "subagent" || file.host !== host || file.parentSessionId !== sessionId) continue;
-			for (const models of Object.values(file.hours)) for (const bucket of Object.values(models)) addBucket(sum, bucket);
+			for (const { bucket } of this.bucketsOf(file).buckets) addBucket(sum, bucket);
 		}
 		return sum;
 	}

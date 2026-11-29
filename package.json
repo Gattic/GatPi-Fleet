@@ -24,7 +24,7 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "start": "node src/dashboard/main.ts",
+    "start": "bin/pi-dash",
     "server": "node src/server/main.ts",
     "check:android": "cd android && ./gradlew --no-daemon --max-workers=2 testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest",
     "api:generate": "node scripts/export-api.ts",
