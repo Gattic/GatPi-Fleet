@@ -6,6 +6,7 @@ import { applyPatch, type Command, LineDecoder, PROTOCOL_VERSION, sameSession, t
 import { encodeRelay, type GpuSummary, parseRelayMessage, RELAY_VERSION, type RelayMessage, type RelayOp, type RelayOps, type RelayRequest } from "../../relay/protocol.ts";
 import { UncertainCommandError } from "../collectors/bridges.ts";
 import type { HostSample, Sample, SampleTarget } from "../collectors/procs.ts";
+import { Series } from "../model/series.ts";
 import { relayCommand } from "./hosts.ts";
 import type { RecoveryRecord } from "../recovery.ts";
 import type { UsageDelta } from "../usage/types.ts";
@@ -39,6 +40,8 @@ const REQUEST_TIMEOUT_MS = 30_000;
 /** ssh's connect timeout, a login shell and starting Node. */
 const HELLO_TIMEOUT_MS = 30_000;
 const RETRY_MS = { min: 5000, max: 60_000 };
+/** Five minutes of samples, one every two seconds. */
+const TREND_SAMPLES = 150;
 
 /** Remote text without terminal control sequences: it is drawn in this terminal. Keeps tabs and newlines. */
 function withoutControls(text: string): string {
@@ -69,6 +72,9 @@ export class RemoteHost {
 	status: HostStatus = { kind: "connecting", since: Date.now() };
 	/** From the latest sample. */
 	vitals?: { host: HostSample; gpu?: GpuSummary };
+	/** CPU and GPU use of the latest samples, for the trends among the hosts. */
+	readonly cpu = new Series(TREND_SAMPLES);
+	readonly gpu = new Series(TREND_SAMPLES);
 	private readonly events: RemoteEvents;
 	private readonly command: readonly string[];
 	private child?: ChildProcessWithoutNullStreams;
@@ -110,6 +116,8 @@ export class RemoteHost {
 	async sample(targets: SampleTarget[]): Promise<Sample> {
 		const wire = await this.request("sample", { targets });
 		this.vitals = { host: wire.host, gpu: wire.gpu };
+		this.cpu.push(wire.host.cpu);
+		this.gpu.push(wire.gpu?.utilization ?? Number.NaN);
 		this.interrupted = wire.interrupted;
 		// The relay reports the full set when it changed; until then the previous one still holds.
 		if (wire.dismissed) this.dismissed = new Set(wire.dismissed);

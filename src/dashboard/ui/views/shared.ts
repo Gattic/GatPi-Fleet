@@ -1,16 +1,16 @@
 import { visibleWidth } from "@earendil-works/pi-tui";
 import type { GpuMonitor } from "../../../manager/collectors/gpu.ts";
 import type { ContextWindows } from "../../../manager/context/windows.ts";
-import { providerLabel, type QuotaMonitor } from "../../../manager/collectors/quota.ts";
+import type { WorkMonitor } from "../../../manager/jobs/monitor.ts";
+import type { QuotaMonitor } from "../../../manager/collectors/quota.ts";
 import type { RemoteHost } from "../../../manager/remote/host.ts";
 import { PROTOCOL_VERSION } from "../../../protocol/index.ts";
 import { rowLabel, type SessionRow, type Store } from "../../../manager/model/store.ts";
 import { startOfToday } from "../../../manager/usage/report.ts";
 import type { UsageIndex } from "../../../manager/usage/usage-index.ts";
-import { gauge, planBar, sparkline } from "../charts.ts";
-import { fit, fitRight, fmtBytes, fmtCost, fmtDuration, fmtTokens, oneLine } from "../format.ts";
-import type { TextPane } from "../text-pane.ts";
-import { levelColor, type Paint, theme } from "../theme.ts";
+import { planBar } from "../charts.ts";
+import { fit, fitRight, fmtCost, fmtDuration, fmtTokens, oneLine } from "../format.ts";
+import { type Paint, theme } from "../theme.ts";
 
 export interface ViewContext {
 	store: Store;
@@ -21,6 +21,10 @@ export interface ViewContext {
 	windows: ContextWindows;
 	quota: QuotaMonitor;
 	gpu: GpuMonitor;
+	/** Records of the sessions' background work, polled while the jobs page is open. */
+	work: WorkMonitor;
+	/** This machine's short name, for its cell among the hosts. */
+	localName: string;
 	now: number;
 	/** Current spinner frame for working sessions. */
 	spinner: string;
@@ -33,14 +37,16 @@ export const MIN_MEM_SCALE = 4 * 1024 ** 3;
 /** CPU charts never scale below one core. */
 export const MIN_CPU_SCALE = 1;
 
-export type ViewName = "overview" | "detail" | "jobs" | "usage" | "context";
+export type ViewName = "overview" | "detail" | "jobs" | "usage" | "context" | "roadmap";
 
-const TABS: [ViewName, string][] = [
-	["overview", "sessions"],
-	["detail", "detail"],
-	["jobs", "jobs"],
-	["usage", "usage"],
-	["context", "context"],
+/** The pages in tab order, each with its label and the key that opens it. */
+export const TABS: readonly (readonly [view: ViewName, label: string, key: string])[] = [
+	["overview", "sessions", ""],
+	["detail", "detail", "⏎"],
+	["jobs", "jobs", "J"],
+	["usage", "usage", "u"],
+	["context", "context", "K"],
+	["roadmap", "roadmap", "o"],
 ];
 
 /** Pad a styled line to `width` and paint a background across it. */
@@ -79,116 +85,81 @@ export function field(label: string): string {
 	return ` ${theme.dim(fit(label, FIELD_WIDTH - 2))} `;
 }
 
-/** The latest reply as Markdown in up to `rows` lines; the label column shows how much is above and below. */
-export function saidPane(text: string | undefined, pane: TextPane, width: number, rows: number): string[] {
-	if (!text) return [fit(`${field("SAID")}${theme.dim("—")}`, width)];
-	pane.setText(text);
-	const view = pane.render(Math.max(1, width - FIELD_WIDTH), Math.max(1, rows));
-	const labels = view.lines.map((_, index): string => (index === 0 ? "SAID" : ""));
-	if (labels.length > 1 && view.above) labels[1] = `▲ ${view.above}`;
-	if (labels.length > 1 && view.below) labels[labels.length - 1] = `▼ ${view.below}`;
-	return view.lines.map((line, index) => fit(`${field(labels[index])}${line}`, width));
+/** Live background jobs and subagents across sessions. */
+function runningWork(rows: readonly SessionRow[]): number {
+	let count = 0;
+	for (const row of rows) if (row.exitedAt === undefined) count += row.resources?.background.length ?? 0;
+	return count;
 }
 
-export function titleBar(ctx: ViewContext, width: number, view: ViewName): string {
+interface TabBar {
+	text: string;
+	/** Columns of each tab, for the mouse. */
+	spans: { view: ViewName; start: number; end: number }[];
+}
+
+function tabBar(view: ViewName, keys: boolean, brand: boolean): TabBar {
+	let text = brand ? ` ${theme.bold(theme.indirect("pi-dash"))}  ` : " ";
+	const spans: TabBar["spans"] = [];
+	for (const [name, label, key] of TABS) {
+		const hint = keys && key ? ` ${key}` : "";
+		const start = visibleWidth(text);
+		text += name === view ? theme.chip(theme.bold(theme.text(` ${label}${hint} `))) : `${theme.dim(` ${label}`)}${theme.muted(hint)} `;
+		spans.push({ view: name, start, end: visibleWidth(text) });
+	}
+	return { text, spans };
+}
+
+/**
+ * The right of the title bar: sessions by state, running background work, today's spend and the clock.
+ * `level` 0 spells everything out, 1 keeps the figures without their words, 2 drops the spend, 3 the work too.
+ */
+function titleStatus(ctx: ViewContext, level: number): string {
 	const rows = ctx.store.ordered();
 	const working = rows.filter((row) => row.status.kind === "working" || row.status.kind === "rate-limited" || row.status.kind === "stalled").length;
 	const waiting = rows.filter((row) => row.status.kind === "needs-you").length;
 	const errors = rows.filter((row) => row.status.kind === "error").length;
-	// Narrow terminals get the counts without their words.
-	const counts = (long: boolean) =>
-		[
-			working ? theme.working(`${ctx.spinner} ${working}${long ? " working" : ""}`) : "",
-			waiting ? theme.waiting(`◆ ${waiting}${long ? " needs you" : ""}`) : "",
-			errors ? theme.error(`✖ ${errors}${long ? " error" : ""}`) : "",
-		]
-			.filter(Boolean)
-			.join(long ? "   " : "  ");
-	const clock = new Date(ctx.now).toTimeString().slice(0, 5);
-	const tabs = TABS.map(([name, label]) => (name === view ? theme.chip(theme.bold(theme.text(` ${label} `))) : theme.dim(` ${label} `))).join("");
-	const left = ` ${theme.bold(theme.indirect("pi-dash"))}  ${tabs}`;
-	let right = `${counts(true)}   ${theme.muted(clock)} `;
-	if (visibleWidth(left) + visibleWidth(right) >= width) right = `${counts(false)}  ${theme.muted(clock)} `;
-	const gap = Math.max(1, width - visibleWidth(left) - visibleWidth(right));
-	return background(left + " ".repeat(gap) + right, width, theme.bar);
-}
-
-export function quotaLines(ctx: ViewContext, width: number): string[] {
-	const accounts = ctx.quota.snapshot(ctx.now);
-	if (!accounts?.length) return [fit(`${field("QUOTA")}${theme.dim(accounts === null ? "unknown · logins unavailable" : "no logins")}`, width)];
-	return accounts.flatMap((account) => {
-		const provider = theme.text(providerLabel(account.provider));
-		if (!account.windows.length) return [fit(`${field("QUOTA")}${provider} ${theme.muted(account.status)} · ${theme.dim(account.message ?? "")}`, width)];
-		return account.windows.map((window) => {
-			const fresh = account.status === "fresh";
-			const left = Math.round(100 - window.usedPercent);
-			const paint = fresh ? levelColor(window.usedPercent / 100) : theme.dim;
-			const reset = window.resetAt === null ? "reset time not reported" : window.resetAt > ctx.now ? `↻ ${fmtDuration(window.resetAt - ctx.now)}` : "reset due";
-			return fit(`${field("QUOTA")}${provider} ${theme.muted(window.label)} ${gauge(left / 100, width >= 100 ? 10 : 6, paint)} ${paint(`${left}% left`)} ${theme.dim(reset)}${fresh ? "" : theme.waiting(" · stale")}`, width);
-		});
-	});
-}
-
-export function cooldownLine(ctx: ViewContext, width: number): string {
-	const cooldowns = ctx.quota.activeCooldowns(ctx.now);
-	const text = cooldowns === null ? theme.muted("unknown (state unavailable)") : cooldowns.length
-		? cooldowns.map(({ provider, until }) => `${theme.text(providerLabel(provider))} ${theme.waiting(fmtDuration(until - ctx.now))}`).join("   ")
-		: theme.dim("none recorded");
-	return fit(`${theme.dim(" COOLDOWN ")}${text}`, width);
-}
-
-export function hostLine(ctx: ViewContext, width: number): string {
-	const host = ctx.store.host;
-	const spark = width >= 120 ? 12 : width >= 100 ? 6 : 0;
-	const trend = (values: number[]) => (spark ? `${sparkline(values, spark, 1)} ` : "");
-	const parts: string[] = [];
+	const work = level < 3 ? runningWork(rows) : 0;
+	const long = level === 0;
 	const today = ctx.usage.total(startOfToday(ctx.now));
-	const hourly = ctx.usage.series(startOfToday(ctx.now), ctx.now, 1, "cost");
-	const todayText = ctx.usage.scanned || ctx.usage.files.size ? `${theme.muted(ctx.remotes.size ? "today (all)" : "today")} ${theme.text(`$${fmtCost(today.cost)}`)}${spark ? ` ${sparkline(hourly, Math.min(12, Math.max(1, hourly.length)))}` : ""}` : theme.dim("today …");
-	parts.push(`${theme.muted("cpu")} ${trend(ctx.store.hostCpu.last(spark * 15))}${theme.text(`${Math.round((host?.cpu ?? 0) * 100)}%`)}`);
-	if (host) parts.push(`${theme.muted("mem")} ${gauge(host.memUsed / Math.max(1, host.memTotal), width >= 120 ? 12 : 8)} ${theme.text(fmtBytes(host.memUsed))}${theme.dim(`/${fmtBytes(host.memTotal)}`)}`);
-	const gpu = ctx.store.gpu;
-	if (gpu && ctx.gpu.available) parts.push(`${theme.muted("gpu")} ${trend(ctx.store.gpuUtil.last(spark * 15))}${theme.text(`${Math.round(gpu.utilization * 100)}%`)}${spark ? ` ${theme.text(fmtBytes(gpu.memUsed))}${theme.dim(`/${fmtBytes(gpu.memTotal)}`)}` : ""}`);
-	parts.push(todayText);
-	return fit(`${field("HOST")}${parts.join(width >= 100 ? "    " : "   ")}`, width);
+	const spend = level >= 2 ? "" : ctx.usage.scanned || ctx.usage.files.size ? `${theme.text(`$${fmtCost(today.cost)}`)}${long ? theme.muted(" today") : ""}` : long ? theme.dim("today …") : "";
+	const parts = [
+		working ? theme.working(`${ctx.spinner} ${working}${long ? " working" : ""}`) : "",
+		waiting ? theme.waiting(`◆ ${waiting}${long ? " needs you" : ""}`) : "",
+		errors ? theme.error(`✖ ${errors}${long ? " error" : ""}`) : "",
+		work ? theme.indirect(`⚙ ${work}${long ? (work === 1 ? " job" : " jobs") : ""}`) : "",
+		spend,
+		theme.muted(new Date(ctx.now).toTimeString().slice(0, 5)),
+	].filter(Boolean);
+	return `${parts.join(long ? "   " : "  ")} `;
 }
 
-/** A remote host's link for pickers: online (and which machine), connecting, or offline and why. */
-export function hostStatusText(remote: RemoteHost, now: number): string {
-	const status = remote.status;
-	switch (status.kind) {
-		case "online":
-			return `online · ${status.hostname}`;
-		case "connecting":
-			return "connecting…";
-		case "offline":
-			return `offline ${fmtDuration(now - status.since)}: ${status.error}`;
+/** Tab keys go first when the bar is too narrow, then the words, the spend, the work count and the name. */
+const TITLE_STEPS: readonly (readonly [keys: boolean, level: number, brand: boolean])[] = [[true, 0, true], [true, 1, true], [false, 1, true], [false, 2, true], [false, 3, true], [false, 3, false]];
+
+function titleLayout(ctx: ViewContext, width: number, view: ViewName): { tabs: TabBar; status: string } {
+	let layout = { tabs: tabBar(view, true, true), status: "" };
+	for (const [keys, level, brand] of TITLE_STEPS) {
+		layout = { tabs: tabBar(view, keys, brand), status: titleStatus(ctx, level) };
+		if (visibleWidth(layout.tabs.text) + visibleWidth(layout.status) < width) break;
 	}
+	return layout;
 }
 
-/** One cell per remote host: link state, and CPU and memory while online (`detail`) or why it is offline. */
-function hostCell(remote: RemoteHost, now: number, detail: boolean): string {
-	const status = remote.status;
-	if (status.kind === "connecting") return `${theme.dim("…")} ${theme.muted(remote.name)}`;
-	if (status.kind === "offline") {
-		const why = detail ? `: ${oneLine(status.error).slice(0, 48)}` : "";
-		return `${theme.error("✖")} ${theme.muted(remote.name)} ${theme.dim(`offline ${fmtDuration(now - status.since)}${why}`)}`;
-	}
-	const vitals = remote.vitals?.host;
-	const load = detail && vitals ? ` ${theme.muted(`${Math.round(vitals.cpu * 100)}%`)} ${theme.dim(`${fmtBytes(vitals.memUsed)}/${fmtBytes(vitals.memTotal)}`)}` : "";
-	return `${theme.working("●")} ${theme.text(remote.name)}${load}`;
+export function titleBar(ctx: ViewContext, width: number, view: ViewName): string {
+	const { tabs, status } = titleLayout(ctx, width, view);
+	const gap = Math.max(1, width - visibleWidth(tabs.text) - visibleWidth(status));
+	return background(tabs.text + " ".repeat(gap) + status, width, theme.bar);
 }
 
-/** The remote hosts' links; undefined without remote hosts. */
-export function hostsLine(ctx: ViewContext, width: number): string | undefined {
-	const remotes = [...ctx.remotes.values()];
-	if (!remotes.length) return undefined;
-	let line = "";
-	for (const detail of [true, false]) {
-		line = `${field("HOSTS")}${remotes.map((remote) => hostCell(remote, ctx.now, detail)).join("   ")}`;
-		if (visibleWidth(line) <= width) break;
-	}
-	return fit(line, width);
+/** The tab drawn at column `x` of the title bar. */
+export function tabAt(ctx: ViewContext, width: number, view: ViewName, x: number): ViewName | undefined {
+	return titleLayout(ctx, width, view).tabs.spans.find((span) => x >= span.start && x < span.end)?.view;
+}
+
+/** The options of a page setting side by side, the active one as a chip. */
+export function chips<T extends string>(options: readonly T[], active: T, label: (option: T) => string = (option) => option): string {
+	return options.map((option) => (option === active ? theme.chip(theme.bold(theme.text(` ${label(option)} `))) : theme.dim(` ${label(option)} `))).join("");
 }
 
 /** Faint horizontal rule, optionally with a label after a short lead-in. */
@@ -281,12 +252,16 @@ export function backgroundBadge(row: SessionRow): string {
 	return [part(jobs, "j"), part(subagents, "s")].filter(Boolean).join(" ");
 }
 
+/** The session's live background jobs and subagents, each with its age. */
+export function backgroundItems(row: SessionRow, now: number): string[] {
+	const work = row.exitedAt === undefined ? (row.resources?.background ?? []) : [];
+	return work.map((item) => `${theme.muted(item.kind)} ${theme.text(item.label)} ${theme.dim(fmtDuration(now - item.startedAt))}`);
+}
+
 /** The session's background jobs and subagents with their age, when it has any. */
 export function backgroundLine(row: SessionRow, now: number, width: number): string | undefined {
-	const work = row.exitedAt === undefined ? (row.resources?.background ?? []) : [];
-	if (!work.length) return undefined;
-	const items = work.map((item) => `${theme.muted(item.kind)} ${theme.text(item.label)} ${theme.dim(fmtDuration(now - item.startedAt))}`);
-	return fit(`${field("BG")}${items.join(theme.faint("  ·  "))}`, width);
+	const items = backgroundItems(row, now);
+	return items.length ? fit(`${field("BG")}${items.join(theme.faint("  ·  "))}`, width) : undefined;
 }
 
 export function laneLegend(): string {

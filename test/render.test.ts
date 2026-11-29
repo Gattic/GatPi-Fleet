@@ -8,14 +8,16 @@ import { Store } from "../src/manager/model/store.ts";
 import { activityLane, gauge, planBar, sparkline, splitBar, stackedArea, stackedBar, stretch } from "../src/dashboard/ui/charts.ts";
 import { LANE } from "../src/manager/model/status.ts";
 import { AskView } from "../src/dashboard/ui/overlays.ts";
-import { TextPane } from "../src/dashboard/ui/text-pane.ts";
 import { theme } from "../src/dashboard/ui/theme.ts";
-import { renderDetail } from "../src/dashboard/ui/views/detail.ts";
-import { contextLines, contextRowCount, contextRows, renderContext } from "../src/dashboard/ui/views/context.ts";
-import { renderJobs } from "../src/dashboard/ui/views/jobs.ts";
+import { detailState, renderDetail } from "../src/dashboard/ui/views/detail.ts";
+import { contextRows, contextState, renderContext } from "../src/dashboard/ui/views/context.ts";
+import { contextLines } from "../src/dashboard/ui/views/context-parts.ts";
+import { jobsState, renderJobs } from "../src/dashboard/ui/views/jobs.ts";
 import { renderOverview } from "../src/dashboard/ui/views/overview.ts";
+import { renderRoadmap, roadmapState } from "../src/dashboard/ui/views/roadmap.ts";
 import type { ViewContext } from "../src/dashboard/ui/views/shared.ts";
 import { renderUsage } from "../src/dashboard/ui/views/usage.ts";
+import { WorkMonitor } from "../src/manager/jobs/monitor.ts";
 import { RemoteHost } from "../src/manager/remote/host.ts";
 import { UsageIndex } from "../src/manager/usage/usage-index.ts";
 import { type AskRun, emptyUsage, type SessionState } from "../src/protocol/index.ts";
@@ -47,6 +49,13 @@ test("an activity lane column shows its slice's most frequent state", () => {
 	assert.equal(strip(activityLane([working, idle], 5)), "   █░", "a short history fills the right end, one column per sample");
 	assert.equal(activityLane([], 3), "   ");
 });
+
+/** The main page's quota strip: its row, and the second one when it has it. */
+function quotaStrip(lines: readonly string[]): string {
+	const text = lines.map(strip);
+	const first = text.findIndex((line) => line.startsWith(" QUOTA"));
+	return text.slice(first, text.findIndex((line) => line.startsWith(" HOST"))).join("\n");
+}
 
 function state(pid: number, overrides: Partial<SessionState>): SessionState {
 	return {
@@ -90,7 +99,8 @@ function context(): ViewContext {
 	const quota = new QuotaMonitor("/nonexistent", "/nonexistent");
 	quota.providers = ["anthropic"];
 	quota.cooldowns = [];
-	return { store, remotes: new Map(), usage, windows: new ContextWindows(), quota, gpu: new GpuMonitor(), now: Date.now(), spinner: "⠹", selected: store.ordered()[0] };
+	const remotes = new Map<string, RemoteHost>();
+	return { store, remotes, usage, windows: new ContextWindows(), quota, gpu: new GpuMonitor(), work: new WorkMonitor({ store, remotes }), localName: "local", now: Date.now(), spinner: "⠹", selected: store.ordered()[0] };
 }
 
 test("views fit the terminal at 80, 100 and 140 columns and show each state", () => {
@@ -98,9 +108,11 @@ test("views fit the terminal at 80, 100 and 140 columns and show each state", ()
 	for (const width of [80, 100, 140]) {
 		for (const [name, lines] of [
 			["overview", renderOverview(ctx, width, 30)],
-			["detail", renderDetail(ctx, width, 40, new TextPane()).lines],
-			["jobs", renderJobs(ctx, width, 30, 0)],
+			["detail", renderDetail(ctx, width, 40)],
+			["jobs", renderJobs(ctx, width, 30)],
 			["usage", renderUsage(ctx, width, 30, "today", "cost")],
+			["context", renderContext(ctx, width, 30, contextState())],
+			["roadmap", renderRoadmap(ctx, width, 30, roadmapState())],
 		] as const) {
 			assert.ok(lines.length <= 39, `${name} fits the height`);
 			for (const line of lines) assert.ok(visibleWidth(line) <= width, `${name}@${width}: line too wide (${visibleWidth(line)}): ${strip(line)}`);
@@ -197,14 +209,14 @@ test("the context view keeps live, ended, unknown and unbridged sessions visible
 	for (const width of [80, 100, 140]) {
 		for (const height of [24, 30, 40]) {
 			for (const scope of ["open", "today", "30d"] as const) {
-				const lines = renderContext(ctx, width, height, scope, 0);
+				const lines = renderContext(ctx, width, height, { ...contextState(), scope });
 				assert.ok(lines.length <= height - 1, `${width}x${height} ${scope} fits the height`);
 				for (const line of lines) assert.ok(visibleWidth(line) <= width, `${width}x${height}: ${strip(line)}`);
 			}
 		}
 	}
 
-	const open = strip(renderContext(ctx, 140, 30, "open", 0).join("\n"));
+	const open = strip(renderContext(ctx, 140, 30, contextState()).join("\n"));
 	assert.match(open, /CONTEXT +open 5/);
 	assert.match(open, /BY SESSION/);
 	assert.match(open, /project-101/);
@@ -215,31 +227,36 @@ test("the context view keeps live, ended, unknown and unbridged sessions visible
 	assert.match(open, /CUMULATIVE/);
 	assert.match(open, /Σ 206k measured/);
 	assert.match(open, /weighted mean fill 52%/);
-	assert.match(open, /BY HOST +this machine 166k · lab … 40\.0k/);
+	assert.match(open, /BY HOST/);
+	assert.match(open, /this machine +█+ +166k/);
+	assert.match(open, /lab … +█[█▏▎▍▌▋▊▉]* +40\.0k/, "a host still being indexed keeps its mark");
 	assert.doesNotMatch(open, /ended \(fill only\)/);
 
-	const today = strip(renderContext(ctx, 140, 30, "today", 0).join("\n"));
+	const today = strip(renderContext(ctx, 140, 30, { ...contextState(), scope: "today" }).join("\n"));
 	assert.match(today, /open 5 \+ ended today 2/);
 	assert.match(today, /old › old work/);
 	assert.match(today, /ended \(fill only\) 30\.0k over 1/);
 	assert.match(today, /other › lost/);
 
-	const narrow = strip(renderContext(ctx, 80, 24, "open", 0).join("\n"));
+	const narrow = strip(renderContext(ctx, 80, 24, contextState()).join("\n"));
 	assert.match(narrow, /Σ 206k measured · fill 52%/);
 	assert.match(narrow, /est\./);
 	assert.match(narrow, /unattributed/);
 
-	assert.ok(contextRowCount(ctx, "today") > contextRowCount(ctx, "open"));
+	assert.ok(contextRows(ctx, "today").length > contextRows(ctx, "open").length);
 	assert.equal(contextRows(ctx, "open").length, 6);
-	const scrolled = strip(renderContext(ctx, 140, 24, "open", 99).join("\n"));
-	assert.match(scrolled, /BY SESSION/);
+	const scrolled = contextState();
+	scrolled.cursor.to(99);
+	const last = strip(renderContext(ctx, 140, 12, scrolled).join("\n"));
+	assert.match(last, /BY SESSION/);
+	assert.match(last, /▌ unbridged · no bridge/, "a cursor past the end rests on the last session, which stays in view");
 });
 
 test("the context view renders an empty scope without invented numbers", () => {
 	const ctx = context();
 	ctx.store.rows.clear();
 	ctx.usage.files.clear();
-	const text = strip(renderContext(ctx, 140, 24, "open", 0).join("\n"));
+	const text = strip(renderContext(ctx, 140, 24, contextState()).join("\n"));
 	assert.match(text, /CONTEXT +open 0/);
 	assert.match(text, /no sessions/);
 	assert.match(text, /no live breakdowns/);
@@ -251,20 +268,25 @@ test("quota unknown and account cooldowns are separate at narrow and wide sizes"
 	const ctx = context();
 	ctx.quota.cooldowns = [{ provider: "anthropic", until: ctx.now + 60_000 }];
 	for (const width of [80, 100, 140]) {
-		for (const render of [() => renderOverview(ctx, width, 30), () => renderUsage(ctx, width, 30, "today", "cost")]) {
-			const lines = render();
-			const quota = strip(lines.find((line) => strip(line).startsWith(" QUOTA"))!);
-			const cooldown = strip(lines.find((line) => strip(line).startsWith(" COOLDOWN"))!);
-			assert.match(quota, /unknown/);
-			assert.doesNotMatch(quota, /%|↻|exhausted/);
-			assert.match(cooldown, /anthropic 1m00s/);
-			for (const line of lines) assert.ok(visibleWidth(line) <= width);
-		}
+		const usage = renderUsage(ctx, width, 30, "today", "cost");
+		const quota = strip(usage.find((line) => strip(line).startsWith(" QUOTA"))!);
+		assert.match(quota, /unknown/);
+		assert.doesNotMatch(quota, /%|↻|exhausted/);
+		assert.match(strip(usage.find((line) => strip(line).startsWith(" COOLDOWN"))!), /anthropic 1m00s/);
+		// The main page's strip names both on the account's chip, and has no row for a cooldown.
+		const overview = renderOverview(ctx, width, 30);
+		const strip1 = strip(overview.find((line) => strip(line).startsWith(" QUOTA"))!);
+		assert.match(strip1, /anthropic unknown cooldown 1m00s/);
+		assert.doesNotMatch(strip1, /%|↻|exhausted/);
+		assert.ok(!overview.some((line) => strip(line).startsWith(" COOLDOWN")));
+		for (const line of [...usage, ...overview]) assert.ok(visibleWidth(line) <= width);
 	}
 	ctx.now += 60_000;
 	assert.match(strip(renderUsage(ctx, 100, 30, "today", "cost").join("\n")), /COOLDOWN +none recorded/);
+	assert.doesNotMatch(strip(renderOverview(ctx, 100, 30).join("\n")), /cooldown/, "no cooldown, no word of one");
 	ctx.quota.cooldowns = null;
-	assert.match(strip(renderOverview(ctx, 100, 30).join("\n")), /COOLDOWN +unknown \(state unavailable\)/);
+	assert.match(strip(renderUsage(ctx, 100, 30, "today", "cost").join("\n")), /COOLDOWN +unknown \(state unavailable\)/);
+	assert.match(strip(renderOverview(ctx, 100, 30).join("\n")), /QUOTA +anthropic unknown +cooldowns unknown/, "unknown is not none");
 });
 
 test("xAI period without a percentage shows its reset time and explicit label", () => {
@@ -272,11 +294,12 @@ test("xAI period without a percentage shows its reset time and explicit label", 
 	ctx.quota.providers = ["xai"];
 	ctx.quota.readings.set("xai", { fetchedAt: null, windows: [], error: "weekly reset 2026-10-19 10:00 UTC · usage % not reported" });
 	for (const width of [80, 100, 140]) {
-		for (const render of [() => renderOverview(ctx, width, 30), () => renderUsage(ctx, width, 30, "today", "cost")]) {
-			const lines = render();
-			assert.match(strip(lines.join("\n")), /xai unknown · weekly reset 2026-10-19 10:00 UTC · usage % not reported/);
-			for (const line of lines) assert.ok(visibleWidth(line) <= width);
-		}
+		const usage = renderUsage(ctx, width, 30, "today", "cost");
+		assert.match(strip(usage.join("\n")), /xai unknown · weekly reset 2026-10-19 10:00 UTC · usage % not reported/);
+		// The strip has no figure to show for it and invents none: it says what the provider said.
+		const overview = renderOverview(ctx, width, 30);
+		assert.match(quotaStrip(overview), /QUOTA +xai unknown · weekly reset 2026-10-19 10:00 UTC · usage % not reported *$/);
+		for (const line of [...usage, ...overview]) assert.ok(visibleWidth(line) <= width);
 	}
 });
 
@@ -287,21 +310,30 @@ test("live quota bars, remaining percentages, both window timers and stale label
 	ctx.quota.readings.set("openai-codex-account-2", { fetchedAt: ctx.now, windows: [{ label: "30d", usedPercent: 7, resetAt: ctx.now + 86400_000 }] });
 	ctx.quota.readings.set("xai", { fetchedAt: ctx.now, windows: [{ label: "7d", usedPercent: 12, resetAt: ctx.now + 7 * 86400_000 }] });
 	for (const width of [80, 100, 140]) {
-		for (const lines of [renderOverview(ctx, width, 30), renderUsage(ctx, width, 30, "today", "cost")]) {
-			const text = strip(lines.join("\n"));
-			assert.match(text, /anthropic 5h .+75% left.*↻ 1m00s/);
-			assert.match(text, /anthropic 7d .+10% left/);
-			assert.match(text, /codex#2 30d .+93% left/);
-			assert.match(text, /xai 7d .+88% left/);
-			assert.match(text, /━/);
-			assert.doesNotMatch(text, /stale|unknown/);
-			for (const line of lines) assert.ok(visibleWidth(line) <= width);
-		}
+		const usage = renderUsage(ctx, width, 30, "today", "cost");
+		const text = strip(usage.join("\n"));
+		assert.match(text, /anthropic 5h .+75% left.*↻ 1m00s/);
+		assert.match(text, /anthropic 7d .+10% left/);
+		assert.match(text, /codex#2 30d .+93% left/);
+		assert.match(text, /xai 7d .+88% left/);
+		assert.match(text, /━/);
+		assert.doesNotMatch(text, /stale|unknown/);
+		// The strip: one chip per account with its windows side by side, in at most two rows.
+		const overview = renderOverview(ctx, width, 30);
+		const quota = quotaStrip(overview);
+		assert.ok(quota.split("\n").length <= 2, "at most two rows");
+		assert.match(quota, /anthropic 5h ━+╸?━* 75% left ↻1m00s · 7d ━*╸?━* 10% left ↻1d0h/);
+		assert.match(quota, /codex#2 30d ━+╸?━* 93% left ↻1d0h/);
+		assert.match(quota, /xai 7d ━+╸?━* 88% left ↻7d0h/);
+		assert.doesNotMatch(quota, /stale|unknown/);
+		for (const line of [...usage, ...overview]) assert.ok(visibleWidth(line) <= width);
 	}
 	ctx.now += 60_000;
 	const stale = strip(renderUsage(ctx, 80, 30, "today", "cost").join("\n"));
 	assert.match(stale, /75% left.*reset due.*stale/);
 	assert.doesNotMatch(stale, /100% left/, "reset is not assumed to refill quota");
+	const strip2 = strip(renderOverview(ctx, 140, 30).join("\n"));
+	assert.match(strip2, /anthropic 5h ━+╸?━* 75% left ↻due · .* stale/, "a reading past its reset is labelled, and its figure is not refilled");
 });
 
 test("a scoped Fable window label renders as a plain label at every width", () => {
@@ -312,11 +344,12 @@ test("a scoped Fable window label renders as a plain label at every width", () =
 		{ label: "7d fable", usedPercent: 40, resetAt: ctx.now + 2 * 86400_000 },
 	] });
 	for (const width of [80, 100, 140]) {
-		for (const lines of [renderOverview(ctx, width, 30), renderUsage(ctx, width, 30, "today", "cost")]) {
-			const text = strip(lines.join("\n"));
-			assert.match(text, /anthropic 7d fable .+60% left.*↻ 2d/);
-			for (const line of lines) assert.ok(visibleWidth(line) <= width);
-		}
+		const usage = renderUsage(ctx, width, 30, "today", "cost");
+		assert.match(strip(usage.join("\n")), /anthropic 7d fable .+60% left.*↻ 2d/);
+		// Three windows do not fit one row of 80 columns with their gauges: the figures stay, the gauges go.
+		const overview = renderOverview(ctx, width, 30);
+		assert.match(quotaStrip(overview), /anthropic 5h .*75%.* · 7d .*10%.* · 7d fable .*60%( left)? ↻2d0h/);
+		for (const line of [...usage, ...overview]) assert.ok(visibleWidth(line) <= width);
 	}
 });
 
@@ -326,14 +359,19 @@ test("Anthropic's idle five-hour balance is visible without a fabricated reset o
 	ctx.quota.providers!.push("openai-codex-account-2");
 	ctx.quota.readings.set("openai-codex-account-2", { fetchedAt: ctx.now, windows: [{ label: "7d", usedPercent: 56, resetAt: ctx.now + 86400_000 }] });
 	for (const width of [80, 100, 140]) {
-		for (const lines of [renderOverview(ctx, width, 30), renderUsage(ctx, width, 30, "today", "cost")]) {
-			const text = strip(lines.join("\n"));
-			assert.match(text, /anthropic 5h .+100% left.*reset time not reported/);
-			assert.match(text, /anthropic 7d .+0% left.*↻ 1m00s/);
-			assert.match(text, /codex#2 7d .+44% left/);
-			assert.doesNotMatch(text, /stale|reset due|codex#2 5h/);
-			for (const line of lines) assert.ok(visibleWidth(line) <= width);
-		}
+		const usage = renderUsage(ctx, width, 30, "today", "cost");
+		const text = strip(usage.join("\n"));
+		assert.match(text, /anthropic 5h .+100% left.*reset time not reported/);
+		assert.match(text, /anthropic 7d .+0% left.*↻ 1m00s/);
+		assert.match(text, /codex#2 7d .+44% left/);
+		assert.doesNotMatch(text, /stale|reset due|codex#2 5h/);
+		// In the strip a window without a reported reset shows its balance and no reset at all.
+		const overview = renderOverview(ctx, width, 30);
+		const quota = quotaStrip(overview);
+		assert.match(quota, /anthropic 5h [^↻·]*100%( left)? · 7d [^·]*0%( left)? ↻1m00s/);
+		assert.match(quota, /codex#2 7d .*44%/);
+		assert.doesNotMatch(quota, /stale|due|codex#2 5h/);
+		for (const line of [...usage, ...overview]) assert.ok(visibleWidth(line) <= width);
 	}
 	ctx.now += 60_000;
 	const expired = strip(renderUsage(ctx, 100, 30, "today", "cost").join("\n"));
@@ -350,19 +388,28 @@ test("a highlighted row keeps its background across truncated cells", () => {
 	for (const rest of line.split("\x1b[0m").slice(1)) assert.ok(rest.startsWith(background), "the background resumes after each reset");
 });
 
-test("the overview previews the selected session's latest reply in the rows the table leaves free", () => {
+test("the dock shows the reply as one line, above the suggested next prompt, and the session's cards in the rows the table leaves", () => {
 	const ctx = context();
 	const plan = { title: "Ship it", lifecycle: "active", complete: 1, total: 2, blocked: 0, milestones: [], activePath: [] };
-	ctx.store.setState(101, state(101, { plan, lastPrompt: "Ship it", suggestion: "Run the tests", lastSaid: Array.from({ length: 60 }, (_, index) => `reply line ${index + 1}`).join("\n") }));
+	ctx.store.setState(101, state(101, { plan, lastPrompt: "Ship it", suggestion: "Run the tests", context: { tokens: 166_000, window: 200_000, percent: 83 }, lastSaid: Array.from({ length: 60 }, (_, index) => `reply line ${index + 1}`).join("\n") }));
 	ctx.selected = ctx.store.rows.get("101");
 	const lines = renderOverview(ctx, 100, 30).map(strip);
-	assert.equal(lines.length, 29, "the preview fills the view");
-	const first = lines.findIndex((line) => /^ SAID +reply line 1 /.test(line));
-	assert.ok(first > 0);
-	assert.match(lines[first - 1], /^ PROMPT +"Ship it"/, "the prompt comes before the reply");
+	assert.equal(lines.filter((line) => /reply line/.test(line)).length, 1, "the reply takes one line");
+	assert.match(lines.at(-2) ?? "", /^ SAID +reply line 1 +· 59 more lines · s reads it$/);
+	assert.match(lines.at(-3) ?? "", /^ PROMPT +"Ship it"/, "the prompt comes before the reply");
 	assert.match(lines.at(-1) ?? "", /^ NEXT +"Run the tests"/, "the suggested next prompt comes last");
-	const shown = lines.length - 1 - first;
-	assert.match(lines.at(-2) ?? "", new RegExp(`^ ▼ ${60 - shown} +reply line ${shown} `));
+	const text = lines.join("\n");
+	assert.match(text, /^ CONTEXT/m);
+	assert.match(text, /166k \/ 200k 83%/);
+	assert.match(text, /^ API tokens\/min/m);
+	assert.match(text, /^ ACTIVITY/m);
+	assert.match(text, /⠹ bash +npm test/, "the running tool heads the activity");
+	assert.doesNotMatch(text, /ROADMAP|TOP CONSUMERS/, "a card without data is not drawn");
+	// In a short terminal the dock keeps what the summary under the table always said, and leaves the cards out.
+	const short = renderOverview(ctx, 100, 18).map(strip);
+	assert.doesNotMatch(short.join("\n"), /ACTIVITY|CONTEXT/);
+	assert.ok(short.some((line) => /^ PLAN +Ship it/.test(line)));
+	assert.ok(short.some((line) => /^ SAID +reply line 1 /.test(line)));
 });
 
 test("plan counts with three digits are shown whole", () => {
@@ -404,7 +451,7 @@ test("detail charts have a floor, so small, flat use does not fill them", () => 
 		row.memIndirect.push(0);
 	}
 	ctx.selected = row;
-	const detail = strip(renderDetail(ctx, 120, 40, new TextPane()).lines.join("\n"));
+	const detail = strip(renderDetail(ctx, 120, 40, { ...detailState(), charts: true }).join("\n"));
 	assert.match(detail, /1\.0c┤/);
 	assert.match(detail, /4\.0G┤/);
 });
@@ -413,22 +460,22 @@ test("at 80×24 the detail view still shows SAID, NEXT and the activity lane", (
 	const ctx = context();
 	ctx.store.setState(101, state(101, { lastSaid: "Done.", suggestion: "Run the tests", tools: Array.from({ length: 8 }, (_, index) => ({ id: String(index), name: "bash", detail: `step ${index}`, startedAt: Date.now() - 1000, endedAt: Date.now() })) }));
 	ctx.selected = ctx.store.rows.get("101");
-	const lines = renderDetail(ctx, 80, 24, new TextPane()).lines.map(strip);
+	const lines = renderDetail(ctx, 80, 24).map(strip);
 	assert.equal(lines.length, 23);
 	assert.ok(lines.some((line) => /^ SAID +Done\./.test(line)));
 	assert.match(lines.at(-2) ?? "", /^ NEXT +"Run the tests"/);
 	assert.match(lines.at(-1) ?? "", /^ 60m /);
+	assert.ok(lines.some((line) => /✔ bash +step 7/.test(line)), "the newest tool run is listed even there");
 
-
-	const tall = renderDetail(ctx, 120, 50, new TextPane()).lines.map(strip);
-	const tools = tall.filter((line) => /^( TOOLS)? +✔ bash +step \d/.test(line));
-	assert.equal(tools.length, 6, "a tall terminal lists up to six tool runs");
+	const tall = renderDetail(ctx, 120, 50).map(strip);
+	const tools = tall.filter((line) => /✔ bash +step \d/.test(line));
+	assert.equal(tools.length, 8, "a tall terminal lists every tool run");
 	assert.match(tools[0], /step 7/, "newest first");
 
 	ctx.store.setState(101, state(101, { lastSaid: "Done.", suggestion: "Run the tests", lastSettledAt: Date.now(), lastError: { message: "529 overloaded", at: Date.now() } }));
-	const withError = renderDetail(ctx, 80, 24, new TextPane()).lines.map(strip);
+	const withError = renderDetail(ctx, 80, 24).map(strip);
 	assert.ok(withError.some((line) => /^ ERROR +529 overloaded/.test(line)));
-	assert.match(withError.at(-1) ?? "", /^ 60m /, "an ERROR line costs a chart row, not the lane");
+	assert.match(withError.at(-1) ?? "", /^ 60m /, "an ERROR line costs a row above it, not the lane");
 });
 
 test("background jobs and subagents show as a BG badge on wide terminals and as a list for the selected session", () => {
@@ -454,9 +501,11 @@ test("background jobs and subagents show as a BG badge on wide terminals and as 
 	const wide = strip(renderOverview(ctx, 150, 40).join("\n"));
 	assert.match(wide, / BG +\$/m);
 	assert.match(wide, /^▌1 project-101 .* 1j 1s +4\.20 $/m);
-	assert.match(wide, /^ BG +job nightly-build 12m {2}· {2}subagent coder 3m00s/m);
+	assert.match(wide, /job nightly-build 12m · subagent coder 3m00s/, "under the consumers in the dock");
+	assert.match(wide, /⚙ 2 jobs/, "and counted in the title bar");
+	assert.match(strip(renderOverview(ctx, 150, 16).join("\n")), /^ BG +job nightly-build 12m {2}· {2}subagent coder 3m00s/m, "a dock without cards lists them on a line");
 	assert.doesNotMatch(strip(renderOverview(ctx, 120, 40).join("\n")), / BG +\$/m, "no column when PLAN needs the room");
-	assert.match(strip(renderDetail(ctx, 120, 40, new TextPane()).lines.join("\n")), /^ BG +job nightly-build/m);
+	assert.match(strip(renderDetail(ctx, 120, 40).join("\n")), /job nightly-build 12m · subagent coder 3m00s/);
 });
 
 test("the jobs page lists every live job with its command and drops exited sessions", () => {
@@ -478,28 +527,28 @@ test("the jobs page lists every live job with its command and drops exited sessi
 		consumers: [], childProcesses: 0,
 		background: [{ kind: "subagent", label: "reviewer", detail: "Audit the diff", startedAt: ctx.now - 60_000, cpu: 0.2, rss: 50 * 1024 ** 2 }],
 	};
-	const wide = strip(renderJobs(ctx, 120, 24, 0).join("\n"));
-	assert.match(wide, /Background work +1 job · 2 subagents +across 2 sessions/);
-	assert.match(wide, /^ 1 project-101 +job +nightly-build +12m +0\.3c +120M +npm run test/m);
-	assert.match(wide, /^ 1 project-101 +subagent +coder +3m00s +0\.1c +40M +Review the parser/m);
-	assert.match(wide, /^ 2 project-102 +subagent +reviewer +1m00s +0\.2c +50M +Audit the diff/m);
+	const wide = strip(renderJobs(ctx, 120, 24).join("\n"));
+	assert.match(wide, /Background work +1 job · 2 subagents running · across 2 sessions/);
+	assert.match(wide, /^▌⠹ 1 project-101 +job +nightly-build +12m +0\.3c +120M +npm run test/m, "the cursor starts on the first");
+	assert.match(wide, /^ ⠹ 1 project-101 +subagent +coder +3m00s +0\.1c +40M +Review the parser/m);
+	assert.match(wide, /^ ⠹ 2 project-102 +subagent +reviewer +1m00s +0\.2c +50M +Audit the diff/m);
 	// The narrow layout keeps WHAT and drops the resource columns.
-	const narrow = strip(renderJobs(ctx, 80, 24, 0).join("\n"));
+	const narrow = strip(renderJobs(ctx, 80, 24).join("\n"));
 	assert.doesNotMatch(narrow, / CPU +MEM /);
 	assert.match(narrow, /npm run test/);
 	assert.match(narrow, /Audit the diff/);
-	for (const width of [60, 80, 100, 120]) {
-		for (const line of renderJobs(ctx, width, 24, 0)) assert.ok(visibleWidth(line) <= width, `jobs line fits ${width}: ${strip(line)}`);
+	for (const width of [60, 80, 100, 120, 160]) {
+		for (const line of renderJobs(ctx, width, 24)) assert.ok(visibleWidth(line) <= width, `jobs line fits ${width}: ${strip(line)}`);
 	}
 	// An exited session keeps its resources in the store, but its jobs are no longer live.
 	ctx.store.bye(102, "quit");
-	assert.doesNotMatch(strip(renderJobs(ctx, 120, 24, 0).join("\n")), /reviewer/);
-	assert.match(strip(renderJobs(ctx, 120, 24, 0).join("\n")), /Background work +1 job · 1 subagent +across 1 session/);
+	assert.doesNotMatch(strip(renderJobs(ctx, 120, 24).join("\n")), /reviewer/);
+	assert.match(strip(renderJobs(ctx, 120, 24).join("\n")), /Background work +1 job · 1 subagent running · across 1 session/);
 });
 
-test("the jobs page shows an empty state and scrolls through a bounded page", () => {
+test("the jobs page shows an empty state and keeps its cursor in a bounded list", () => {
 	const ctx = context();
-	assert.match(strip(renderJobs(ctx, 120, 24, 0).join("\n")), /No background jobs or subagents/);
+	assert.match(strip(renderJobs(ctx, 120, 24).join("\n")), /No background jobs or subagents/);
 	const row = ctx.store.rows.get("101");
 	assert.ok(row);
 	row.resources = {
@@ -507,13 +556,17 @@ test("the jobs page shows an empty state and scrolls through a bounded page", ()
 		consumers: [], childProcesses: 0,
 		background: Array.from({ length: 30 }, (_, index) => ({ kind: "job" as const, label: `job-${index}`, detail: `run ${index}`, startedAt: ctx.now - index * 60_000, cpu: 0, rss: 1e6 })),
 	};
-	const first = strip(renderJobs(ctx, 120, 24, 0).join("\n"));
-	assert.match(first, /1–19 of 30/);
-	assert.match(first, /job-0/);
+	const state = jobsState();
+	const first = strip(renderJobs(ctx, 120, 24, state).join("\n"));
+	assert.match(first, /1–10 of 30/, "the list leaves the lower part of the page to the job under the cursor");
+	assert.match(first, /^▌⠹ 1 project-101 +job +job-0 /m);
 	assert.doesNotMatch(first, /job-25/);
-	const last = strip(renderJobs(ctx, 120, 24, 11).join("\n"));
-	assert.match(last, /12–30 of 30/);
-	assert.match(last, /job-29/);
+	assert.match(first, /── job-0 · running 0s · 1 project-101/, "which is described under the list");
+	state.cursor.to(29);
+	const last = strip(renderJobs(ctx, 120, 24, state).join("\n"));
+	assert.match(last, /21–30 of 30/);
+	assert.match(last, /^▌⠹ 1 project-101 +job +job-29 /m);
+	assert.match(last, /── job-29 · running 29m/);
 });
 
 test("sessions on models without a price show tokens instead of an empty cost", () => {
@@ -533,7 +586,7 @@ test("sessions on models without a price show tokens instead of an empty cost", 
 
 	assert.match(strip(renderOverview(ctx, 120, 30).join("\n")), /^ 2 project-102 .* 173Mt $/m);
 	ctx.selected = ctx.store.rows.get("102");
-	const detail = strip(renderDetail(ctx, 120, 40, new TextPane()).lines.join("\n"));
+	const detail = strip(renderDetail(ctx, 120, 40).join("\n"));
 	assert.match(detail, /direct +█+ 173M tok/);
 	assert.match(detail, /total 173M tok/);
 
@@ -591,7 +644,7 @@ test("the usage view counts remote hosts and marks those whose usage is incomple
 	assert.match(view, /^5 train@box00 +█+ +3\.00/m, "an open remote session is named as in the session list");
 	assert.match(view, /^train@boxhome +[█▏▎▍▌▋▊▉]+ +2\.00/m, "an ended one by project and host");
 	assert.match(view, /^train +[█▏▎▍▌▋▊▉]+ +1\.00/m);
-	assert.match(strip(renderOverview(ctx, 140, 30).join("\n")), /today \(all\) \$6\.00/);
+	assert.match(strip(renderOverview(ctx, 140, 30)[0]), /\$6\.00 today/, "the title bar's total counts every host too");
 });
 
 test("the usage view with many hosts fits any terminal, keeps its notes in view and never shortens a host's mark", () => {
@@ -614,47 +667,38 @@ test("the usage view with many hosts fits any terminal, keeps its notes in view 
 	assert.match(strip(renderUsage(ctx, 140, 45, "today", "cost").join("\n")), /│ rob@a-training… ✖/, "a long name is shortened before its mark");
 });
 
-test("the HOST line keeps today's total in view at 100 columns with remote hosts and a busy machine", () => {
+test("the title bar keeps today's total in view at 100 columns with remote hosts and a busy machine", () => {
 	const ctx = context();
 	const idle = { onState() {}, onBye() {}, onDisconnect() {}, onIncompatible() {}, onUsage() {}, onLost() {} };
 	ctx.remotes = new Map([["box00", new RemoteHost("box00", idle, ["true"])]]);
-	// The widest realistic line: every core busy, large memory, a GPU with memory, and a four-digit day.
-	ctx.store.applySample({ resources: new Map(), piProcesses: [], host: { cpu: 1, memUsed: 123 * 1024 ** 3, memTotal: 251 * 1024 ** 3 } } as unknown as Parameters<typeof ctx.store.applySample>[0], { utilization: 1, memUsed: 79 * 1024 ** 3, memTotal: 80 * 1024 ** 3 } as unknown as Parameters<typeof ctx.store.applySample>[1], Date.now());
+	// The widest realistic bar: sessions in every state, background work, and a four-digit day.
+	ctx.store.rows.get("101")!.resources = { directCpu: 1, indirectCpu: 0, directMem: 1e8, indirectMem: 0, directGpuMem: 0, indirectGpuMem: 0, consumers: [], childProcesses: 0, background: [{ kind: "job", label: "build", startedAt: ctx.now, cpu: 0, rss: 0 }] };
 	const hour = String(Math.floor(Date.now() / 3_600_000));
 	ctx.usage.apply({ scanned: true, durationMs: 0, removed: [], changed: [{ path: "/a", kind: "session", size: 1, mtimeMs: 1, offset: 1, hours: { [hour]: { "p/m": { tokens: 1, cost: 1234.5, cacheRead: 0, prompt: 0 } } } }] });
-	for (const width of [80, 100, 120]) {
-		const line = strip(renderOverview(ctx, width, 30).join("\n")).split("\n").find((entry) => entry.includes(" HOST ")) ?? "";
-		assert.match(line, /today \(all\) \$1235/, `${width} columns: ${line.trim()}`);
+	for (const width of [100, 120, 160]) {
+		for (const lines of [renderOverview(ctx, width, 30), renderUsage(ctx, width, 30, "today", "cost"), renderDetail(ctx, width, 30)]) {
+			const title = strip(lines[0]);
+			assert.match(title, /\$1235/, `${width} columns: ${title.trim()}`);
+			assert.match(title, /⠹ 1.*◆ 1.*✖ 1.*⚙ 1/, "with every count");
+			assert.ok(visibleWidth(lines[0]) <= width);
+		}
 	}
+	assert.match(strip(renderOverview(ctx, 200, 30)[0]), /sessions +detail ⏎ +jobs J +usage u +context K +roadmap o +⠹ 1 working +◆ 1 needs you +✖ 1 error +⚙ 1 job +\$1235 today/, "a wide bar spells everything out and names each tab's key");
+	assert.match(strip(renderOverview(ctx, 80, 30)[0]), /sessions +detail +jobs +usage +context +roadmap +⠹ 1 +◆ 1 +✖ 1/, "a narrow one keeps the six tabs and the counts");
 });
 
-test("detail shows the whole reply in a scrollable SAID pane, then the suggested next prompt", () => {
+test("detail shows the reply as one line, then the suggested next prompt", () => {
 	const ctx = context();
 	const said = Array.from({ length: 60 }, (_, index) => `reply line ${index + 1}`).join("\n");
 	ctx.store.setState(101, state(101, { lastSaid: said, suggestion: "Run the full test suite\nand report" }));
 	ctx.selected = ctx.store.rows.get("101");
-	const pane = new TextPane();
-	const render = () => {
-		const view = renderDetail(ctx, 100, 40, pane);
-		assert.equal(view.lines.length, 39);
-		assert.ok(view.said && view.said.height > 2, "SAID gets the free rows");
-		const lines = view.lines.map(strip);
-		return { said: lines.slice(view.said.top, view.said.top + view.said.height), after: lines[view.said.top + view.said.height] };
-	};
-
-	const top = render();
-	assert.match(top.said[0], /^ SAID +reply line 1 /);
-	assert.match(top.said.at(-1) ?? "", new RegExp(`^ ▼ ${60 - top.said.length} +reply line ${top.said.length} `));
-	assert.match(top.after, /^ NEXT +"Run the full test suite and report"/);
-
-	pane.page(1);
-	const paged = render();
-	assert.match(paged.said[0], new RegExp(`^ SAID +reply line ${top.said.length} `), "a page keeps one line of context");
-	assert.match(paged.said[1], new RegExp(`^ ▲ ${top.said.length - 1} +reply line`));
-
-	pane.scrollTo("end");
-	const end = render();
-	assert.match(end.said.at(-1) ?? "", /^ +reply line 60 /, "nothing below the end");
+	const page = detailState();
+	const lines = renderDetail(ctx, 100, 40, page).map(strip);
+	assert.equal(lines.length, 39);
+	assert.equal(lines.filter((line) => /reply line/.test(line)).length, 1, "the reply takes one line; s reads the whole of it");
+	const said1 = lines.findIndex((line) => /^ SAID +reply line 1 +· 59 more lines · s reads it$/.test(line));
+	assert.equal(said1, page.saidLine, "where the mouse finds it");
+	assert.match(lines[said1 + 1], /^ NEXT +"Run the full test suite and report"/);
 });
 
 test("the ask view fills 80×24 and 150×45 with the newest answer in view, and keeps a scrolled-up position as answers grow", () => {

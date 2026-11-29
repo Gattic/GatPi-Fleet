@@ -18,22 +18,23 @@ import { hostRows, openCwds, rowCwd, rowIncarnation, rowLabel, rowSty, rowWindow
 import type { Network } from "../../manager/network.ts";
 import type { InterruptedSession } from "../../manager/recovery.ts";
 import { RemoteGit } from "../../manager/remote/git.ts";
-import { USAGE_RANGES, type UsageMetric, type UsageRange } from "../../manager/usage/report.ts";
 import type { UsageIndex } from "../../manager/usage/usage-index.ts";
+import type { WorkMonitor } from "../../manager/jobs/monitor.ts";
 import type { RelayOp, RelayOps } from "../../relay/protocol.ts";
 import { fit, fmtCost, fmtDuration, fmtTokens, shortPath } from "./format.ts";
-import { AskView, Composer, Confirm, Help, HermesAdviceView, Peek, Picker, Reader, TextPrompt } from "./overlays.ts";
-import { TextPane } from "./text-pane.ts";
+import { AskView, Composer, Confirm, Help, HermesAdviceView, Panel, Peek, Picker, Reader, TextPrompt } from "./overlays.ts";
+import type { Page, PageHost } from "./page.ts";
 import { keyHints, theme } from "./theme.ts";
 import { GitView } from "./git-view.ts";
 import { SessionMenu } from "./session-menu.ts";
-import { type DetailView, renderDetail } from "./views/detail.ts";
-import { CONTEXT_SCOPES, contextRowCount, contextVisibleRows, renderContext, type ContextScope } from "./views/context.ts";
-import { jobPageSize, jobRows, renderJobs } from "./views/jobs.ts";
-import { renderOverview } from "./views/overview.ts";
-import { roadmapText } from "./views/roadmap.ts";
-import { background, hostStatusText, SPINNER, statusCell, type ViewContext, type ViewName } from "./views/shared.ts";
-import { renderUsage } from "./views/usage.ts";
+import { ContextPage } from "./views/context.ts";
+import { DetailPage } from "./views/detail.ts";
+import { hostStatusText, hostsTable } from "./views/hosts.ts";
+import { JobsPage } from "./views/jobs.ts";
+import { OverviewPage } from "./views/overview.ts";
+import { RoadmapPage } from "./views/roadmap.ts";
+import { background, SPINNER, statusCell, TABS, tabAt, type ViewContext, type ViewName } from "./views/shared.ts";
+import { UsagePage } from "./views/usage.ts";
 
 export interface Services {
 	tui: TUI;
@@ -44,6 +45,7 @@ export interface Services {
 	windows: ContextWindows;
 	quota: QuotaMonitor;
 	gpu: GpuMonitor;
+	work: WorkMonitor;
 	advisor: HermesAdvisorClient;
 	git: GitService;
 	/** Removes an exited session's row, also from the gateway (and so the phone). */
@@ -60,32 +62,26 @@ export interface Services {
 }
 
 const FLASH_MS = 5000;
+/** This machine among the hosts: its name without the domain. */
+const LOCAL_NAME = hostname().split(".")[0];
 const PEEK_REFRESH_MS = 1000;
 const GIT_MESSAGE_LIMIT = 500;
 
-
-const KEYS: Record<ViewName, [string, string][]> = {
-	overview: [["1-9", "select"], ["Tab", "next ◆"], ["⏎", "detail"], ["o", "roadmap"], ["p", "prompt"], ["i", "ask"], ["H", "Hermes"], ["g", "git"], ["m", "menu"], ["v", "peek"], ["a", "attach"], ["n", "new"], ["e", "interrupted"], ["c", "close"], ["u", "usage"], ["K", "context"], ["J", "jobs"], ["?", "help"], ["q", "quit"]],
-	detail: [["Esc", "back"], ["Tab", "next ◆"], ["o", "roadmap"], ["p", "prompt"], ["i", "ask"], ["H", "Hermes"], ["g", "git"], ["m", "menu"], ["x", "abort"], ["s", "read said"], ["PgUp/PgDn", "scroll said"], ["v", "peek"], ["a", "attach"], ["M", "model"], ["T", "thinking"], ["Z", "compact"], ["c", "close"], ["R", "rename"], ["S", "restart"], ["K", "context"], ["J", "jobs"], ["?", "help"]],
-	jobs: [["Esc", "back"], ["j/k", "scroll"], ["PgUp/PgDn", "page"], ["?", "help"]],
-	usage: [["Esc", "back"], ["t", "today"], ["w", "7 days"], ["m", "30 days"], ["$", "cost/tokens"], ["K", "context"], ["?", "help"]],
-	context: [["Esc", "back"], ["a", "scope"], ["j/k", "scroll"], ["PgUp/PgDn", "page"], ["⏎", "detail"], ["?", "help"]],
-};
+/** Keys that run a command on the selected session. */
+const SESSION_KEYS = "gmpixsvacCSRrdMTZLN";
 
 export class App implements Component {
 	private view: ViewName = "overview";
 	private selectedKey?: string;
 	// A recycled or resumed session replaces its row in the same slot; selection follows it.
 	private selectedSlot?: number;
-	private range: UsageRange = "today";
-	private metric: UsageMetric = "cost";
 	private flash?: { text: string; error: boolean; until: number };
 	// A view's key hints at a width never change, and fitting them costs more than any other line of a frame.
 	private hints?: { view: ViewName; width: number; line: string };
 	private spinnerIndex = 0;
-	private jobsOffset = 0;
-	private contextScope: ContextScope = "open";
-	private contextOffset = 0;
+	private readonly pages: Record<ViewName, Page> = { overview: new OverviewPage(), detail: new DetailPage(), jobs: new JobsPage(), usage: new UsagePage(), context: new ContextPage(), roadmap: new RoadmapPage() };
+	/** Lines the frame put above the page (the interrupted-sessions banner), for the mouse. */
+	private bannerRows = 0;
 	private overlay?: OverlayHandle;
 	private peekTimer?: NodeJS.Timeout;
 	private peekFile?: string;
@@ -93,14 +89,25 @@ export class App implements Component {
 	// Asks sent from here that are still answering (row key → ask id), and the session whose ask view is open.
 	private readonly awaitingAnswer = new Map<string, number>();
 	private askViewKey?: string;
-	// The detail view's SAID pane: scroll position, and where it was last drawn (for the mouse).
-	private readonly said = new TextPane();
-	private saidArea: DetailView["said"];
 	private attached = false;
 	private readonly services: Services;
+	/** What the pages may ask of the app. */
+	private readonly host: PageHost;
 
 	constructor(services: Services) {
 		this.services = services;
+		this.host = {
+			context: () => this.viewContext(),
+			size: () => ({ width: services.tui.terminal.columns, height: services.tui.terminal.rows }),
+			select: (row) => this.select(row),
+			open: (view) => this.open(view),
+			read: (title, text, follow) => this.read(title, text, follow),
+			command: (key) => {
+				const row = this.selected();
+				if (row) this.rowAction(row, key);
+			},
+			notify: (text, error) => this.notify(text, error),
+		};
 	}
 
 	invalidate(): void {}
@@ -117,6 +124,7 @@ export class App implements Component {
 
 	/** Periodic housekeeping: launch replacement sessions for closed recycles; report answers that arrive unseen. */
 	onTick(): void {
+		this.pages[this.view].tick?.(this.host);
 		for (const [key, recycle] of this.recycles) {
 			const row = this.services.store.rows.get(key);
 			if (row && row.exitedAt === undefined) continue;
@@ -157,6 +165,8 @@ export class App implements Component {
 			windows: this.services.windows,
 			quota: this.services.quota,
 			gpu: this.services.gpu,
+			work: this.services.work,
+			localName: LOCAL_NAME,
 			now,
 			spinner: SPINNER[this.spinnerIndex],
 			selected: this.selected(),
@@ -167,20 +177,10 @@ export class App implements Component {
 		const height = Math.max(5, this.services.tui.terminal.rows);
 		const now = Date.now();
 		const ctx = this.viewContext(now);
-		const detail = this.view === "detail" ? renderDetail(ctx, width, height, this.said) : undefined;
-		this.saidArea = detail?.said;
 		const interrupted = this.services.interruptedSessions().length;
-		const banner = this.view === "overview" && interrupted > 0;
-		const body = detail
-			? detail.lines
-			: this.view === "usage"
-				? renderUsage(ctx, width, height, this.range, this.metric)
-				: this.view === "jobs"
-					? renderJobs(ctx, width, height, this.jobsOffset)
-					: this.view === "context"
-						? renderContext(ctx, width, height, this.contextScope, this.contextOffset)
-						: renderOverview(ctx, width, height - Number(banner));
-		if (banner) body.splice(1, 0, fit(theme.waiting(` ! ${interrupted} interrupted session${interrupted === 1 ? "" : "s"} · e to review / resume`), width));
+		this.bannerRows = Number(this.view === "overview" && interrupted > 0);
+		const body = this.pages[this.view].render(ctx, width, height - this.bannerRows);
+		if (this.bannerRows) body.splice(1, 0, fit(theme.waiting(` ! ${interrupted} interrupted session${interrupted === 1 ? "" : "s"} · e to review / resume`), width));
 		while (body.length < height - 1) body.push("");
 		const lines = [...body, this.footer(width, now)];
 		// Dialogs sit on a dimmed copy of the view.
@@ -198,9 +198,9 @@ export class App implements Component {
 
 	private hintLine(width: number): string {
 		// Drop hints from the end, but always keep help reachable.
-		const keys = KEYS[this.view];
+		const keys = this.pages[this.view].keys;
 		const help = keys.find(([key]) => key === "?");
-		const text = (list: [string, string][]) => ` ${keyHints(list)}`;
+		const text = (list: readonly (readonly [string, string])[]) => ` ${keyHints(list)}`;
 		let shown = keys;
 		while (shown.length > 1 && visibleWidth(text(shown)) > width) {
 			shown = [...shown.filter(([key]) => key !== "?").slice(0, -1), ...(help ? [help] : [])];
@@ -213,85 +213,40 @@ export class App implements Component {
 		this.services.tui.requestRender();
 	}
 
+	private open(view: ViewName): void {
+		this.view = view;
+		this.pages[view].enter?.(this.host);
+	}
+
+	/** A page's own keys come first; what it leaves is the app's: quit, help, the tabs, session selection and session commands. */
 	handleInput(data: string): void {
-		const store = this.services.store;
 		if (matchesKey(data, Key.ctrl("c")) || data === "q") return this.requestQuit();
-		if (data === "?") return this.showHelp();
-		if (data === "H") return this.openHermes();
-		if (data === "e") return this.pickInterrupted();
-		if (data === "J") {
-			this.view = this.view === "jobs" ? "overview" : "jobs";
-			this.jobsOffset = 0;
-		} else if (this.view === "jobs" && (matchesKey(data, Key.up) || data === "k" || matchesKey(data, Key.down) || data === "j")) {
-			const delta = matchesKey(data, Key.up) || data === "k" ? -1 : 1;
-			this.jobsOffset = this.clampJobsOffset(this.jobsOffset + delta);
-		} else if (this.view === "jobs" && (matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown))) {
-			const page = jobPageSize(this.services.tui.terminal.rows);
-			this.jobsOffset = this.clampJobsOffset(this.jobsOffset + (matchesKey(data, Key.pageUp) ? -page : page));
-		} else if (this.view === "jobs" && (/^[1-9]$/.test(data) || matchesKey(data, Key.tab))) {
-			// The jobs page is read-only; session selection keys do not apply here.
-		} else if (data === "K") {
-			this.view = this.view === "context" ? "overview" : "context";
-			this.contextOffset = 0;
-		} else if (this.view === "context" && (matchesKey(data, Key.up) || data === "k" || matchesKey(data, Key.down) || data === "j")) {
-			const delta = matchesKey(data, Key.up) || data === "k" ? -1 : 1;
-			this.contextOffset = this.clampContextOffset(this.contextOffset + delta);
-		} else if (this.view === "context" && (matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown))) {
-			const page = contextVisibleRows(this.services.tui.terminal.columns, this.services.tui.terminal.rows);
-			this.contextOffset = this.clampContextOffset(this.contextOffset + (matchesKey(data, Key.pageUp) ? -page : page));
-		} else if (this.view === "context" && data === "a") {
-			const index = CONTEXT_SCOPES.indexOf(this.contextScope);
-			this.contextScope = CONTEXT_SCOPES[(index + 1) % CONTEXT_SCOPES.length];
-			this.contextOffset = 0;
-		} else if (/^[1-9]$/.test(data)) {
-			this.select(store.bySlot(Number(data)));
-		} else if (matchesKey(data, Key.tab)) {
-			this.selectNextAttention();
-		} else if (matchesKey(data, Key.up) || data === "k" || matchesKey(data, Key.down) || data === "j") {
-			const rows = store.ordered();
-			const index = rows.findIndex((row) => row.key === this.selected()?.key);
-			const delta = matchesKey(data, Key.up) || data === "k" ? -1 : 1;
-			this.select(rows[Math.max(0, Math.min(rows.length - 1, index + delta))]);
-		} else if (matchesKey(data, Key.enter)) {
-			if (this.view === "context") this.view = "detail";
-			else if (this.view !== "jobs") this.view = this.view === "detail" ? "overview" : "detail";
-		} else if (matchesKey(data, Key.escape)) {
-			this.view = "overview";
-		} else if (data === "u") {
-			this.view = this.view === "usage" ? "overview" : "usage";
-		} else if (this.view === "usage" && (data === "t" || data === "w" || data === "m")) {
-			this.range = data === "t" ? "today" : data === "w" ? "7d" : "30d";
-		} else if (this.view === "usage" && data === "$") {
-			this.metric = this.metric === "cost" ? "tokens" : "cost";
-		} else if (this.view === "detail" && (matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown))) {
-			this.said.page(matchesKey(data, Key.pageUp) ? -1 : 1);
-		} else if (this.view === "usage" && (matchesKey(data, Key.left) || matchesKey(data, Key.right))) {
-			const index = USAGE_RANGES.indexOf(this.range) + (matchesKey(data, Key.left) ? -1 : 1);
-			this.range = USAGE_RANGES[(index + USAGE_RANGES.length) % USAGE_RANGES.length];
-		} else if (data === "n") {
-			this.newSession();
-		} else {
-			if (this.view === "jobs") return;
-			const row = this.selected();
-			if (!row) {
-				if ("ogmpixsvacCRrdMTZLN".includes(data)) this.notify("No session selected", true);
-				return;
-			}
-			this.rowAction(row, data);
-		}
+		const page = this.pages[this.view];
+		if (!page.handleInput(data, this.host)) this.appInput(data, page);
 		this.services.tui.requestRender();
 	}
 
-	private clampJobsOffset(offset: number): number {
-		const count = jobRows(this.services.store.ordered()).length;
-		const page = jobPageSize(this.services.tui.terminal.rows);
-		return Math.max(0, Math.min(offset, Math.max(0, count - page)));
-	}
-
-	private clampContextOffset(offset: number): number {
-		const rows = contextRowCount(this.viewContext(), this.contextScope);
-		const visible = contextVisibleRows(this.services.tui.terminal.columns, this.services.tui.terminal.rows);
-		return Math.max(0, Math.min(offset, Math.max(0, rows - visible)));
+	private appInput(data: string, page: Page): void {
+		const tab = TABS.find(([, , key]) => key !== "" && key === data);
+		if (data === "?") this.showHelp();
+		else if (data === "H") this.openHermes();
+		else if (data === "e") this.pickInterrupted();
+		else if (data === "h") this.showHosts();
+		else if (data === "n") this.newSession();
+		// A tab's key opens it, and from it returns to the sessions.
+		else if (tab) this.open(this.view === tab[0] ? "overview" : tab[0]);
+		else if (matchesKey(data, Key.enter)) this.open("detail");
+		else if (matchesKey(data, Key.escape)) this.open("overview");
+		else if (data === "[" || data === "]") {
+			const index = TABS.findIndex(([view]) => view === this.view) + (data === "[" ? -1 : 1);
+			this.open(TABS[(index + TABS.length) % TABS.length][0]);
+		} else if (/^[1-9]$/.test(data)) this.select(this.services.store.bySlot(Number(data)));
+		else if (matchesKey(data, Key.tab)) this.selectNextAttention();
+		else if (page.sessionCommands && SESSION_KEYS.includes(data)) {
+			const row = this.selected();
+			if (row) this.rowAction(row, data);
+			else this.notify("No session selected", true);
+		}
 	}
 
 	/** Sessions that need attention (needs you, error, stalled), longest waiting first; each press selects the next one. */
@@ -305,23 +260,22 @@ export class App implements Component {
 		this.select(candidates[(current + 1) % candidates.length]);
 	}
 
-	/** Over the detail view's SAID text: the wheel scrolls it, a click opens the reader. */
+	/** A click on a tab opens it; everything under the title bar is the page's. */
 	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
-		const area = this.saidArea;
-		if (this.overlay || !area || event.y < area.top || event.y >= area.top + area.height) return undefined;
-		if (event.type === "wheel") {
-			this.said.scrollBy(event.wheelDelta ?? 0);
-			return { handled: true };
+		if (this.overlay) return undefined;
+		const press = event.type === "press";
+		if (event.y === 0) {
+			if (event.button !== "left" || (!press && event.type !== "click")) return undefined;
+			const view = tabAt(this.viewContext(), event.width, this.view, event.x);
+			if (!view) return undefined;
+			// Claiming the press is what makes its release arrive here as a click.
+			if (!press) this.open(view);
+			return { handled: true, render: !press };
 		}
-		if (event.button !== "left") return undefined;
-		// Claiming the press is what makes its release arrive here as a click.
-		if (event.type === "press") return { handled: true, render: false };
-		if (event.type === "click") {
-			const row = this.selected();
-			if (row) this.openReader(row);
-			return { handled: true };
-		}
-		return undefined;
+		// The banner sits between the title bar and the page's own second line.
+		const y = event.y - this.bannerRows;
+		if (y < 1 || !this.pages[this.view].handleMouse?.({ ...event, y }, this.host)) return undefined;
+		return { handled: true, render: !press };
 	}
 
 	private rowAction(row: SessionRow, key: string): void {
@@ -329,8 +283,6 @@ export class App implements Component {
 		row = { ...row };
 		const label = rowLabel(row);
 		switch (key) {
-			case "o":
-				return this.openRoadmap(row);
 			case "p":
 				return this.compose(row);
 			case "i":
@@ -501,7 +453,8 @@ export class App implements Component {
 	}
 
 	private showHelp(): void {
-		this.show(new Help(() => this.closeOverlay()), { width: "80%", minWidth: 96 });
+		// The dialog takes at most 85% of the terminal's rows; a longer help scrolls inside it.
+		this.show(new Help(() => this.closeOverlay(), () => Math.floor(this.services.tui.terminal.rows * 0.85)), { width: "90%", minWidth: 96 });
 	}
 
 	private confirm(title: string, message: string, onYes: () => void): void {
@@ -1208,27 +1161,38 @@ export class App implements Component {
 		);
 	}
 
-	private openRoadmap(row: SessionRow): void {
-		const identity = rowIncarnation(row);
-		this.show(new Reader({
-			title: () => {
-				const current = this.services.store.rows.get(row.key);
-				const status = !current || rowIncarnation(current) !== identity ? "session changed" : !current.connected || current.exitedAt !== undefined ? "last known" : "live";
-				return `Roadmap Viewer · ${status} · ${rowLabel(row)}`;
-			},
-			plain: true,
-			keepPosition: true,
-			text: () => {
-				const current = this.services.store.rows.get(row.key);
-				if (!current || rowIncarnation(current) !== identity) return "Session ended or reloaded. Close this viewer and select its current instance.";
-				return roadmapText(current.bridge?.plan, !current.connected || current.exitedAt !== undefined);
-			},
-			height: () => this.services.tui.terminal.rows,
-			keys: [["Home/End", "top/end"], ["Esc", "close"]],
-			onKey: (data) => {
-				if (matchesKey(data, Key.escape) || data === "o" || data === "q") this.closeOverlay();
-			},
-		}), { width: "100%", maxHeight: "100%" });
+	/** Every machine with everything known about it. */
+	private showHosts(): void {
+		this.show(
+			new Panel({
+				title: "Hosts",
+				body: (width) => hostsTable(this.viewContext(), width),
+				keys: [["Esc", "close"]],
+				onKey: (data) => {
+					if (matchesKey(data, Key.escape) || data === "h" || data === "q") this.closeOverlay();
+				},
+			}),
+			{ width: "90%", minWidth: 100 },
+		);
+	}
+
+	/** Plain text full screen, read again on every render: a tool's output, a job's log. */
+	private read(title: string, text: () => string, follow = false): void {
+		this.show(
+			new Reader({
+				title,
+				text,
+				plain: true,
+				keepPosition: true,
+				follow,
+				height: () => this.services.tui.terminal.rows,
+				keys: [["Home/End", "top/end"], ["Esc", "close"]],
+				onKey: (data) => {
+					if (matchesKey(data, Key.escape) || data === "q") this.closeOverlay();
+				},
+			}),
+			{ width: "100%", maxHeight: "100%" },
+		);
 	}
 
 	private openReader(row: SessionRow): void {

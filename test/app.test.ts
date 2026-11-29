@@ -10,14 +10,17 @@ import { GpuMonitor } from "../src/manager/collectors/gpu.ts";
 import { ContextWindows } from "../src/manager/context/windows.ts";
 import { HermesAdvisor, type HermesAdvisorClient, type HermesFeedbackEvent, type HermesSnapshot } from "../src/dashboard/hermes/advisor.ts";
 import { QuotaMonitor } from "../src/manager/collectors/quota.ts";
+import { WorkMonitor } from "../src/manager/jobs/monitor.ts";
+import { Series } from "../src/manager/model/series.ts";
 import { type SessionRow, Store } from "../src/manager/model/store.ts";
 import type { Network } from "../src/manager/network.ts";
-import type { RemoteHost } from "../src/manager/remote/host.ts";
+import { RemoteHost } from "../src/manager/remote/host.ts";
 import type { RelayOp, RelayOps } from "../src/relay/protocol.ts";
 import { ManagerRuntime } from "../src/manager/runtime.ts";
 import type { InterruptedSession } from "../src/manager/recovery.ts";
 import { Sessions } from "../src/server/sessions.ts";
 import { App } from "../src/dashboard/ui/app.ts";
+import { Help } from "../src/dashboard/ui/overlays.ts";
 import { COMMIT_REVIEW_PROMPT } from "../src/manager/actions/git.ts";
 import { roadmapFixture } from "../scripts/roadmap-fixture.ts";
 import { UsageIndex } from "../src/manager/usage/usage-index.ts";
@@ -121,6 +124,7 @@ function harness(sessionRoot: string, advisor?: HermesAdvisorClient, git: GitSer
 		windows: new ContextWindows(),
 		quota: new QuotaMonitor("/nonexistent", "/nonexistent"),
 		gpu: new GpuMonitor(),
+		work: new WorkMonitor({ store, remotes }),
 		advisor: advisorService,
 		git,
 		dismiss: async (row) => { store.dismiss(row.key); },
@@ -235,46 +239,80 @@ test("quit asks first while a close-and-restart is waiting for its session to ex
 	assert.equal(ui.quits(), 1);
 });
 
-test("Roadmap Viewer opens for the selected remote session, follows updates, labels disconnects and guards reload identity", () => {
+test("the roadmap page shows the selected remote session's tree, follows updates and labels a disconnect", () => {
 	const ui = harness("/nonexistent");
 	const state: SessionState = { pid: 101, cwd: "/work", sessionId: "s", instanceId: "instance", phase: "idle", phaseSince: 1, lastEventAt: 1, usage: { direct: emptyUsage(), indirect: emptyUsage() }, usageMinutes: [], tools: [], timeline: [], models: [], asks: [], prompts: [], slashCommands: [], plan: roadmapFixture() };
 	ui.store.setState(101, state, "box");
+	const page = () => strip(ui.app.render(120).join("\n"));
 	ui.press("o");
-	assert.match(ui.dialog() ?? "", /Roadmap Viewer · live · work@box/);
-	assert.match(ui.dialog() ?? "", /Phone viewer/);
+	assert.equal(ui.dialog(), undefined, "the roadmap is a page, not a dialog");
+	assert.match(page(), /ROADMAP +1 work@box · live/);
+	assert.match(page(), /⚠ 1\.1\.2 +Phone viewer blocked/);
+	assert.match(page(), /↳ Waiting for dependency/);
 	ui.store.setState(101, { ...state, plan: { ...state.plan!, lifecycle: "shelved" } }, "box");
-	assert.match(ui.dialog() ?? "", /Lifecycle: shelved/);
+	assert.match(page(), /lifecycle: shelved/);
 	ui.store.disconnect(101, true, "box");
-	assert.match(ui.dialog() ?? "", /Last known roadmap/);
-	assert.match(ui.dialog()?.split("\n")[0] ?? "", /last known/, "freshness remains in the fixed title when scrolled");
+	assert.match(page(), /ROADMAP +1 work@box · last known · session disconnected or exited/, "freshness stays in the page's first line");
+	// The page shows the session selected: a reloaded one is that session, with its roadmap from its current item.
 	ui.store.setState(101, { ...state, instanceId: "replacement" }, "box");
-	assert.match(ui.dialog() ?? "", /Session ended or reloaded/);
-	ui.press("q");
-	assert.equal(ui.dialog(), undefined);
-	assert.equal(ui.quits(), 0, "q closes only the viewer");
+	assert.match(page(), /ROADMAP +1 work@box · live/);
+	ui.press("\x1b");
+	assert.match(page(), /^ *pi-dash +sessions/);
+	assert.doesNotMatch(page(), /ROADMAP +1 work@box/);
 	assert.deepEqual(ui.sent, [], "viewing sends no commands or model prompts");
 	ui.press("\r", "o");
-	assert.match(ui.dialog() ?? "", /Phone viewer/, "viewer is reachable from detail as well as overview");
+	assert.match(page(), /Phone viewer/, "the roadmap is reachable from detail as well as from the sessions");
+	ui.press("o");
+	assert.doesNotMatch(page(), /ROADMAP +1 work@box/, "its key leaves it again");
 });
 
-test("Roadmap Viewer handles no selection, unpublished plans and plan clearing", () => {
+test("the roadmap page folds, filters and jumps, and follows the selected session", () => {
 	const ui = harness("/nonexistent");
+	const state: SessionState = { pid: 101, cwd: "/work", sessionId: "s", instanceId: "instance", phase: "idle", phaseSince: 1, lastEventAt: 1, usage: { direct: emptyUsage(), indirect: emptyUsage() }, usageMinutes: [], tools: [], timeline: [], models: [], asks: [], prompts: [], slashCommands: [], plan: roadmapFixture() };
+	ui.store.setState(101, state);
+	ui.store.setState(102, { ...state, pid: 102, cwd: "/other", sessionId: "t", plan: undefined });
+	const page = () => strip(ui.app.render(120).join("\n"));
 	ui.press("o");
-	assert.match(strip(ui.app.render(120).join("\n")), /No session selected/);
+	assert.match(page(), /^▌ ▶ 1 +Build/m, "the cursor starts on the current item");
+	ui.press("\x1b[D");
+	assert.match(page(), /^▌ ▶ 1 +Build ·+ 1\/2 ▸$/m, "← folds the branch under the cursor");
+	assert.doesNotMatch(page(), /Phone viewer/);
+	ui.press("b");
+	assert.match(page(), /^▌ │ │ ⚠ 1\.1\.2 +Phone viewer blocked/m, "b goes to the blocked item and unfolds the way to it");
+	ui.press("f");
+	assert.match(page(), /Phone viewer/);
+	assert.doesNotMatch(page(), /Terminal viewer/, "the open filter hides what is finished");
+	ui.press("f");
+	assert.doesNotMatch(page(), /2 +Release/, "the blocked filter keeps blocked items and the way to them");
+	ui.press("f", ".");
+	assert.match(page(), /^▌ ▶ 1 +Build/m, ". returns to the current item");
+	assert.match(page(), /Terminal viewer/);
+	ui.press("2");
+	assert.match(page(), /No roadmap published for other/, "a digit shows another session's roadmap");
+	ui.press("1");
+	assert.match(page(), /ROADMAP +1 work · live/);
+	assert.deepEqual(ui.sent, []);
+});
+
+test("the roadmap page handles no selection, unpublished plans and plan clearing", () => {
+	const ui = harness("/nonexistent");
+	const page = () => strip(ui.app.render(120).join("\n"));
+	ui.press("o");
+	assert.match(page(), /No session selected/);
 	const state: SessionState = { pid: 101, cwd: "/work", sessionId: "s", instanceId: "instance", phase: "idle", phaseSince: 1, lastEventAt: 1, usage: { direct: emptyUsage(), indirect: emptyUsage() }, usageMinutes: [], tools: [], timeline: [], models: [], asks: [], prompts: [], slashCommands: [] };
 	ui.store.setState(101, state);
-	ui.press("o");
-	assert.match(ui.dialog() ?? "", /No roadmap published/);
+	assert.match(page(), /No roadmap published for work/);
 	ui.store.setState(101, { ...state, plan: roadmapFixture() });
-	assert.match(ui.dialog() ?? "", /Phone viewer/);
+	assert.match(page(), /Phone viewer/);
 	ui.store.setState(101, state);
-	assert.match(ui.dialog() ?? "", /No roadmap published/);
+	assert.match(page(), /No roadmap published/);
 	ui.press("\x1b");
+	assert.match(page(), /No pi sessions running|SESSION +STATE/);
 	assert.equal(ui.dialog(), undefined);
 	assert.deepEqual(ui.sent, []);
 });
 
-test("J opens the jobs page from sessions, scrolls background work and Esc returns", () => {
+test("J opens the jobs page from sessions, its cursor moves through background work and Esc returns", () => {
 	const ui = harness("/nonexistent");
 	ui.store.setState(101, session({ phase: "working" }));
 	const row = ui.store.rows.get("101");
@@ -285,43 +323,54 @@ test("J opens the jobs page from sessions, scrolls background work and Esc retur
 		consumers: [], childProcesses: 0,
 		background: Array.from({ length: 40 }, (_, index) => ({ kind: "job" as const, label: `job-${index}`, detail: `run ${index}`, startedAt: now - index * 60_000, cpu: 0, rss: 1e6 })),
 	};
+	const page = () => strip(ui.app.render(120).join("\n"));
 	ui.press("J");
-	const first = strip(ui.app.render(120).join("\n"));
-	assert.match(first, /Background work +40 jobs/);
-	assert.match(first, /1–35 of 40/);
-	assert.match(first, /run 0/);
+	assert.match(page(), /Background work +40 jobs running/);
+	assert.match(page(), /1–19 of 40/);
+	assert.match(page(), /^▌⠋ 1 proj +job +job-0 .* run 0/m);
 	ui.press("j");
-	assert.match(strip(ui.app.render(120).join("\n")), /2–36 of 40/);
+	assert.match(page(), /^▌⠋ 1 proj +job +job-1 /m, "j moves the cursor");
+	assert.match(page(), /── job-1 · running 1m00s/, "and the lower part describes the job under it");
 	ui.press("\x1b[6~");
-	assert.match(strip(ui.app.render(120).join("\n")), /6–40 of 40/);
+	assert.match(page(), /2–20 of 40/, "PgDn moves it a page, and the list follows");
+	assert.match(page(), /^▌⠋ 1 proj +job +job-19 /m);
 	ui.press("k");
-	assert.match(strip(ui.app.render(120).join("\n")), /5–39 of 40/);
+	assert.match(page(), /^▌⠋ 1 proj +job +job-18 /m);
+	ui.press("f");
+	assert.match(page(), /^▌⠋ 1 proj +job +job-18 /m, "running work is in every filter but the failed one");
+	ui.press("f", "f");
+	assert.match(page(), /No failed work/);
 	ui.press("\x1b");
-	assert.doesNotMatch(strip(ui.app.render(120).join("\n")), /Background work/);
+	assert.doesNotMatch(page(), /Background work/);
 	assert.match(strip(ui.app.render(120)[0]), /sessions/);
 });
 
-test("the jobs page ignores session selection keys", () => {
+test("on the jobs page a digit picks a session and its first job, and session commands do not apply", () => {
 	const ui = harness("/nonexistent");
 	ui.store.setState(101, session({ cwd: "/home/user/dev/alpha", phase: "working" }));
 	ui.store.setState(102, session({ pid: 102, cwd: "/home/user/dev/bravo", phase: "working" }));
-	const row = ui.store.rows.get("101");
-	assert.ok(row);
-	row.resources = {
+	const work = (label: string) => ({
 		directCpu: 0, indirectCpu: 0, directMem: 0, indirectMem: 0, directGpuMem: 0, indirectGpuMem: 0,
 		consumers: [], childProcesses: 0,
-		background: [{ kind: "job", label: "nightly-build", detail: "npm test", startedAt: Date.now(), cpu: 0.2, rss: 1e7 }],
-	};
-	ui.press("J", "2", "\t", "\x1b");
-	const lines = strip(ui.app.render(120).join("\n")).split("\n");
-	const alpha = lines.find((line) => line.includes("alpha"));
-	const bravo = lines.find((line) => line.includes("bravo"));
-	assert.ok(alpha && bravo);
-	assert.match(alpha, /^▌/, "the first session remains the fallback selection");
-	assert.doesNotMatch(bravo, /^▌/);
+		background: [{ kind: "job" as const, label, detail: "npm test", startedAt: Date.now(), cpu: 0.2, rss: 1e7 }],
+	});
+	ui.store.rows.get("101")!.resources = work("alpha-build");
+	ui.store.rows.get("102")!.resources = work("bravo-build");
+	const page = () => strip(ui.app.render(120).join("\n"));
+	ui.press("J");
+	assert.match(page(), /^▌⠋ 1 alpha +job +alpha-build/m);
+	ui.press("2");
+	assert.match(page(), /^▌⠋ 2 bravo +job +bravo-build/m, "the cursor goes to the picked session's work");
+	ui.press("x", "c", "p");
+	assert.equal(ui.dialog(), undefined, "abort, close and prompt belong to the pages that show a session");
+	ui.press("\x1b[C");
+	assert.match(page(), /^ 2 bravo +⠋/m, "→ opens the detail of the session the job belongs to");
+	ui.press("\x1b");
+	const lines = page().split("\n");
+	assert.match(lines.find((line) => line.includes(" bravo ")) ?? "", /^▌2 bravo/, "and that session stays selected");
 });
 
-test("the context view opens with K, cycles scope, opens detail and returns", () => {
+test("the context view opens with K, cycles scope with f, opens detail and returns", () => {
 	const ui = harness("/nonexistent");
 	ui.store.setState(101, session({ phase: "idle", context: { tokens: 166_000, window: 200_000, percent: 83, breakdown: {
 		parts: { system: 12_000, tools: 14_000, injected: 30_000, user: 6_000, assistant: 16_000, toolResults: 68_000, summary: 2_000 },
@@ -336,12 +385,16 @@ test("the context view opens with K, cycles scope, opens detail and returns", ()
 	ui.press("K");
 	assert.match(strip(ui.app.render(120).join("\n")), /CONTEXT +open 1/);
 	assert.match(strip(ui.app.render(120).join("\n")), /CUMULATIVE/);
-	ui.press("a");
+	assert.match(strip(ui.app.render(120).join("\n")), /^▌ proj .* 166k +200k +83%/m, "the cursor is on the selected session");
+	assert.match(strip(ui.app.render(120).join("\n")), /COMPOSITION est\./, "and the lower part looks closer at it");
+	ui.press("f");
 	assert.match(strip(ui.app.render(120).join("\n")), /open 1 \+ ended today 0/);
-	ui.press("a");
+	ui.press("f");
 	assert.match(strip(ui.app.render(120).join("\n")), /retained 30 days/);
-	ui.press("a");
+	ui.press("f");
 	assert.match(strip(ui.app.render(120).join("\n")), /CONTEXT +open 1/);
+	ui.press("a");
+	assert.match(strip(ui.app.render(120).at(-1) ?? ""), /proj is not running inside screen/, "a is attach here, as on every page that shows a session");
 	ui.press("\r");
 	assert.match(strip(ui.app.render(120).join("\n")), /SAID/);
 	ui.press("\x1b");
@@ -732,7 +785,7 @@ test("the composer offers the suggested next prompt while idle; Tab takes it", (
 	assert.match(ui.dialog() ?? "", /delivers as follow-up/);
 });
 
-test("the latest reply opens full screen with s or a click on SAID, and scrolls in the detail view", () => {
+test("the latest reply opens full screen with s or a click on SAID", () => {
 	const ui = harness("/nonexistent");
 	const said = `# Done\n\nAll **tests** pass.\n\n${Array.from({ length: 60 }, (_, index) => `- step ${index + 1}`).join("\n")}`;
 	ui.store.setState(101, session({ lastSaid: said }));
@@ -746,17 +799,170 @@ test("the latest reply opens full screen with s or a click on SAID, and scrolls 
 	assert.equal(ui.dialog(), undefined);
 
 	ui.press("\r");
-	const saidRow = () => ui.app.render(120).map(strip).findIndex((line) => /^ SAID /.test(line));
-	const before = ui.app.render(120).map(strip)[saidRow()];
-	ui.press("\x1b[6~");
-	assert.notEqual(ui.app.render(120).map(strip)[saidRow()], before, "PgDn scrolls SAID");
-
+	const lines = ui.app.render(120).map(strip);
+	const row = lines.findIndex((line) => /^ SAID /.test(line));
+	assert.match(lines[row], /^ SAID +Done +· 61 more lines · s reads it$/, "the detail page has the reply's first line, without its Markdown");
 	const mouse = (type: TuiMouseEvent["type"], y: number): TuiMouseEvent => ({ type, button: "left", x: 20, y, screenX: 20, screenY: y, width: 120, height: 40, shift: false, alt: false, ctrl: false });
-	const row = saidRow();
-	assert.equal(ui.app.handleMouse(mouse("click", 0)), undefined, "clicks elsewhere are not ours");
+	assert.equal(ui.app.handleMouse(mouse("click", 2)), undefined, "clicks elsewhere are not ours");
 	assert.ok(ui.app.handleMouse(mouse("press", row))?.handled);
 	ui.app.handleMouse(mouse("click", row));
 	assert.match(ui.dialog() ?? "", /said · proj/);
+});
+
+test("the detail page's tools are a list: the cursor follows the newest run until it is moved, and a run shows its arguments and output", () => {
+	const ui = harness("/nonexistent");
+	const now = Date.now();
+	const run = (index: number, result: string | undefined) => ({ id: `call-${index}`, name: "bash", detail: `step ${index}`, arguments: JSON.stringify({ command: `step ${index}` }), startedAt: now - (10 - index) * 1000, endedAt: result === undefined ? undefined : now - (10 - index) * 1000 + 500, result });
+	const runs = [run(1, "first output"), run(2, Array.from({ length: 80 }, (_, line) => `line ${line + 1} of the second`).join("\n")), run(3, undefined)];
+	ui.store.setState(101, session({ phase: "working", tools: runs }));
+	const page = () => strip(ui.app.render(140).join("\n"));
+	ui.press("\r");
+	assert.match(page(), /TOOLS 3 · newest first · following/);
+	assert.match(page(), /^▌ ⠋ bash step 3 /m, "the cursor is on the newest run");
+	assert.match(page(), /"command": "step 3"[\s\S]*running for \d+s · no result yet/, "a running tool has its arguments and no result");
+
+	ui.press("j");
+	assert.match(page(), /^▌ ✔ bash step 2 /m, "j moves to an older run");
+	assert.doesNotMatch(page(), /following/);
+	assert.match(page(), /"command": "step 2"[\s\S]*RESULT[\s\S]*line 1 of the second/);
+	ui.store.setState(101, session({ phase: "working", tools: [...runs.slice(0, 2), { ...runs[2], endedAt: now, result: "third output" }, run(4, undefined)] }));
+	assert.match(page(), /^▌ ✔ bash step 2 /m, "a new run does not take the cursor from a run that was chosen");
+	assert.match(page(), /TOOLS 4 /);
+
+	ui.press("\x1b[6~");
+	assert.doesNotMatch(page(), /line 1 of the second/, "PgDn scrolls the output");
+	ui.press("\r");
+	assert.match(page(), /· scrolling/, "⏎ gives the keys to the output pane");
+	ui.press("\x1b[H");
+	assert.match(page(), /line 1 of the second/, "Home returns to its top");
+	ui.press("\r");
+	assert.match(ui.dialog() ?? "", /bash · proj[\s\S]*ARGUMENTS[\s\S]*"command": "step 2"[\s\S]*RESULT[\s\S]*line 1 of the second/, "⏎ again opens the whole of it full screen");
+	ui.press("\x1b");
+	assert.equal(ui.dialog(), undefined);
+	ui.press("\x1b");
+	assert.doesNotMatch(page(), /· scrolling/, "Esc returns the keys to the list");
+	assert.match(page(), /TOOLS 4 /, "and stays on the detail page");
+
+	ui.press("f");
+	assert.match(page(), /^▌ ⠋ bash step 4 /m, "f follows the newest run again");
+	ui.press("G");
+	assert.match(page(), /CPU cores · 30m/, "G swaps the trends for the charts");
+	ui.press("G");
+	assert.doesNotMatch(page(), /CPU cores · 30m/);
+	assert.match(page(), /CPU 30m/);
+	ui.press("\x1b");
+	assert.match(strip(ui.app.render(140)[0]), /sessions/);
+	assert.deepEqual(ui.sent, [], "inspecting sends nothing to the session");
+});
+
+test("a click on a tab opens it, a click on a session row selects it, and [ ] walk the tabs", () => {
+	const ui = harness("/nonexistent");
+	ui.store.setState(101, session({ cwd: "/home/user/dev/alpha" }));
+	ui.store.setState(102, session({ pid: 102, cwd: "/home/user/dev/bravo" }));
+	const title = () => strip(ui.app.render(140)[0]);
+	const mouse = (type: TuiMouseEvent["type"], x: number, y: number): TuiMouseEvent => ({ type, button: "left", x, y, screenX: x, screenY: y, width: 140, height: 40, shift: false, alt: false, ctrl: false });
+	const click = (x: number, y: number) => {
+		assert.ok(ui.app.handleMouse(mouse("press", x, y))?.handled, "the press is claimed");
+		ui.app.handleMouse(mouse("click", x, y));
+	};
+	click(title().indexOf("usage"), 0);
+	assert.match(strip(ui.app.render(140).join("\n")), /COST BY SESSION/);
+	click(title().indexOf("sessions"), 0);
+	const lines = ui.app.render(140).map(strip);
+	const bravo = lines.findIndex((line) => / 2 bravo /.test(line));
+	assert.match(lines[bravo - 1], /^▌1 alpha/);
+	click(10, bravo);
+	assert.match(ui.app.render(140).map(strip)[bravo], /^▌2 bravo/, "a click on a row selects its session");
+	assert.equal(ui.app.handleMouse(mouse("click", 139, 0)), undefined, "the clock is no tab");
+
+	const active = () => ["sessions", "detail", "jobs", "usage", "context", "roadmap"].find((tab) => new RegExp(`\\x1b\\[1m(\\x1b\\[[0-9;]*m)* ${tab}`).test(ui.app.render(140)[0]));
+	const walked = [];
+	for (let step = 0; step < 6; step++) {
+		ui.press("]");
+		walked.push(active());
+	}
+	assert.deepEqual(walked, ["detail", "jobs", "usage", "context", "roadmap", "sessions"], "] goes to the next tab and wraps");
+	ui.press("[");
+	assert.equal(active(), "roadmap", "[ goes back");
+});
+
+test("the mouse works in every page's list: the wheel moves the cursor and a click takes it", () => {
+	const ui = harness("/nonexistent");
+	const now = Date.now();
+	const tools = Array.from({ length: 6 }, (_, index) => ({ id: `t${index}`, name: "bash", detail: `step ${index}`, arguments: `{"command":"step ${index}"}`, result: `output ${index}`, startedAt: now - 60_000 + index * 1000, endedAt: now - 59_500 + index * 1000 }));
+	ui.store.setState(101, session({ cwd: "/home/user/dev/alpha", tools, plan: roadmapFixture() }));
+	ui.store.setState(102, session({ pid: 102, cwd: "/home/user/dev/bravo" }));
+	const lines = () => ui.app.render(140).map(strip);
+	const event = (type: TuiMouseEvent["type"], x: number, y: number, wheelDelta?: number): TuiMouseEvent => ({ type, button: type === "wheel" ? "none" : "left", x, y, screenX: x, screenY: y, width: 140, height: 40, shift: false, alt: false, ctrl: false, wheelDelta } as TuiMouseEvent);
+	const wheel = (y: number, delta: number) => assert.ok(ui.app.handleMouse(event("wheel", 10, y, delta))?.handled, "the wheel is the page's");
+	const click = (y: number) => {
+		assert.ok(ui.app.handleMouse(event("press", 10, y))?.handled, "the press is claimed");
+		ui.app.handleMouse(event("click", 10, y));
+	};
+	const cursor = () => lines().find((line) => line.startsWith("▌")) ?? "";
+	const rowOf = (pattern: RegExp) => {
+		const index = lines().findIndex((line) => pattern.test(line));
+		assert.ok(index > 0, `${pattern} is on the page`);
+		return index;
+	};
+
+	// Sessions: the wheel walks the table.
+	assert.match(cursor(), /^▌1 alpha/);
+	wheel(rowOf(/^▌1 alpha/), 1);
+	assert.match(cursor(), /^▌2 bravo/);
+	wheel(rowOf(/^▌2 bravo/), -1);
+	assert.match(cursor(), /^▌1 alpha/);
+
+	// Detail: the newest run is under the cursor; the wheel and a click move it, and its output follows.
+	ui.press("\r");
+	assert.match(cursor(), /^▌ ✔ bash +step 5/);
+	wheel(rowOf(/^▌ ✔ bash +step 5/), 2);
+	assert.match(cursor(), /^▌ ✔ bash +step 3/);
+	click(rowOf(/^ {2}✔ bash +step 1/));
+	assert.match(cursor(), /^▌ ✔ bash +step 1/);
+	assert.match(lines().join("\n"), /│ output 1/);
+
+	// Roadmap: the wheel moves the cursor, a click takes it, and a click on the row under it folds the branch.
+	ui.press("o");
+	const first = cursor();
+	wheel(rowOf(/^▌/), 1);
+	assert.notEqual(cursor(), first);
+	click(rowOf(/^▌/) - 1);
+	assert.equal(cursor(), first, "a click takes the cursor");
+	assert.match(first, /^▌ ▶ 1 +Build/);
+	assert.match(lines().join("\n"), /Phone viewer/);
+	click(rowOf(/^▌/));
+	assert.match(cursor(), /^▌ ▶ 1 +Build .* ▸/, "a click on the row under the cursor folds it");
+	assert.doesNotMatch(lines().join("\n"), /Phone viewer/);
+
+	// Context: one row per session.
+	ui.press("K");
+	assert.match(cursor(), /^▌ alpha/);
+	wheel(rowOf(/^▌ alpha/), 1);
+	assert.match(cursor(), /^▌ bravo/);
+	click(rowOf(/^ {2}alpha/));
+	assert.match(cursor(), /^▌ alpha/);
+});
+
+test("h opens the hosts table: every machine with its link, memory, GPU and sessions", () => {
+	const idle = { onState() {}, onBye() {}, onDisconnect() {}, onIncompatible() {}, onUsage() {}, onLost() {} };
+	const gib = 1024 ** 3;
+	const gpu = new RemoteHost("gpubox", idle, ["true"]);
+	gpu.status = { kind: "online", since: 1, hostname: "gpubox" };
+	gpu.vitals = { host: { cpu: 0.14, cores: 32, memUsed: 115 * gib, memTotal: 123 * gib, load1: 4.5 }, gpu: { utilization: 0.62, memUsed: 98 * gib, memTotal: 123 * gib } };
+	const down = new RemoteHost("downbox", idle, ["true"]);
+	down.status = { kind: "offline", since: Date.now() - 3 * 3_600_000, error: "ssh: connect timed out" };
+	const ui = harness("/nonexistent", undefined, undefined, new Map([["gpubox", gpu], ["downbox", down]]));
+	ui.store.setState(101, session({ phase: "working", cwd: "/home/user/dev/train" }), "gpubox");
+	ui.press("h");
+	const table = ui.dialog() ?? "";
+	assert.match(table, /Hosts/);
+	assert.match(table, /HOST +LINK +CPU +MEMORY +GPU +SESSIONS/);
+	assert.match(table, /● gpubox +online +14% +115\/123G +62% 98\/123G +⠿ 1 ◆ 0/);
+	assert.match(table, /✖ downbox +offline 3h00m +ssh: connect timed out/, "an offline host says why");
+	assert.match(table, /this machine/);
+	ui.press("h");
+	assert.equal(ui.dialog(), undefined, "h closes it again");
 });
 
 test("Tab walks the sessions that need attention, longest waiting first", () => {
@@ -926,7 +1132,9 @@ test("abort, said, resume and restart are offered by the session menu, not by th
 	ui.store.setState(101, session({ lastSaid: "All tests pass." }));
 
 	const bar = strip(ui.app.render(400).at(-1) ?? "");
-	assert.match(bar, /g git  m menu  v peek  a attach  n new  e interrupted  c close  u usage/);
+	assert.match(bar, /1-9 select  Tab next ◆  ⏎ detail  p prompt  i ask  H Hermes  g git  m menu  v peek  a attach  n new  e interrupted  c close  h hosts  \? help  q quit/);
+	for (const tab of [/o roadmap/, /u usage/, /K context/, /J jobs/]) assert.doesNotMatch(bar, tab, "the tab bar names its tabs' keys");
+	assert.match(strip(ui.app.render(400)[0]), /detail ⏎ +jobs J +usage u +context K +roadmap o/);
 	for (const moved of [/x abort/, /s said/, /r resume/, /S restart/]) assert.doesNotMatch(bar, moved);
 
 	ui.press("m", "s");
@@ -1023,6 +1231,8 @@ test("a remote session's resume, new sessions and Git run on its host", async ()
 	const remote = {
 		name: "box03",
 		status: { kind: "online", since: Date.now(), hostname: "eeprocsvr2" },
+		cpu: new Series(1),
+		gpu: new Series(1),
 		request: async (op: RelayOp, params: unknown) => {
 			requests.push([op, params]);
 			return answers[op];
@@ -1056,4 +1266,33 @@ test("a remote session's resume, new sessions and Git run on its host", async ()
 	ui.press("g");
 	await eventually(() => assert.deepEqual(requests[4], ["git", { method: "getSummary", args: ["/home/user/proj"] }]));
 	assert.deepEqual(local.calls, [], "nothing ran in this machine's repositories");
+});
+
+test("? lists every page's keys and the legends, and scrolls when the terminal is short", () => {
+	const ui = harness("/nonexistent");
+	ui.press("?");
+	assert.match(ui.dialog() ?? "", /pi-dash help/);
+	// 40 rows leave the dialog 34: the help is longer, says so, and scrolls.
+	assert.match(ui.dialog() ?? "", /1–32\/\d+ · ↑↓ scroll · any other key closes/);
+	ui.press("j");
+	assert.match(ui.dialog() ?? "", /2–33\/\d+ · ↑↓ scroll/);
+	ui.press("x");
+	assert.equal(ui.dialog(), undefined, "any other key closes it");
+
+	let closed = false;
+	const help = new Help(() => { closed = true; }, () => 34);
+	const shown = () => strip(help.render(140).join("\n"));
+	assert.match(shown(), /NAVIGATE +1-9 +select a session, on every page/);
+	assert.match(shown(), /⏎ J u K o +open a tab: detail, jobs, usage, context, roadmap/);
+	assert.match(shown(), /\[ \] +previous \/ next tab/);
+	for (const page of [/PAGES +detail +↑↓ tool run · ⏎ or → read its output/, /jobs +↑↓ job · ⏎ its log full screen · → its session · f filter/, /usage +t \/ w \/ m/, /context +↑↓ session · ⏎ its detail · f scope/, /roadmap +↑↓ item · ← → fold · z everything finished · \. current item · b next blocked · f filter/]) assert.match(shown(), page);
+	assert.doesNotMatch(shown(), /JOBS +⠹ running/, "the legends are below");
+	help.handleInput("\x1b[6~");
+	help.handleInput("\x1b[6~");
+	assert.match(shown(), /HOSTS .*● online/);
+	assert.match(shown(), /m memory in use, g GPU use, v GPU memory in use/);
+	assert.match(shown(), /ROADMAP +✔ done +▶ active +⚠ blocked/);
+	assert.match(shown(), /JOBS +⠹ running +✔ exit 0 +✖ failed +⚠ stopped/);
+	assert.equal(closed, false, "scrolling does not close it");
+	assert.match(strip(new Help(() => {}, () => 80).render(140).join("\n")), /any key closes/, "a tall terminal shows it whole");
 });

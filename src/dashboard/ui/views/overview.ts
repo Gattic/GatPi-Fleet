@@ -1,27 +1,31 @@
-import { visibleWidth } from "@earendil-works/pi-tui";
+// The sessions page: quotas and hosts in a few rows, the session table, and under it the dock that
+// inspects the selected session.
+import { Key, matchesKey, type TuiMouseEvent, visibleWidth } from "@earendil-works/pi-tui";
 import { rowCwd, rowLabel, rowSty, type SessionRow } from "../../../manager/model/store.ts";
+import { activityCard, consumersCard, replyLine, roadmapCard, usageLines } from "../cards.ts";
 import { activityLane, downsample, gauge, planBar, sparkline, splitBar } from "../charts.ts";
 import { fit, fitRight, fmtBytes, fmtCores, fmtDuration, oneLine, shortPath } from "../format.ts";
-import { TextPane } from "../text-pane.ts";
+import { columns as sideBySide, columnWidths } from "../layout.ts";
+import { Cursor, listClick } from "../list.ts";
+import type { Page, PageHost } from "../page.ts";
+import { roadmapTree } from "../roadmap-tree.ts";
 import { levelColor, theme } from "../theme.ts";
+import { contextCard } from "./context-parts.ts";
+import { hostGrid } from "./hosts.ts";
+import { quotaStrip } from "./quota.ts";
 import {
 	background,
 	backgroundBadge,
 	backgroundLine,
-	cooldownLine,
 	cpuSeries,
 	field,
-	hostLine,
-	hostsLine,
 	laneLegend,
 	MIN_CPU_SCALE,
 	MIN_MEM_SCALE,
 	minuteSeries,
 	planCell,
-	quotaLines,
 	rowName,
 	rule,
-	saidPane,
 	sessionUsage,
 	spendText,
 	statusCell,
@@ -34,8 +38,6 @@ const CPU_SPARK_SAMPLES = 60;
 const CPU_SPARK_WIDTH = 5;
 const API_SPARK_MINUTES = 12;
 const API_SPARK_WIDTH = 6;
-/** The selected session's latest reply, previewed in the rows the table leaves free. */
-const preview = new TextPane();
 
 /** One scale per column across all rows, so rows can be compared. */
 interface Scales {
@@ -122,29 +124,95 @@ function sessionRow(row: SessionRow, ctx: ViewContext, cols: Columns, width: num
 	return selected ? background(line, width, theme.selected) : fit(line, width);
 }
 
-/** The selected session: identity, plan, current activity, the last hour, the last prompt, its latest reply in the remaining rows, and the suggested next prompt. */
-function selectedSummary(row: SessionRow, ctx: ViewContext, width: number, maxLines: number): string[] {
-	const bridge = row.bridge;
+/** Rows under the table that the dock needs to show anything. */
+const DOCK_MIN_ROWS = 4;
+/** Rows from which the dock has room for its cards. */
+const DOCK_CARD_ROWS = 10;
+/** Consumers listed in the dock's card. */
+const DOCK_CONSUMERS = 4;
+/** Rows the context, usage and consumers cards take together, at their tallest. */
+const DOCK_MIDDLE_ROWS = 18;
+
+/** A block of the dock: a fixed card has its own height; a flexible one takes the rows its column has left. */
+interface Card {
+	flex?: { min: number };
+	lines: (width: number, rows: number) => string[];
+}
+
+/** `cards` under one another in `rows` lines. Cards that do not fit are left out from the end; the flexible ones share the spare rows. */
+function stack(cards: readonly Card[], width: number, rows: number): string[] {
+	const fixed = cards.map((card) => (card.flex ? undefined : card.lines(width, rows)));
+	const heights = cards.map((card, index) => card.flex?.min ?? fixed[index]!.length);
+	let count = cards.length;
+	let used = heights.reduce((sum, height) => sum + height, 0);
+	while (count > 0 && used > rows) used -= heights[--count];
+	// Not even the first card fits: it is cut to the rows there are, so the column is not left empty.
+	if (count === 0) return (fixed[0] ?? cards[0]?.lines(width, rows) ?? []).slice(0, rows);
+	let spare = rows - used;
+	let flexible = cards.slice(0, count).filter((card) => card.flex).length;
 	const lines: string[] = [];
+	for (let index = 0; index < count; index++) {
+		const card = cards[index];
+		if (!card.flex) {
+			lines.push(...fixed[index]!);
+			continue;
+		}
+		const share = Math.ceil(spare / flexible--);
+		const drawn = card.lines(width, heights[index] + share);
+		// What a short card does not use goes to the next flexible one.
+		spare -= drawn.length - heights[index];
+		lines.push(...drawn);
+	}
+	return lines;
+}
+
+/** The selected session's cards in the columns the width allows: roadmap, context, usage, consumers, activity. */
+function dockCards(row: SessionRow, ctx: ViewContext, width: number, rows: number): string[] {
+	const bridge = row.bridge;
+	// Without a bridge there is nothing but processes to describe, and no empty card is drawn.
+	if (!bridge) return [];
+	const live = row.exitedAt === undefined;
+	const plan = bridge.plan;
+	const roadmap: Card | undefined = plan && roadmapTree(plan).nodes.length ? { flex: { min: 3 }, lines: (cardWidth, cardRows) => roadmapCard(plan, cardWidth, cardRows) } : undefined;
+	const context: Card | undefined = live && bridge.context ? { lines: (cardWidth) => contextCard(row, cardWidth) } : undefined;
+	const usage: Card = { lines: (cardWidth) => usageLines(row, ctx, cardWidth) };
+	const consumers: Card | undefined = live && row.resources ? { lines: (cardWidth) => consumersCard(row, ctx.now, cardWidth, DOCK_CONSUMERS) } : undefined;
+	const activity: Card | undefined = bridge.tools.length ? { flex: { min: 3 }, lines: (cardWidth, cardRows) => activityCard(row, ctx, cardWidth, cardRows) } : undefined;
+	// Three columns: the two lists that grow take one each. The consumers go under the context and usage
+	// when that column has the rows for all three, and under the roadmap, which gives up rows for them, when not.
+	const wide = rows >= DOCK_MIDDLE_ROWS ? [[roadmap], [context, usage, consumers], [activity]] : [[roadmap, consumers], [context, usage], [activity]];
+	const groups = width >= 150 ? wide : width >= 100 ? [[roadmap, consumers], [context, usage, activity]] : [[roadmap, context, usage, consumers, activity]];
+	const present = groups.map((group) => group.filter((card) => card !== undefined)).filter((group) => group.length);
+	const widths = columnWidths(width - 1, present.length);
+	return sideBySide(present.map((group, index) => ({ lines: stack(group, widths[index], rows), width: widths[index] }))).map((line) => ` ${line}`);
+}
+
+/**
+ * The dock: the selected session in the rows the table leaves. Its identity, plan and current activity,
+ * the last hour, its cards when there is room, then the last prompt, how the latest reply starts and the suggested next prompt.
+ */
+function dock(row: SessionRow, ctx: ViewContext, width: number, rows: number): string[] {
+	const bridge = row.bridge;
 	const cwd = rowCwd(row);
 	const sty = rowSty(row);
-	const head = [
+	const identity = [
 		theme.bold(theme.text(`${row.slot ?? "·"} ${rowLabel(row)}`)),
 		cwd ? theme.muted(shortPath(cwd)) : "",
 		bridge?.model ? theme.muted(`${bridge.model.split("/").pop()}${bridge.thinking ? ` · ${bridge.thinking}` : ""}`) : "",
 		bridge?.context?.percent != null ? `${theme.muted("ctx")} ${gauge(bridge.context.percent / 100, 10)} ${theme.muted(`${Math.round(bridge.context.percent)}%`)}` : "",
 		sty ? theme.dim(`screen ${sty}`) : "",
 	].filter(Boolean);
-	lines.push(rule(width, head.join(theme.dim(" · "))));
+	const head = [rule(width, identity.join(theme.dim(" · ")))];
 
 	if (bridge?.plan) {
 		const plan = bridge.plan;
-		const path = plan.activePath.map((step) => theme.text(step.title)).join(theme.dim(" ▸ "));
+		const tree = roadmapTree(plan);
+		const path = tree.activePath.map((step) => theme.text(step.title)).join(theme.dim(" ▸ "));
 		const right = ` ${planBar(plan.complete, plan.total, 10)} ${theme.muted(`${plan.complete}/${plan.total}`)}`;
 		const rightWidth = visibleWidth(right);
-		lines.push(fit(`${field("PLAN")}${theme.text(plan.title)}${path ? theme.dim(" ▸ ") + path : ""}`, width - rightWidth) + right);
+		head.push(fit(`${field("PLAN")}${theme.text(tree.title)}${path ? theme.dim(" ▸ ") + path : ""}`, width - rightWidth) + right);
 	} else {
-		lines.push(fit(`${field("GOAL")}${bridge?.lastPrompt ? theme.text(`"${bridge.lastPrompt}"`) : theme.dim("no roadmap")}`, width));
+		head.push(fit(`${field("GOAL")}${bridge?.lastPrompt ? theme.text(`"${bridge.lastPrompt}"`) : theme.dim("no roadmap")}`, width));
 	}
 
 	const activity = bridge?.activity;
@@ -156,35 +224,94 @@ function selectedSummary(row: SessionRow, ctx: ViewContext, width: number, maxLi
 	}
 	const unit = row.resources?.consumers.find((consumer) => consumer.kind !== "self" && consumer.cpu >= 0.1);
 	const unitText = unit ? theme.dim(`   ↳ ${unit.label.slice(0, 40)} `) + theme.muted(`${fmtCores(unit.cpu)} ${fmtBytes(unit.rss)}`) : "";
-	lines.push(fit(`${field("NOW")}${now}${unitText}`, width));
-	const work = backgroundLine(row, ctx.now, width);
-	if (work) lines.push(work);
-	if (row.status.kind === "error" && bridge?.lastError) lines.push(fit(`${field("ERROR")}${theme.error(bridge.lastError.message)}`, width));
+	head.push(fit(`${field("NOW")}${now}${unitText}`, width));
+	if (row.status.kind === "error" && bridge?.lastError) head.push(fit(`${field("ERROR")}${theme.error(bridge.lastError.message)}`, width));
 
-	const laneWidth = Math.max(10, width - 8 - 40);
-	lines.push(fit(`${field("60m")}${activityLane(row.lane.last(), laneWidth)}  ${laneLegend()}`, width));
+	const lane = fit(`${field("60m")}${activityLane(row.lane.last(), Math.max(10, width - 8 - 40))}  ${laneLegend()}`, width);
 	// Without a roadmap the GOAL line already shows the last prompt.
-	if (bridge?.plan && bridge.lastPrompt) lines.push(fit(`${field("PROMPT")}${theme.text(`"${bridge.lastPrompt}"`)}`, width));
+	const prompt = bridge?.plan && bridge.lastPrompt ? [fit(`${field("PROMPT")}${theme.text(`"${bridge.lastPrompt}"`)}`, width)] : [];
+	const said = replyLine(row, width);
 	const next = bridge ? [fit(`${field("NEXT")}${bridge.suggestion ? theme.text(`"${oneLine(bridge.suggestion)}"`) : theme.dim("—")}`, width)] : [];
-	lines.push(...saidPane(bridge?.lastSaid, preview, width, maxLines - lines.length - next.length), ...next);
-	return lines;
+
+	const cardRows = rows - head.length - 1 - prompt.length - 1 - next.length;
+	const cards = rows >= DOCK_CARD_ROWS && cardRows >= 3 ? dockCards(row, ctx, width, cardRows) : [];
+	if (cards.length) return [...head, lane, ...cards, ...prompt, said, ...next];
+	// Fewer rows: what the summary under the table always said, with the reply as one line. The cards' place is the detail page.
+	const work = backgroundLine(row, ctx.now, width);
+	return [...head, ...(work ? [work] : []), lane, said, ...prompt, ...next].slice(0, rows);
 }
 
-export function renderOverview(ctx: ViewContext, width: number, height: number): string[] {
+export interface OverviewState {
+	/** The session table's window when the sessions outnumber its rows; the selection is the session selected. */
+	table: Cursor;
+}
+
+export function overviewState(): OverviewState {
+	return { table: new Cursor() };
+}
+
+/**
+ * The table is laid out first and takes the rows it needs, so nothing below it can take a session's row.
+ * `state` keeps the table's scroll position across renders.
+ */
+export function renderOverview(ctx: ViewContext, width: number, height: number, state: OverviewState = overviewState()): string[] {
 	const lines = [titleBar(ctx, width, "overview")];
-	lines.push(...quotaLines(ctx, width), cooldownLine(ctx, width));
-	lines.push(hostLine(ctx, width));
-	const hosts = hostsLine(ctx, width);
-	if (hosts) lines.push(hosts);
-	lines.push("");
+	lines.push(...quotaStrip(ctx, width), ...hostGrid(ctx, width), "");
 	const rows = ctx.store.ordered();
 	const cols = columns(width, rows);
 	lines.push(headerRow(cols, width));
 	const scale = scales(rows, ctx.now);
-	for (const row of rows) lines.push(sessionRow(row, ctx, cols, width, scale));
+	const room = Math.max(1, height - 1 - lines.length);
+	// More sessions than rows: one row says how many are out of view on each side.
+	const overflow = rows.length > room;
+	if (ctx.selected) state.table.to(Math.max(0, rows.indexOf(ctx.selected)));
+	const window = state.table.view(rows.length, overflow ? Math.max(1, room - 1) : room, lines.length);
+	for (const row of rows.slice(window.start, window.end)) lines.push(sessionRow(row, ctx, cols, width, scale));
+	if (overflow) {
+		const hidden = [window.start ? `▲ ${window.start} more` : "", rows.length - window.end ? `▼ ${rows.length - window.end} more` : ""].filter(Boolean).join("   ");
+		lines.push(fit(`  ${theme.dim(hidden)}`, width));
+	}
 	if (!rows.length) {
 		lines.push("", fit(`  ${theme.text("No pi sessions running.")}`, width), fit(`  ${theme.dim("Press")} ${theme.bold(theme.accent("n"))} ${theme.dim("to start one.")}`, width));
 	}
-	if (ctx.selected) lines.push("", ...selectedSummary(ctx.selected, ctx, width, height - 2 - lines.length));
+	const dockRows = height - 1 - lines.length - 1;
+	if (ctx.selected && dockRows >= DOCK_MIN_ROWS) lines.push("", ...dock(ctx.selected, ctx, width, dockRows));
 	return lines.slice(0, height - 1);
+}
+
+export class OverviewPage implements Page {
+	readonly name = "overview";
+	readonly keys = [["1-9", "select"], ["Tab", "next ◆"], ["⏎", "detail"], ["p", "prompt"], ["i", "ask"], ["H", "Hermes"], ["g", "git"], ["m", "menu"], ["v", "peek"], ["a", "attach"], ["n", "new"], ["e", "interrupted"], ["c", "close"], ["h", "hosts"], ["?", "help"], ["q", "quit"]] as const;
+	readonly sessionCommands = true;
+	readonly state = overviewState();
+
+	render(ctx: ViewContext, width: number, height: number): string[] {
+		return renderOverview(ctx, width, height, this.state);
+	}
+
+	private step(delta: number, host: PageHost): void {
+		const ctx = host.context();
+		const rows = ctx.store.ordered();
+		const row = rows[Math.max(0, Math.min(rows.length - 1, rows.findIndex((entry) => entry.key === ctx.selected?.key) + delta))];
+		if (row) host.select(row);
+	}
+
+	handleInput(data: string, host: PageHost): boolean {
+		const up = matchesKey(data, Key.up) || data === "k";
+		if (!up && !matchesKey(data, Key.down) && data !== "j") return false;
+		this.step(up ? -1 : 1, host);
+		return true;
+	}
+
+	handleMouse(event: TuiMouseEvent, host: PageHost): boolean {
+		if (event.type === "wheel") {
+			this.step(event.wheelDelta ?? 0, host);
+			return true;
+		}
+		const hit = listClick(event, this.state.table);
+		if (!hit) return false;
+		const row = host.context().store.ordered()[hit.row];
+		if (hit.released && row) host.select(row);
+		return true;
+	}
 }

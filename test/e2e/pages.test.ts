@@ -1,0 +1,227 @@
+// End-to-end: the pages of the real pi-dash TUI on a real interactive pi (PLAN-7 §14.3). The test walks
+// the tabs, reads a tool run's output on the detail page, folds the roadmap, opens the jobs page with
+// a job the "harness" left on disk and reads its log, and opens the hosts table.
+// pi runs plain in a detached GNU screen with the bridge, a local scripted model and a roadmap publisher
+// loaded from its settings; the TUI runs in a private tmux. Everything it does here is reading: the only
+// thing sent to the session is the prompt of the turn that gives it a tool run.
+// Isolated and offline: a temporary HOME, agent, runtime, config and Screen directory. Needs tmux and screen.
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { constants as osConstants, tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { screenConfig } from "../../src/manager/actions/screen-config.ts";
+import { BridgeHub } from "../../src/manager/collectors/bridges.ts";
+import type { SessionState } from "../../src/protocol/index.ts";
+
+const repo = fileURLToPath(new URL("../..", import.meta.url));
+const root = mkdtempSync(join(tmpdir(), "pi-dash-e2e-pages-"));
+// The project's name is the session's label; pi sessions of this machine that the TUI also lists never share it.
+const label = `pages-e2e-${process.pid}`;
+const project = join(root, label);
+const agent = join(root, "home", ".pi", "agent");
+const sockets = join(root, "run", "pi-dash");
+const exitFile = join(root, "exit.code");
+const quote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
+const env: NodeJS.ProcessEnv = {
+	PATH: process.env.PATH, HOME: join(root, "home"), PI_CODING_AGENT_DIR: agent,
+	XDG_RUNTIME_DIR: join(root, "run"), XDG_CACHE_HOME: join(root, "cache"), XDG_CONFIG_HOME: join(root, "config"), XDG_DATA_HOME: join(root, "data"),
+	SCREENDIR: join(root, "screens"), TERM: "xterm-256color", LC_ALL: "C.UTF-8",
+	PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1", PI_TELEMETRY: "0",
+};
+const tmuxEnv: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: env.HOME, TMUX_TMPDIR: join(root, "tmux"), LC_ALL: "C.UTF-8" };
+const tmuxSocket = `pi-dash-e2e-pages-${process.pid}`;
+/** A job as GatPi-Harness leaves it in the project: it ran for a minute and exited with 3. */
+const jobId = `job-${(Date.now() - 120_000).toString(36)}-0a1b`;
+
+const states = new Map<number, SessionState>();
+const hub = new BridgeHub(sockets, {
+	onState: (pid, state) => states.set(pid, state),
+	onBye: () => {},
+	onDisconnect: () => {},
+	onIncompatible: () => {},
+});
+let pid = 0;
+const session = () => states.get(pid) as SessionState;
+
+function tmux(...args: string[]) {
+	return spawnSync("tmux", ["-u", "-L", tmuxSocket, ...args], { env: tmuxEnv, encoding: "utf8", timeout: 15_000 });
+}
+
+/** One key at a time: keys sent together can reach the TUI as a single chunk (Esc then q is Alt+q). */
+const press = (key: string) => void tmux("send-keys", "-t", "s", key);
+const screen = () => tmux("capture-pane", "-p", "-t", "s").stdout;
+
+/** The text inside the dialog's frame as one line, without the dimmed view around it. */
+function dialog(): string | undefined {
+	const lines = screen().split("\n");
+	const top = lines.findIndex((line) => line.includes("╭─"));
+	const bottom = lines.findIndex((line) => line.includes("╰─"));
+	if (top < 0 || bottom < top) return undefined;
+	return lines.slice(top, bottom + 1).map((line) => /[╭│╰](.*)[╮│╯]/.exec(line)?.[1] ?? "").join(" ").replace(/\s+/g, " ");
+}
+
+async function waitFor<T>(what: string, check: () => T | undefined | false | null, timeoutMs = 20_000): Promise<T> {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		hub.scan();
+		const value = check();
+		if (value) return value;
+		await new Promise((resolve) => setTimeout(resolve, 100));
+	}
+	throw new Error(`timed out waiting for ${what}; the TUI shows:\n${screen()}`);
+}
+
+/** The page once it shows every pattern and none of `absent`. */
+function shows(what: string, patterns: RegExp[], absent: RegExp[] = [], timeoutMs?: number): Promise<string> {
+	return waitFor(what, () => {
+		const shown = screen();
+		return patterns.every((pattern) => pattern.test(shown)) && !absent.some((pattern) => pattern.test(shown)) && shown;
+	}, timeoutMs);
+}
+
+const dialogShows = (what: string, ...patterns: RegExp[]) => waitFor(what, () => {
+	const text = dialog();
+	return text !== undefined && patterns.every((pattern) => pattern.test(text)) && text;
+});
+const dialogCloses = () => waitFor("the dialog to close", () => dialog() === undefined);
+/** What only the sessions page shows: the session table's header. */
+const SESSIONS = /^ {3}SESSION +STATE +PLAN/m;
+
+function screens(): string[] {
+	let output: string;
+	try { output = execFileSync("screen", ["-ls"], { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); }
+	catch (error) { output = String((error as { stdout?: string }).stdout ?? ""); }
+	return [...output.matchAll(/^\s+(\d+\.\S+)\s/gm)].map((match) => match[1]);
+}
+
+let cleaned = false;
+/** The TUI never quits on its own and pi outlives its launcher, so nothing of this run may be left behind. */
+function cleanup(): void {
+	if (cleaned) return;
+	cleaned = true;
+	hub.close();
+	tmux("kill-server");
+	for (const name of screens()) {
+		try { execFileSync("screen", ["-S", name, "-X", "quit"], { env, stdio: "ignore" }); } catch {}
+	}
+	rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+}
+process.once("exit", cleanup);
+for (const name of ["SIGINT", "SIGTERM"] as const) process.on(name, () => process.exit(128 + osConstants.signals[name]));
+
+before(async () => {
+	assert.equal(spawnSync("tmux", ["-V"]).status, 0, "tmux must be on PATH");
+	mkdirSync(agent, { recursive: true });
+	mkdirSync(join(project, ".pi", "jobs"), { recursive: true });
+	for (const dir of ["cache", "config", "data"]) mkdirSync(join(root, dir));
+	for (const dir of ["run", "screens", "tmux"]) mkdirSync(join(root, dir), { mode: 0o700 });
+	const jobs = join(project, ".pi", "jobs");
+	writeFileSync(join(jobs, `${jobId}.json`), JSON.stringify({ jobId, name: "nightly-check", command: "make check", pid: 1, startedAt: new Date(Date.now() - 120_000).toISOString() }));
+	writeFileSync(join(jobs, `${jobId}.guard.json`), JSON.stringify({ phase: "finished", rssLimitBytes: 6 * 1024 ** 3, peakRssBytes: 3 * 1024 ** 3, currentRssBytes: 0, terminationReason: null, finishedAt: new Date(Date.now() - 60_000).toISOString() }));
+	writeFileSync(join(jobs, `${jobId}.exit`), "3\n");
+	writeFileSync(join(jobs, `${jobId}.log`), `${Array.from({ length: 40 }, (_, index) => `check ${index + 1} ok`).join("\n")}\ncheck 41 FAILED: boom\n`);
+	writeFileSync(join(agent, "settings.json"), JSON.stringify({
+		extensions: [join(repo, "src/bridge/index.ts"), join(repo, "test/fixtures/scripted-provider.ts"), join(repo, "test/fixtures/roadmap-tree-publisher.ts")],
+		defaultProvider: "dash-test",
+		defaultModel: "scripted",
+	}));
+	const { path: screenrc, env: screenEnv } = screenConfig(env);
+	execFileSync("screen", ["-c", screenrc, "-dmS", `pi-${label}`, "sh", "-c", 'cd "$1" && exec pi', "e2e", project], { env: screenEnv });
+	pid = await waitFor("the bridge of the real pi", () => [...states.keys()][0], 30_000);
+	// One turn with a tool run, so the session has something to inspect.
+	await hub.send(session(), { kind: "prompt", text: "shell echo hello-from-the-tool" });
+	await waitFor("the turn to settle", () => session().phase === "idle" && session().lastSaid === "tool finished");
+
+	const script = join(root, "run.sh");
+	const exports = Object.entries(env).map(([name, value]) => `export ${name}=${quote(value as string)}`).join("\n");
+	writeFileSync(script, `#!/bin/sh\n${exports}\ncd ${quote(repo)}\n${quote(process.execPath)} src/dashboard/main.ts\necho $? > ${quote(exitFile)}\n`);
+	const started = tmux("-f", "/dev/null", "new-session", "-d", "-s", "s", "-x", "160", "-y", "50", `sh ${quote(script)}`);
+	assert.equal(started.status, 0, `tmux failed: ${started.stderr}`);
+	const slot = await waitFor("the session's live row with a slot", () => new RegExp(`^[▌ ]([1-9]) ${label} +[○◆]`, "m").exec(screen())?.[1]);
+	press(slot);
+	await waitFor("the session to be selected", () => new RegExp(`^▌${slot} ${label} `, "m").test(screen()));
+});
+
+after(cleanup);
+
+test("the sessions page shows quotas and hosts in a few rows, and the selected session in the dock", async () => {
+	const page = await shows("the dock of the selected session", [SESSIONS, /^ QUOTA +no logins/m, /^ HOST +● \S+ +cpu .*mem /m, new RegExp(`── \\d ${label} `), /^ SAID +tool finished/m, /ACTIVITY/, /✔ bash +echo hello-from-the-tool/]);
+	assert.match(page.split("\n")[0], /pi-dash +sessions +detail ⏎ +jobs J +usage u +context K +roadmap o/, "the title bar names each tab's key");
+	assert.match(page, /ROADMAP 1\/4 · ⚠ 1 blocked/, "the roadmap around the current item is among the cards");
+	assert.doesNotMatch(page, /COOLDOWN/);
+});
+
+test("the detail page lists the tool runs; the run under the cursor shows its arguments and output, and opens full screen", async () => {
+	press("Enter");
+	await shows("the tools workbench", [/TOOLS 1 · newest first · following/, /▌ ✔ bash +echo hello-from-the-tool/, /ARGUMENTS/, /"command": "echo hello-from-the-tool"/, /RESULT/, /│ hello-from-the-tool/], [SESSIONS]);
+	press("Enter");
+	await shows("the output pane to take the keys", [/· scrolling/]);
+	press("Enter");
+	await dialogShows("the whole run full screen", new RegExp(`bash · ${label}`), /ARGUMENTS \{ "command": "echo hello-from-the-tool" \} RESULT hello-from-the-tool/);
+	press("Escape");
+	await dialogCloses();
+	press("Escape");
+	await shows("the keys back on the list", [/TOOLS 1 /], [/· scrolling/]);
+	press("G");
+	await shows("the 30-minute charts", [/CPU cores · 30m/, /MEMORY · 30m/]);
+	press("G");
+	await shows("the trend rows again", [/CPU 30m/], [/CPU cores · 30m/]);
+	assert.equal(session().prompts.length, 1, "inspecting sent nothing to the session");
+});
+
+test("] and [ walk the tabs; the roadmap page folds and jumps, and the context page looks at the session", async () => {
+	press("]");
+	await shows("the jobs page", [/Background work/], [/TOOLS 1 /]);
+	press("]");
+	await shows("the usage page", [/COST BY SESSION/]);
+	press("]");
+	const context = await shows("the context page", [/CONTEXT +open \d/, /CUMULATIVE \(open sessions\)/, new RegExp(`▌ ${label} `)]);
+	assert.match(context, /COMPOSITION est\./, "the session under the cursor is looked at more closely");
+	assert.match(context, /TOOL RESULTS est\. by tool[\s\S]*bash +\S+ +\d+ +1 /, "with what its bridge knows: its one tool result, by tool");
+	press("]");
+	await shows("the roadmap page", [new RegExp(`ROADMAP +\\d ${label} · live`), /^▌ ▶ 1 +Build/m, /⚠ 1\.1\.2 +Phone viewer blocked/, /↳ Waiting for dependency/, /outcomes \S+ 0\/2 · 1 blocked +workflow \S+ 1\/4/]);
+	press("Left");
+	await shows("the folded branch", [/^▌ ▶ 1 +Build ·+ 1\/2 ▸/m], [/Phone viewer/]);
+	press("b");
+	await shows("the blocked item, unfolded again", [/^▌ │ │ ⚠ 1\.1\.2 +Phone viewer blocked/m]);
+	press("[");
+	await shows("the context page again", [/CUMULATIVE \(open sessions\)/]);
+	press("o");
+	await shows("the roadmap by its key", [/ROADMAP +\d /]);
+	press("o");
+	await shows("the sessions again", [SESSIONS], [/ROADMAP +\d /]);
+});
+
+test("the jobs page lists the job the harness left in the project with its exit code, and shows its log", async () => {
+	press("J");
+	// Other pi sessions of this machine are listed too, with their projects' records; the newest ended work is this job.
+	const page = await shows("the ended job, read from its record", [/Background work .*1 failed or stopped/, new RegExp(`▌✖ \\d ${label} +job +nightly-check +1m00s .* 3 make check`), /LOG +last \d+ lines/, /check 41 FAILED: boom/], [], 30_000);
+	assert.match(page, new RegExp(`── nightly-check · ${jobId} · exit 3 1m\\d\\ds ago · took 1m00s`));
+	assert.match(page, /MEMORY +peak 3\.0G of the 6\.0G limit/);
+	press("Enter");
+	await dialogShows("the log full screen, at its end", new RegExp(`log · nightly-check · ${jobId}`), /check 40 ok check 41 FAILED: boom/);
+	press("Escape");
+	await dialogCloses();
+	press("f");
+	await shows("the running filter", [/No running work/]);
+	press("Escape");
+	await shows("the sessions", [SESSIONS]);
+});
+
+test("h opens the hosts table, ? the help of every page, and q leaves the dashboard", async () => {
+	press("h");
+	await dialogShows("the hosts table", /Hosts/, /HOST +LINK +CPU +LOAD +CORES +MEMORY/, /● \S+ +this machine +\d+%/);
+	press("Escape");
+	await dialogCloses();
+	press("?");
+	await dialogShows("the help", /pi-dash help/, /PAGES +detail .* jobs .* usage .* context .* roadmap/);
+	press("x");
+	await dialogCloses();
+	press("q");
+	await waitFor("pi-dash to exit", () => existsSync(exitFile));
+	assert.equal(readFileSync(exitFile, "utf8").trim(), "0");
+	assert.equal(session().prompts.length, 1, "the session was only read");
+});
