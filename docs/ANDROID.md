@@ -105,8 +105,8 @@ boot while logged out requires an explicit local `loginctl enable-linger`
 decision; this setup does not enable it automatically.
 
 The unit deliberately uses `KillMode=process`: screen/pi sessions launched through
-it must outlive a gateway stop/restart. The gateway shuts down its own subscriptions
-and worker threads; stopping it is not a command to close pi sessions.
+it must outlive a gateway stop/restart. The gateway shuts down its own subscriptions;
+stopping it is not a command to close pi sessions.
 
 Do not add `NoNewPrivileges=true`. Where screen is setgid (Fedora, for example), it
 then fails with `Directory '/run/screen' must have mode 777.` and no session starts;

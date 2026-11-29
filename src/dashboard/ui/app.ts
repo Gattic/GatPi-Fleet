@@ -80,6 +80,8 @@ export class App implements Component {
 	private range: UsageRange = "today";
 	private metric: UsageMetric = "cost";
 	private flash?: { text: string; error: boolean; until: number };
+	// A view's key hints at a width never change, and fitting them costs more than any other line of a frame.
+	private hints?: { view: ViewName; width: number; line: string };
 	private spinnerIndex = 0;
 	private jobsOffset = 0;
 	private contextScope: ContextScope = "open";
@@ -190,6 +192,11 @@ export class App implements Component {
 			const text = this.flash.error ? theme.error(`✖ ${this.flash.text}`) : `${theme.working("✓")} ${theme.text(this.flash.text)}`;
 			return background(` ${text}`, width, theme.bar);
 		}
+		if (this.hints?.view !== this.view || this.hints.width !== width) this.hints = { view: this.view, width, line: this.hintLine(width) };
+		return this.hints.line;
+	}
+
+	private hintLine(width: number): string {
 		// Drop hints from the end, but always keep help reachable.
 		const keys = KEYS[this.view];
 		const help = keys.find(([key]) => key === "?");

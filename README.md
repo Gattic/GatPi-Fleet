@@ -317,8 +317,8 @@ links to the hosts, so the phone shows and drives their sessions too and offers 
 new sessions. Its service therefore needs the same non-interactive ssh as pi-dash (keys, or an ssh
 agent its environment can reach); restart it after changing the host list.
 
-Usage counts every host. Each relay indexes its own host's pi session files (in a worker, so the
-bridges are never delayed) and pushes the result, so the usage view, `today (all) $` and the phone's
+Usage counts every host. Each relay indexes its own host's pi session files (a few milliseconds at
+a time, so the bridges are not held up) and pushes the result, so the usage view, `today (all) $` and the phone's
 Usage tab add up this machine and all the hosts, show each host's share (`BY HOST`), name remote
 sessions `project@host`, and include a remote session's subagents in its total. A host that is
 connecting or still on its first scan is marked `…`; one that is offline (`✖`) keeps the usage it reported

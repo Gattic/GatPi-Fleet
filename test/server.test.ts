@@ -538,7 +538,7 @@ test("usage is still indexing until this machine and every connected host have s
 	runtime.network.remote("up").status = { kind: "online", since: 1, hostname: "up" };
 	runtime.network.remote("down").status = { kind: "offline", since: 1, error: "unreachable" };
 	const report = () => usageReport(runtime, Date.UTC(2026, 0, 15, 12));
-	runtime.usage.apply({ type: "update", scanned: true, durationMs: 0, removed: [], changed: [] });
+	runtime.usage.apply({ scanned: true, durationMs: 0, removed: [], changed: [] });
 	assert.deepEqual([report().indexing, report().hosts.map((host) => host.indexing)], [true, [true, false]]);
 	runtime.usage.applyRemote("up", { reset: true, changed: [], removed: [], scanned: true });
 	assert.deepEqual([report().indexing, report().hosts.map((host) => host.indexing)], [false, [false, false]]);
@@ -616,8 +616,9 @@ test("the context tab gets measured totals, estimated parts and cumulative scope
 	assert.deepEqual(today.cumulative.models, [{ model: "claude-opus-5-5", tokens: 90_000, sessions: 1 }], "only the ended fixture row carries a model");
 });
 
-test("pi-dash-server list reports a missing configuration directory without failing", () => {
+test("pi-dash-server list reports a missing configuration directory without failing", (t) => {
 	const dir = mkdtempSync(join(tmpdir(), "pi-dash-server-missing-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	const missing = join(dir, "not-there");
 	const list = spawnSync(process.execPath, [SERVER_MAIN, "list", "--dir", missing], { encoding: "utf8", timeout: 30_000 });
 	assert.equal(list.status, 0, list.stderr);

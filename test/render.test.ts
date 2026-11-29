@@ -38,6 +38,16 @@ test("charts render exactly the requested width", () => {
 	assert.deepEqual(stretch([1, 2], 5), [1, 1, 1, 2, 2], "a series covering the whole range spans the chart");
 });
 
+test("an activity lane column shows its slice's most frequent state", () => {
+	const { none, idle, waiting, working, error } = LANE;
+	assert.equal(strip(activityLane([working, working, idle, waiting, waiting, waiting], 2)), "█▒");
+	assert.equal(strip(activityLane([idle, working, working, idle], 1)), "░", "among equally frequent states the earlier one shows");
+	assert.equal(strip(activityLane([none, none, error, none], 1)), "▓", "time without a sample never outvotes a state");
+	assert.equal(strip(activityLane([none, none], 1)), " ");
+	assert.equal(strip(activityLane([working, idle], 5)), "   █░", "a short history fills the right end, one column per sample");
+	assert.equal(activityLane([], 3), "   ");
+});
+
 function state(pid: number, overrides: Partial<SessionState>): SessionState {
 	return {
 		pid,
@@ -179,7 +189,7 @@ test("the context view keeps live, ended, unknown and unbridged sessions visible
 	} } }), "lab");
 	// Ended sessions: one with a last-known context, one unknown.
 	const now = Date.now();
-	ctx.usage.apply({ type: "update", scanned: true, durationMs: 0, removed: [], changed: [
+	ctx.usage.apply({ scanned: true, durationMs: 0, removed: [], changed: [
 		{ path: "/ended.jsonl", kind: "session", sessionId: "ended", cwd: "/home/user/dev/old", name: "old work", size: 1, mtimeMs: now, offset: 1, hours: {}, context: { tokens: 30_000, at: now, model: "anthropic/claude-opus-5-5", peak: 50_000, requests: 4 } },
 		{ path: "/unknown-ended.jsonl", kind: "session", sessionId: "unknown-ended", cwd: "/home/user/dev/other", firstPrompt: "lost session", size: 1, mtimeMs: now, offset: 1, hours: {} },
 	] });
@@ -512,7 +522,6 @@ test("sessions on models without a price show tokens instead of an empty cost", 
 	ctx.store.setState(102, state(102, { lastSettledAt: Date.now(), usage: { direct: { ...emptyUsage(), tokens: 172_600_000 }, indirect: emptyUsage() } }));
 	ctx.quota.providers!.push("openai-codex-account-2");
 	ctx.usage.apply({
-		type: "update",
 		scanned: true,
 		durationMs: 0,
 		removed: [],
@@ -542,7 +551,6 @@ test("the usage view keeps open and ended sessions apart", () => {
 	const hour = String(Math.floor(Date.now() / 3_600_000));
 	const bucket = (cost: number) => ({ tokens: cost * 1000, cost, cacheRead: 0, prompt: 0 });
 	ctx.usage.apply({
-		type: "update",
 		scanned: true,
 		durationMs: 0,
 		removed: [],
@@ -568,7 +576,7 @@ test("the usage view counts remote hosts and marks those whose usage is incomple
 	hosts[0].status = { kind: "online", since: 1, hostname: "box00" };
 	hosts[1].status = { kind: "offline", since: 1, error: "unreachable" };
 	ctx.store.setState(201, state(201, { sessionId: "remote-open", cwd: "/home/user/dev/train" }), "box00");
-	ctx.usage.apply({ type: "update", scanned: true, durationMs: 0, removed: [], changed: [file("local", 1)] });
+	ctx.usage.apply({ scanned: true, durationMs: 0, removed: [], changed: [file("local", 1)] });
 	ctx.usage.applyRemote("box00", { reset: true, changed: [file("remote-open", 3)], removed: [], scanned: false });
 	ctx.usage.applyRemote("boxhome", { reset: true, changed: [file("earlier", 2)], removed: [], scanned: true });
 
@@ -593,7 +601,7 @@ test("the usage view with many hosts fits any terminal, keeps its notes in view 
 	const hosts = names.map((name) => new RemoteHost(name, idle, ["true"]));
 	hosts[5].status = { kind: "offline", since: 1, error: "unreachable" };
 	ctx.remotes = new Map(hosts.map((host) => [host.name, host]));
-	ctx.usage.apply({ type: "update", scanned: true, durationMs: 0, removed: [], changed: [] });
+	ctx.usage.apply({ scanned: true, durationMs: 0, removed: [], changed: [] });
 	for (const host of names) ctx.usage.applyRemote(host, { reset: true, changed: [], removed: [], scanned: true });
 	for (const height of [14, 24, 30, 45]) {
 		for (const width of [80, 100, 140]) {
@@ -613,7 +621,7 @@ test("the HOST line keeps today's total in view at 100 columns with remote hosts
 	// The widest realistic line: every core busy, large memory, a GPU with memory, and a four-digit day.
 	ctx.store.applySample({ resources: new Map(), piProcesses: [], host: { cpu: 1, memUsed: 123 * 1024 ** 3, memTotal: 251 * 1024 ** 3 } } as unknown as Parameters<typeof ctx.store.applySample>[0], { utilization: 1, memUsed: 79 * 1024 ** 3, memTotal: 80 * 1024 ** 3 } as unknown as Parameters<typeof ctx.store.applySample>[1], Date.now());
 	const hour = String(Math.floor(Date.now() / 3_600_000));
-	ctx.usage.apply({ type: "update", scanned: true, durationMs: 0, removed: [], changed: [{ path: "/a", kind: "session", size: 1, mtimeMs: 1, offset: 1, hours: { [hour]: { "p/m": { tokens: 1, cost: 1234.5, cacheRead: 0, prompt: 0 } } } }] });
+	ctx.usage.apply({ scanned: true, durationMs: 0, removed: [], changed: [{ path: "/a", kind: "session", size: 1, mtimeMs: 1, offset: 1, hours: { [hour]: { "p/m": { tokens: 1, cost: 1234.5, cacheRead: 0, prompt: 0 } } } }] });
 	for (const width of [80, 100, 120]) {
 		const line = strip(renderOverview(ctx, width, 30).join("\n")).split("\n").find((entry) => entry.includes(" HOST ")) ?? "";
 		assert.match(line, /today \(all\) \$1235/, `${width} columns: ${line.trim()}`);

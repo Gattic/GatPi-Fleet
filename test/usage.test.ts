@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { type FileMeta, scanBuffer, type UsageRecord } from "../src/manager/usage/extract.ts";
 import { UsageIndexer } from "../src/manager/usage/indexer.ts";
 import { ContextWindows } from "../src/manager/context/windows.ts";
+import type { FileUsage, IndexUpdate } from "../src/manager/usage/types.ts";
 import { UsageIndex } from "../src/manager/usage/usage-index.ts";
 
 const T0 = Date.parse("2026-10-03T10:00:00.000Z");
@@ -63,7 +65,7 @@ test("UsageIndexer indexes incrementally, handles rewrites, and enforces retenti
 	writeFileSync(file, `${lines.slice(0, 3).join("\n")}\n`);
 	writtenAt(T0 + 2000);
 	const cache = join(root, "cache.json");
-	const request = { type: "scan" as const, sessionRoot: sessions, subagentCwds: [], retentionMs: 30 * 86_400_000 };
+	const request = { sessionRoot: sessions, subagentCwds: [], retentionMs: 30 * 86_400_000 };
 	const now = T0 + 10_000;
 
 	const indexer = new UsageIndexer(cache);
@@ -115,7 +117,7 @@ test("the indexer keeps the latest assistant context, peak, model and request co
 		assistant("a3", T0 + 4000, 2000, "openai/gpt"),
 	];
 	writeFileSync(file, `${lines.join("\n")}\n`);
-	const request = { type: "scan" as const, sessionRoot: sessions, subagentCwds: [], retentionMs: 30 * 86_400_000 };
+	const request = { sessionRoot: sessions, subagentCwds: [], retentionMs: 30 * 86_400_000 };
 	const indexer = new UsageIndexer();
 	indexer.scan(request, T0 + 10_000);
 	assert.deepEqual(indexer.files.get(file)?.context, { tokens: 2000, at: T0 + 4000, model: "openai/gpt", peak: 3000, requests: 3 }, "tool usage is not a request");
@@ -139,6 +141,104 @@ test("a version 1 usage cache is discarded rather than read without context", (t
 	assert.deepEqual(indexer.load(), []);
 });
 
+/** A session file of `turns` assistant replies of 1150 tokens each, dated at `start`; returns one reply line. */
+function writeSession(file: string, turns: number, start: number): string {
+	const [header, , reply] = sessionLines("s1", "/proj", start);
+	writeFileSync(file, `${header}\n${`${reply}\n`.repeat(turns)}`);
+	return reply;
+}
+
+function tokensOf(file: FileUsage | undefined): number {
+	return Object.values(file?.hours ?? {}).flatMap((models) => Object.values(models)).reduce((sum, bucket) => sum + bucket.tokens, 0);
+}
+
+test("a scan can pause inside a file and resume without counting anything twice", (t) => {
+	const root = mkdtempSync(join(tmpdir(), "pi-dash-steps-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const sessions = join(root, "sessions");
+	mkdirSync(join(sessions, "--proj--"), { recursive: true });
+	const file = join(sessions, "--proj--", "s1.jsonl");
+	// Several of the indexer's reads long.
+	const turns = 2000;
+	writeSession(file, turns, T0);
+	utimesSync(file, new Date(T0 + 2000), new Date(T0 + 2000));
+	const request = { sessionRoot: sessions, subagentCwds: [], retentionMs: 30 * 86_400_000 };
+	const now = T0 + 10_000;
+
+	const whole = new UsageIndexer();
+	whole.scan(request, now);
+	assert.equal(tokensOf(whole.files.get(file)), 1150 * turns);
+
+	const paused = new UsageIndexer();
+	const steps = paused.steps(request, now);
+	while (!paused.files.get(file)?.offset) assert.equal(steps.next().done, false, "the scan pauses before it has read the file");
+	const entry = paused.files.get(file)!;
+	const read = readFileSync(file).subarray(0, entry.offset).toString();
+	assert.ok(read.endsWith("\n") && entry.offset < readFileSync(file).length, "it paused at a line inside the file");
+	assert.equal(tokensOf(entry), 1150 * (read.split("\n").length - 2), "the entry counts exactly the replies before its offset");
+
+	// Its owner closing ends a scan where it paused; the next one continues from the entry.
+	steps.return({ changed: [], removed: [] });
+	paused.scan(request, now);
+	assert.deepEqual(paused.files.get(file), whole.files.get(file));
+});
+
+test("UsageIndex scans in slices of its own thread, reports each scan and keeps a cache", async (t) => {
+	const root = mkdtempSync(join(tmpdir(), "pi-dash-index-"));
+	const sessions = join(root, "sessions");
+	mkdirSync(join(sessions, "--proj--"), { recursive: true });
+	const file = join(sessions, "--proj--", "s1.jsonl");
+	// Tens of milliseconds of indexing: many slices.
+	const turns = 20_000;
+	const reply = writeSession(file, turns, Date.now() - 60_000);
+
+	const updates: IndexUpdate[] = [];
+	let onScan: (update: IndexUpdate) => void = () => {};
+	const nextScan = () => new Promise<IndexUpdate>((resolve) => { onScan = resolve; });
+	const options = { sessionRoot: sessions, cachePath: join(root, "cache.json"), retentionMs: 30 * 86_400_000 };
+	const index = new UsageIndex({ ...options, onUpdate: (update) => { updates.push(update); if (update.scanned) onScan(update); } });
+	// A scan still running would write its cache into the directory again.
+	t.after(() => {
+		index.close();
+		rmSync(root, { recursive: true, force: true });
+	});
+	index.start();
+	assert.deepEqual(updates, [{ changed: [], removed: [], scanned: false, durationMs: 0 }], "nothing is cached yet");
+
+	// Whatever else the thread has to do gets its turn while a scan runs.
+	let otherWork = 0;
+	let counting = true;
+	const work = () => { otherWork++; if (counting) setImmediate(work); };
+	const first = nextScan();
+	index.scan([]);
+	setImmediate(work);
+	assert.deepEqual([index.scanning, index.scanned, index.files.size], [true, false, 0], "scan() returns before a file is read");
+	const update = await first;
+	counting = false;
+	assert.ok(otherWork >= 2, `other work ran during the scan (${otherWork} times)`);
+	assert.deepEqual([index.scanning, index.scanned, update.changed.map((changed) => changed.path)], [false, true, [file]]);
+	assert.equal(index.total(0).tokens, 1150 * turns);
+
+	appendFileSync(file, `${reply}\n`);
+	const second = nextScan();
+	index.scan([]);
+	await second;
+	assert.equal(index.total(0).tokens, 1150 * (turns + 1), "the next scan adds what was appended");
+
+	const restarted = new UsageIndex({ ...options, onUpdate: () => {} });
+	restarted.start();
+	assert.equal(restarted.total(0).tokens, 1150 * (turns + 1), "a new index starts from the cache, before any scan");
+	restarted.close();
+
+	// One more reply is a single slice of work, due on the next turn of the event loop.
+	appendFileSync(file, `${reply}\n`);
+	index.scan([]);
+	index.close();
+	const reported = updates.length;
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	assert.equal(updates.length, reported, "closing ends a scan that has started: nothing more is reported");
+});
+
 test("context windows stay unknown without a catalog and for unknown models", async () => {
 	const windows = new ContextWindows();
 	assert.equal(windows.window("anthropic/claude-opus-5-5"), null, "unloaded catalog is not a guess");
@@ -147,12 +247,22 @@ test("context windows stay unknown without a catalog and for unknown models", as
 	assert.equal(windows.window("nope/does-not-exist"), null);
 });
 
+test("context windows are the ones pi's own catalog gives each model", async () => {
+	const windows = new ContextWindows();
+	await windows.load();
+	const runtime = await ModelRuntime.create({ refreshOnCreate: false, allowModelNetwork: false });
+	const models = runtime.getModels();
+	assert.ok(models.length > 0, "pi ships a model catalog");
+	for (const model of models) {
+		assert.equal(windows.window(`${model.provider}/${model.id}`), runtime.getModel(model.provider, model.id)?.contextWindow, `${model.provider}/${model.id}`);
+	}
+});
+
 test("UsageIndex folds subagent usage into the parent session", () => {
 	const index = new UsageIndex({ sessionRoot: "", cachePath: "", retentionMs: 0, onUpdate: () => {} });
 	const hour = String(Math.floor(T0 / 3_600_000));
 	const bucket = (cost: number) => ({ tokens: cost * 1000, cost, cacheRead: 0, prompt: 0 });
 	index.apply({
-		type: "update",
 		scanned: true,
 		durationMs: 0,
 		removed: [],
@@ -169,12 +279,32 @@ test("UsageIndex folds subagent usage into the parent session", () => {
 	assert.deepEqual(index.series(T0, T0 + 3_600_000, 1, "cost"), [3.5, 0]);
 });
 
+test("UsageIndex answers from a file's applied hours, within the asked range", () => {
+	const index = new UsageIndex({ sessionRoot: "", cachePath: "", retentionMs: 0, onUpdate: () => {} });
+	const HOUR = 3_600_000;
+	const hour = Math.floor(T0 / HOUR);
+	const bucket = (cost: number) => ({ tokens: cost * 1000, cost, cacheRead: 0, prompt: 0 });
+	const file: FileUsage = { path: "/a.jsonl", kind: "session", sessionId: "a", size: 1, mtimeMs: 1, offset: 1, hours: { [hour - 30]: { "p/m": bucket(1) }, [hour]: { "p/m": bucket(2), "p/n": bucket(4) } } };
+	const apply = () => index.apply({ scanned: true, durationMs: 0, removed: [], changed: [file] });
+	apply();
+	assert.equal(index.total(0).cost, 7);
+	assert.equal(index.total(hour * HOUR).cost, 6, "hours before the range are left out");
+	assert.deepEqual(index.series((hour - 31) * HOUR, (hour - 30) * HOUR, 1, "cost"), [0, 1], "and so are hours after it");
+	assert.equal(index.total((hour + 1) * HOUR).cost, 0, "a file wholly outside the range adds nothing");
+
+	// An indexer in this process extends its file objects in place and reports them again.
+	file.hours[hour + 1] = { "p/m": bucket(8) };
+	apply();
+	assert.equal(index.total((hour + 1) * HOUR).cost, 8);
+	assert.deepEqual([...index.byModel(hour * HOUR)].map(([model, usage]) => [model, usage.cost]), [["p/m", 10], ["p/n", 4]]);
+});
+
 test("UsageIndex counts remote hosts' files beside this machine's without mixing them up", () => {
 	const index = new UsageIndex({ sessionRoot: "", cachePath: "", retentionMs: 0, onUpdate: () => {} });
 	const hour = String(Math.floor(T0 / 3_600_000));
 	const bucket = (cost: number) => ({ tokens: cost * 1000, cost, cacheRead: 0, prompt: 0 });
 	const file = (cost: number, kind: "session" | "subagent" = "session") => ({ path: "/home/u/.pi/agent/sessions/s.jsonl", kind, sessionId: "same", parentSessionId: "same", cwd: "/home/u/p", size: 1, mtimeMs: 1, offset: 1, hours: { [hour]: { "anthropic/opus": bucket(cost) } } });
-	index.apply({ type: "update", scanned: true, durationMs: 0, removed: [], changed: [file(1)] });
+	index.apply({ scanned: true, durationMs: 0, removed: [], changed: [file(1)] });
 	// The same path and session id on two hosts are three different files and sessions.
 	index.applyRemote("box00", { reset: true, changed: [file(2), { ...file(4, "subagent"), path: "/sub.jsonl" }], removed: [], scanned: false });
 	index.applyRemote("boxhome", { reset: true, changed: [file(8)], removed: [], scanned: true });

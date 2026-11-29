@@ -16,7 +16,6 @@ export function usageFixture() {
 	runtime.network.remote("boxhome").status = { kind: "offline", since: 1, error: "ssh: connect timed out" };
 	const hour = (ms: number) => String(Math.floor(ms / HOUR));
 	runtime.usage.apply({
-		type: "update",
 		scanned: true,
 		durationMs: 0,
 		removed: [],

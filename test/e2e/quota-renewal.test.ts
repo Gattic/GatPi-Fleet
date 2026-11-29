@@ -2,7 +2,7 @@
 // Offline and isolated: a temporary HOME/agent dir with synthetic credentials, an in-process stub for
 // Anthropic's token/usage endpoints (test/fixtures/provider-stub.ts), and a network-less namespace.
 //
-// Positive controls (A-D) run the working tree. Negative controls (M0-M3) run mutants of it and must fail
+// Positive controls (A-D) run the working tree. Negative controls (M0-M4) run mutants of it and must fail
 // exactly the checks they target, so a check that cannot fail shows up as a failure of its control.
 // Linux only. Needs tmux and unprivileged user+network namespaces (`unshare -r -n`, util-linux >= 2.23).
 import assert from "node:assert/strict";
@@ -140,9 +140,15 @@ echo $? > ${quote(this.exitFile)}
 		return readFileSync(`/proc/${pid}/stat`, "utf8").split(")").pop()!.trim().split(" ")[0] !== "Z";
 	}
 
+	/** Signals the TUI and its in-flight renewal (a process of its own), as a closed terminal or a service manager signals the whole group. */
 	signal(name: NodeJS.Signals): void {
 		const pid = this.pid();
 		assert.ok(pid !== undefined && this.owned(pid), "refusing to signal a process that is not this run's TUI");
+		const renewal = this.processes().find((candidate) => {
+			try { return readFileSync(`/proc/${candidate}/cmdline`, "latin1").includes("renew-process.ts"); } catch { return false; }
+		});
+		assert.ok(renewal !== undefined, "this run has no renewal process to signal");
+		process.kill(renewal, name);
 		process.kill(pid, name);
 	}
 
@@ -323,25 +329,32 @@ const scenarioWrongTree: Scenario = async ({ open }) => {
 const SCENARIOS = {
 	A: { title: "renewal: expired login is renewed through Pi, then probed with the renewed token", run: scenarioA },
 	B: { title: "shutdown mid-renewal via the q key", run: shutdownMidRenewal("key") },
-	C: { title: "shutdown mid-renewal via SIGTERM", run: shutdownMidRenewal("term") },
+	C: { title: "shutdown mid-renewal via SIGTERM to pi-dash and its renewal process", run: shutdownMidRenewal("term") },
 	D: { title: "failed renewal: sanitized diagnostic, no retry storm, no write, recovery on a new login", run: scenarioD },
 } as const;
 
 interface Control { id: string; description: string; edits: [file: string, from: string, to: string][]; expect: Partial<Record<keyof typeof SCENARIOS, readonly string[]>> }
 const QUOTA = "src/manager/collectors/quota.ts";
+const RENEW_PROCESS = "src/manager/collectors/renew-process.ts";
 const AWAIT_RENEWAL = "await Promise.all([...[...this.logins.values()].map((login) => login.pending), ...this.renewing.values()]);";
+const KEEP_RENEWING = 'for (const signal of ["SIGHUP", "SIGINT", "SIGTERM"] as const) process.on(signal, () => {});';
 const IMMEDIATE_LOSS = ["alive-and-pending", "exit-after-response", "persisted-before-exit", "final-credentials", "waited"];
+// The renewal's own process outlives a TUI that does not wait for it, still holding auth.json's lock.
+const NOT_AWAITED = [...IMMEDIATE_LOSS, "lock-released"];
 const HUNG_CLOSE = ["exit-after-response", "persisted-before-exit"];
 const CONTROLS: Control[] = [
 	{ id: "M1", description: "close() ignores an in-flight renewal: the process exits before Pi persists the rotated token",
 		edits: [[QUOTA, AWAIT_RENEWAL, "await Promise.all([...this.logins.values()].map((login) => login.pending));"]],
-		expect: { B: IMMEDIATE_LOSS, C: IMMEDIATE_LOSS } },
+		expect: { B: NOT_AWAITED, C: NOT_AWAITED } },
 	{ id: "M2", description: "close() never settles: the process only drains once the provider response arrives",
 		edits: [[QUOTA, AWAIT_RENEWAL, "await new Promise<void>(() => {}); // never settles"]],
 		expect: { B: HUNG_CLOSE, C: HUNG_CLOSE } },
 	{ id: "M3", description: "no spacing between renewal attempts: a failing login is retried on every poll tick",
 		edits: [[QUOTA, "this.renewAt.set(provider, now + RENEW_RETRY_MS);", "// no spacing"]],
 		expect: { D: ["one-attempt", "relogin-no-extra-refresh"] } },
+	{ id: "M4", description: "the renewal process obeys the signals that stop pi-dash: a started refresh is abandoned",
+		edits: [[RENEW_PROCESS, KEEP_RENEWING, "// signals take their default action"]],
+		expect: { C: IMMEDIATE_LOSS } },
 ];
 
 const mutants = new Map<string, Tree>();

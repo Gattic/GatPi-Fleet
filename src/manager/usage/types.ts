@@ -28,7 +28,6 @@ export interface FileUsage {
 }
 
 export interface ScanRequest {
-	type: "scan";
 	sessionRoot: string;
 	/** Project directories whose `.pi/subagents/rpc-sessions` should be indexed. */
 	subagentCwds: string[];
@@ -36,7 +35,6 @@ export interface ScanRequest {
 }
 
 export interface IndexUpdate {
-	type: "update";
 	changed: FileUsage[];
 	removed: string[];
 	/** True when this update concludes a scan. */

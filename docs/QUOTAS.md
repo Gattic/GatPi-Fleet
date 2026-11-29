@@ -54,16 +54,20 @@ proxies and persistent quota cache are not copied.
   normalized windows, timestamps and sanitized diagnostics, not email, account IDs or raw bodies.
 - Pi refreshes OAuth tokens only when a model request needs one, so a token can sit expired in
   `auth.json` while no session is using that provider. When a polled login's stored expiry is at or
-  before the current time, the collector asks **Pi's own runtime** (`ModelRuntime.getAuth`, loaded
-  lazily by `oauth-renewal.ts`) to resolve it. Pi performs the refresh under the `auth.json` lock,
-  re-checks inside the lock and persists the rotated refresh token, so concurrent Pi sessions, the TUI
-  and the gateway refresh at most once and never race. The dashboard has no OAuth client, endpoint
-  or token handling of its own, and the usage probe still never sends an expired token.
+  before the current time, the collector asks **Pi's own runtime** (`ModelRuntime.getAuth`) to
+  resolve it. `oauth-renewal.ts` runs that in a short-lived child process (`renew-process.ts`):
+  loaded into the dashboard, the runtime would stay in its memory for good. Pi performs the refresh
+  under the `auth.json` lock, re-checks inside the lock and persists the rotated refresh token, so
+  concurrent Pi sessions, the TUI and the gateway refresh at most once and never race. The dashboard
+  has no OAuth client, endpoint or token handling of its own, and the usage probe still never sends
+  an expired token.
 - A started renewal is never cancelled: the provider may already have rotated the refresh token, and
   abandoning the call before Pi persists it would destroy the login (the `pi-coding-agent` 1.0.0 that the
-  dashboard loads discards an aborted refresh outright). Closing the dashboard or gateway therefore waits
-  for an in-flight renewal; Pi bounds that wait (30 s for the lock, 15 s for the token request). Killing the
-  process with SIGKILL mid-refresh is the same unavoidable risk Pi itself has.
+  renewal process loads discards an aborted refresh outright). Closing the dashboard or gateway therefore waits
+  for an in-flight renewal; Pi bounds that wait (30 s for the lock, 15 s for the token request). The
+  renewal process ignores SIGHUP, SIGINT and SIGTERM, which also reach it when a terminal closes or a
+  service manager stops the dashboard's process group. Killing it with SIGKILL mid-refresh is the same
+  unavoidable risk Pi itself has.
 - The dashboard's Pi runtime loads no extensions, so it cannot renew the `anthropic-account-N` and
   `openai-codex-account-N` aliases that the multi-login extension registers. Their usage still shows
   “OAuth refresh required in Pi.” once expired, until a Pi session uses that account and renews it.
