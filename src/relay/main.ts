@@ -15,6 +15,8 @@ import { BridgeHub, pidAlive, UncertainCommandError } from "../manager/collector
 import { Dismissals } from "../manager/dismissals.ts";
 import { GpuMonitor } from "../manager/collectors/gpu.ts";
 import { ProcSampler } from "../manager/collectors/procs.ts";
+import { openProjects } from "../manager/jobs/monitor.ts";
+import { workLog, workRecords } from "../manager/jobs/records.ts";
 import { rowCwd, rowIncarnation, Store } from "../manager/model/store.ts";
 import { agentDir, RecoveryJournal } from "../manager/recovery.ts";
 import type { IndexUpdate } from "../manager/usage/types.ts";
@@ -140,6 +142,16 @@ function serve(): void {
 			const row = [...store.rows.values()].find((row) => rowIncarnation(row) === incarnation);
 			if (row) store.dismiss(row.key);
 			return null;
+		},
+		work: ({ cwds }) => {
+			if (!Array.isArray(cwds)) throw new Error("invalid projects");
+			const open = openProjects(store.ordered()).get(undefined) ?? [];
+			return cwds.filter((cwd) => open.includes(cwd)).flatMap((cwd) => workRecords(cwd, Date.now()));
+		},
+		workLog: ({ cwd, id, bytes }) => {
+			// A relay reads job logs of its sessions' projects, and nothing else.
+			if (!(openProjects(store.ordered()).get(undefined) ?? []).includes(cwd)) throw new Error("no open session in this project");
+			return workLog(cwd, id, Number.isSafeInteger(bytes) ? bytes : 0);
 		},
 		git: ({ method, args }) => {
 			if (!GIT_METHODS.includes(method)) throw new Error(`unknown git operation ${String(method)}`);

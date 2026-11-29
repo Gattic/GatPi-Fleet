@@ -6,11 +6,12 @@ import type { RecoveryRecord } from "../manager/recovery.ts";
 import type { LaunchOptions } from "../manager/actions/launch.ts";
 import type { Project, SessionSummary } from "../manager/actions/sessions.ts";
 import type { HostSample, PiProcess, ResourceSample, SampleTarget } from "../manager/collectors/procs.ts";
+import type { WorkRecord } from "../manager/jobs/records.ts";
 import type { FileUsage, UsageDelta } from "../manager/usage/types.ts";
 import type { Command, SessionIdentity, SessionPatch, SessionState } from "../protocol/index.ts";
 
 /** Bumped on any change to these messages; the bridge protocol version is checked separately. */
-export const RELAY_VERSION = 7;
+export const RELAY_VERSION = 8;
 
 export interface GpuSummary {
 	utilization: number;
@@ -50,6 +51,10 @@ export interface RelayOps {
 	/** Record a run (without a host prefix) in this host's dismissals, so every controller releases it. */
 	dismiss: { params: { incarnation: string }; result: null };
 	git: { params: { method: GitMethod; args: unknown[] }; result: unknown };
+	/** The work records of `cwds`; only projects of this host's open sessions are read. */
+	work: { params: { cwds: string[] }; result: WorkRecord[] };
+	/** The end of a job's log, at most `bytes` of it, in the project of one of this host's open sessions. */
+	workLog: { params: { cwd: string; id: string; bytes: number }; result: string };
 }
 
 export type RelayOp = keyof RelayOps;
