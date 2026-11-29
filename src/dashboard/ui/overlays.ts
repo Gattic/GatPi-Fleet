@@ -23,6 +23,7 @@ import {
 import type { AskRun, DeliverAs, SlashCommand } from "../../protocol/index.ts";
 import type { HermesAdviceCard, HermesAdviceReview } from "../hermes/advisor.ts";
 import { ELLIPSIS, fit, fmtCost, fmtDuration, fmtTokens } from "./format.ts";
+import { Scroll } from "./list.ts";
 import { SlashAutocompleteProvider } from "./slash.ts";
 import { TextPane } from "./text-pane.ts";
 import { keycap, keyHints, theme } from "./theme.ts";
@@ -656,6 +657,8 @@ export interface ReaderOptions {
 	plain?: boolean;
 	/** Preserve the scroll position as live read-only content changes. */
 	keepPosition?: boolean;
+	/** Open at the end of the text and follow it as it grows, until scrolled. */
+	follow?: boolean;
 	height: () => number;
 	/** Hints for the keys `onKey` handles. */
 	keys: [string, string][];
@@ -671,6 +674,7 @@ export class Reader implements Component {
 	constructor(options: ReaderOptions) {
 		this.options = options;
 		this.pane = new TextPane(options.plain);
+		if (options.follow) this.pane.scrollTo("end");
 	}
 
 	invalidate(): void {}
@@ -705,16 +709,55 @@ export class Reader implements Component {
 	}
 }
 
+export interface PanelOptions {
+	title: string;
+	/** Drawn on every render, at the dialog's inner width. */
+	body: (width: number) => string[];
+	keys: [string, string][];
+	onKey: (data: string) => void;
+}
+
+/** A dialog of lines that follow the fleet, such as the hosts table. */
+export class Panel implements Component {
+	private readonly options: PanelOptions;
+
+	constructor(options: PanelOptions) {
+		this.options = options;
+	}
+
+	invalidate(): void {}
+
+	handleInput(data: string): void {
+		this.options.onKey(data);
+	}
+
+	render(width: number): string[] {
+		return frame(this.options.title, this.options.body(frameInner(width)), width, keyHints(this.options.keys));
+	}
+}
+
 const HELP: [string, [string, string][]][] = [
 	[
 		"NAVIGATE",
 		[
-			["1-9 ↑↓ j k", "select session"],
+			["1-9", "select a session, on every page"],
 			["Tab", "next session that needs you (longest waiting first)"],
-			["⏎ / Esc", "detail view / back"],
-			["u", "usage view (t / w / m: today, 7d, 30d; $: cost or tokens)"],
-			["J", "jobs page: every running bg_run job and subagent, with what it runs"],
+			["⏎ J u K o", "open a tab: detail, jobs, usage, context, roadmap (its key or Esc returns)"],
+			["[ ]", "previous / next tab"],
+			["↑↓ j k", "move in the page's list (PgUp PgDn by a page; the mouse wheel and a click work too)"],
+			["h", "hosts table: each machine's link, CPU, load, memory, GPU, sessions and spend"],
 			["q / Ctrl-c", "quit (sessions keep running)"],
+		],
+	],
+	[
+		"PAGES",
+		[
+			["detail", "↑↓ tool run · ⏎ or → read its output (PgUp PgDn scroll; ⏎ again: full screen)"],
+			["", "f follow the newest run · G the 30-minute charts"],
+			["jobs", "↑↓ job · ⏎ its log full screen · → its session · f filter: running, recent, failed, all"],
+			["usage", "t / w / m: today, 7 days, 30 days · $: cost or tokens"],
+			["context", "↑↓ session · ⏎ its detail · f scope: open, today, 30d"],
+			["roadmap", "↑↓ item · ← → fold · z everything finished · . current item · b next blocked · f filter"],
 		],
 	],
 	[
@@ -723,9 +766,8 @@ const HELP: [string, [string, string][]][] = [
 			["p", "prompt (steer or follow-up while working; Tab takes the suggestion; Ctrl+G gives a direction for it)"],
 			["i", "ask the session about its work; nothing is added to the session"],
 			["H", "Hermes advisor: cross-session action cards with feedback"],
-			["s", "read the latest reply full screen (or click SAID)"],
-			["o", "open the read-only Roadmap Viewer for the selected session"],
-			["PgUp PgDn", "scroll SAID in the detail view (or mouse wheel)"],
+			["g", "Git shortcuts for the session's project: pull, push, branch, status, commit review"],
+			["s", "read the latest reply full screen (or click its line on the detail page)"],
 			["x", "abort the current run"],
 			["v", "peek: live read-only mirror of the pi screen"],
 			["a", "attach (screen -rx, over ssh for a remote host; Ctrl-a d returns here)"],
@@ -754,15 +796,29 @@ const KEY_COLUMN = 13;
 
 export class Help implements Component {
 	private readonly onClose: () => void;
+	private readonly rows: () => number;
+	private readonly scroll = new Scroll();
 
-	constructor(onClose: () => void) {
+	/** `rows`: the lines the dialog may take; a help longer than that scrolls. */
+	constructor(onClose: () => void, rows: () => number) {
 		this.onClose = onClose;
+		this.rows = rows;
 	}
 
 	invalidate(): void {}
 
-	handleInput(_data: string): void {
-		this.onClose();
+	handleInput(data: string): void {
+		if (matchesKey(data, Key.up) || data === "k") this.scroll.by(-1);
+		else if (matchesKey(data, Key.down) || data === "j") this.scroll.by(1);
+		else if (matchesKey(data, Key.pageUp)) this.scroll.page(-1);
+		else if (matchesKey(data, Key.pageDown) || data === " ") this.scroll.page(1);
+		else this.onClose();
+	}
+
+	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		if (event.type !== "wheel") return undefined;
+		this.scroll.by(event.wheelDelta ?? 0);
+		return { handled: true };
 	}
 
 	render(width: number): string[] {
@@ -777,11 +833,19 @@ export class Help implements Component {
 			["", `${theme.accent("▰▱")} roadmap progress   ${theme.working("█")} working ${theme.waiting("▒")} waiting on you ${theme.dim("░")} idle (activity lane)`],
 			["COLUMNS", `${theme.text("CTX")} ${theme.muted("context used")}   ${theme.text("$")} ${theme.muted("API-equivalent cost, or tokens (173Mt) for unpriced models")}`],
 			["", `${theme.text("BG")} ${theme.muted("background work:")} ${theme.text("j")} ${theme.muted("bg_run jobs,")} ${theme.text("s")} ${theme.muted("subagents")}`],
+			["QUOTA", `${theme.muted("one chip per account: each window's share")} ${theme.text("left")}${theme.muted(", and")} ${theme.text("↻")} ${theme.muted("the time to its reset; the usage page lists every window")}`],
 			["HOSTS", `${theme.text("name@host")} ${theme.muted("runs on a remote host (pi-dash-host add HOST)")}   ${theme.working("●")} ${theme.dim("online")}  ${theme.dim("… connecting")}  ${theme.error("✖")} ${theme.dim("offline")}`],
-			["NOTES", theme.muted("$ is API-equivalent cost; quota bars show allowance left. Stale readings are labelled; cooldowns are separate local timers.")],
+			["", `${theme.muted("a cell: CPU, memory used / total, GPU use and memory. Many hosts:")} ${theme.text("m")} ${theme.muted("memory in use,")} ${theme.text("g")} ${theme.muted("GPU use,")} ${theme.text("v")} ${theme.muted("GPU memory in use")}`],
+			["ROADMAP", `${theme.working("✔")} done  ${theme.accent("▶")} active  ${theme.error("⚠")} blocked  ${theme.waiting("Ⅱ")} paused  ${theme.dim("↷ skipped  ▣ shelved")}  ${theme.muted("○ pending")}`],
+			["JOBS", `${theme.working("⠹")} running  ${theme.working("✔")} exit 0  ${theme.error("✖")} failed  ${theme.waiting("⚠")} stopped (by request or by its memory guard)  ${theme.waiting("?")} ended, outcome unknown`],
+			["NOTES", theme.muted("$ is API-equivalent cost. Stale quota readings are labelled; cooldowns are separate local timers.")],
+			["", theme.muted("est. marks estimates (context parts); ~ marks projections (requests left before compaction).")],
 			["", theme.muted("Not tracked: LLM calls extensions make outside the session transcript.")],
 		];
 		for (const [section, text] of legend) body.push(`${gutter(section, GUTTER)}${text}`);
-		return frame("pi-dash help", body, width, theme.dim("any key closes"));
+		const room = Math.max(3, this.rows() - 2);
+		const view = this.scroll.view(body.length, room);
+		const more = body.length > room;
+		return frame("pi-dash help", body.slice(view.start, view.end), width, theme.dim(more ? `${view.start + 1}–${view.end}/${body.length} · ↑↓ scroll · any other key closes` : "any key closes"));
 	}
 }

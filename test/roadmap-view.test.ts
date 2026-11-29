@@ -2,52 +2,120 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
+import { fleet, largeRoadmap } from "../scripts/fleet-fixture.ts";
 import { roadmapFixture } from "../scripts/roadmap-fixture.ts";
 import { Reader } from "../src/dashboard/ui/overlays.ts";
-import { roadmapText } from "../src/dashboard/ui/views/roadmap.ts";
+import { focusNodes, isFolded, nextNodes, roadmapTree, type TreeNode, treeRows } from "../src/dashboard/ui/roadmap-tree.ts";
+import { theme } from "../src/dashboard/ui/theme.ts";
+import { renderRoadmap, roadmapState } from "../src/dashboard/ui/views/roadmap.ts";
+import type { ViewContext } from "../src/dashboard/ui/views/shared.ts";
 import { ManagerRuntime } from "../src/manager/runtime.ts";
-import { emptyUsage } from "../src/protocol/index.ts";
+import { emptyUsage, type PlanSnapshot } from "../src/protocol/index.ts";
 import { Sessions } from "../src/server/sessions.ts";
 
 const strip = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, "");
 
-test("roadmap viewer shows nested paths, explicit statuses, notes and separate outcome/workflow counts", () => {
+/** A fleet whose selected session publishes `plan`. */
+function withPlan(plan: PlanSnapshot | undefined): ViewContext {
+	const ctx = fleet(Date.now());
+	ctx.store.setState(ctx.selected.pid, { ...ctx.selected.bridge!, plan }, ctx.selected.host);
+	return ctx;
+}
+
+function shown(plan: PlanSnapshot | undefined, width = 120, height = 40): string {
+	return strip(renderRoadmap(withPlan(plan), width, height, roadmapState()).join("\n"));
+}
+
+test("the roadmap page shows nested paths, explicit statuses, notes and separate outcome/workflow counts", () => {
 	const plan = roadmapFixture();
-	const shown = roadmapText(plan, false);
-	assert.match(shown, /Root outcomes: 0\/2 complete · 1 blocked/);
-	assert.match(shown, /Workflow: 1\/4 complete · 1 blocked/);
-	assert.match(shown, /@1\.1 \[active\] Build goals/);
-	assert.match(shown, /#1\.1\.2 \[blocked\] Phone viewer\n\s+note: Waiting for dependency/);
-	assert.match(roadmapText(undefined, false), /No roadmap published/);
-	assert.match(roadmapText({ ...plan, viewer: undefined }, false), /Update GatPi-Harness and \/reload/);
-	assert.match(roadmapText(plan, true), /Last known roadmap/);
-	assert.match(roadmapText({ ...plan, lifecycle: "shelved" }, false), /Lifecycle: shelved/);
+	const page = shown(plan);
+	assert.match(page, /outcomes ▰*▱* 0\/2 · 1 blocked +workflow ▰*▱* 1\/4 +⚠ 1 blocked/, "root outcomes and the workflow are two counts");
+	assert.match(page, /│ ▶ 1\.1 +Build goals ·+ 1\/2 ▾/, "a nested roadmap is a branch with its own progress");
+	assert.match(page, /│ │ ✔ 1\.1\.1 +Terminal viewer/);
+	assert.match(page, /│ │ ⚠ 1\.1\.2 +Phone viewer blocked *\n[ │]*↳ Waiting for dependency/);
+	assert.match(page, /○ 2 +Release/);
+	assert.match(page, /here +1 Build/);
+	assert.match(shown(undefined), /No roadmap published/);
+	const milestones = shown({ ...plan, viewer: undefined });
+	assert.match(milestones, /Update GatPi-Harness and \/reload/);
+	assert.match(milestones, /▶ 1 +Build[\s\S]*○ 2 +Release/, "without nested detail the milestones are listed");
+	assert.match(shown({ ...plan, lifecycle: "shelved" }), /lifecycle: shelved/);
 	const viewer = plan.viewer!;
-	assert.match(roadmapText({ ...plan, viewer: { ...viewer, entries: [], totalEntries: 0 } }, false), /No roadmap items yet/);
-	assert.match(roadmapText({ ...plan, viewer: { ...viewer, totalEntries: 1000 } }, false), /Showing first 5 of 1000 entries \(snapshot limit\)/);
-	assert.match(roadmapText({ ...plan, viewer: { ...viewer, entries: [{ ...viewer.entries[0], status: "verified-unsubstantiated" }] } }, false), /\[verified-unsubstantiated\]/);
+	assert.match(shown({ ...plan, viewer: { ...viewer, entries: [], totalEntries: 0 } }), /No roadmap items yet/);
+	assert.match(shown({ ...plan, viewer: { ...viewer, totalEntries: 1000 } }), /showing first 5 of 1000 entries \(snapshot limit\)/);
+	assert.match(shown({ ...plan, viewer: { ...viewer, entries: [{ ...viewer.entries[0], status: "verified-unsubstantiated" }] } }), /Build verified-unsubstantiated/, "a status keeps the publisher's word");
+	const stale = withPlan(plan);
+	stale.store.disconnect(stale.selected!.pid, true, stale.selected!.host);
+	assert.match(strip(renderRoadmap(stale, 120, 40, roadmapState()).join("\n")), /last known · session disconnected or exited/);
 });
 
-test("roadmap reader wraps Unicode and long text, scrolls to the end and preserves position on live changes", () => {
-	const plan = roadmapFixture();
-	const viewer = plan.viewer!;
-	viewer.entries = Array.from({ length: 100 }, (_, i) => ({ kind: "item", path: String(i + 1), title: `Goal ${i + 1} 界 🧭 ${"long ".repeat(10)}`, status: "pending", notes: [] }));
-	viewer.totalEntries = 100;
+test("a 300-entry roadmap opens at its current item with finished branches folded, and every count is its children's", () => {
+	const plan = largeRoadmap();
+	assert.equal(plan.viewer!.entries.length, 300);
+	const ctx = withPlan(plan);
+	for (const [width, height] of [[80, 24], [120, 40], [212, 50]]) {
+		const lines = renderRoadmap(ctx, width, height, roadmapState());
+		assert.ok(lines.length <= height - 1, `${width}×${height} fits the height`);
+		for (const line of lines) assert.ok(visibleWidth(line) <= width, `${width}×${height}: ${strip(line)}`);
+		const text = lines.map(strip);
+		const cursor = text.findIndex((line) => /^▌ .*▶ 3\.1\.5\.1\.2 +Change step 2 of goal 3\.5/.test(line));
+		assert.ok(cursor > 5, `${width}×${height}: the current item is in view, under the cursor`);
+		assert.match(text[cursor + 1], /↳ ASan 16\/16/, "with its note");
+		// A short terminal scrolls to the current item; a tall one also shows what came before it.
+		if (height >= 40) assert.ok(text.some((line) => /✔ 1 +Authoritative.* 30\/30 ▸$/.test(line.trimEnd())), "a finished milestone is one folded row");
+		assert.ok(!text.some((line) => / 1\.1 /.test(line)), "its 49 entries stay out of the way");
+	}
+	const raw = renderRoadmap(ctx, 150, 40, roadmapState()).join("\n");
+	assert.ok(raw.includes(theme.working("✔")), "done is green");
+	assert.ok(raw.includes(theme.accent("▶")), "active is blue");
+	assert.ok(raw.includes(theme.muted("○")), "pending is plain");
+
+	const tree = roadmapTree(plan);
+	const check = (node: TreeNode): void => {
+		if (!node.children.length) return assert.equal(node.total, 1);
+		assert.equal(node.total, node.children.reduce((sum, child) => sum + child.total, 0), `${node.entry.path} counts its children`);
+		assert.equal(node.done, node.children.reduce((sum, child) => sum + child.done, 0));
+		node.children.forEach(check);
+	};
+	tree.roots.forEach(check);
+	assert.equal(tree.roots.reduce((sum, root) => sum + root.total, 0), plan.total, "the leaves are the workflow's items");
+	assert.equal(tree.current?.entry.path, "3.1.5.1.2");
+	assert.deepEqual(tree.blocked.map((node) => node.entry.path), ["4.1.2"]);
+	assert.deepEqual(nextNodes(tree, tree.current).slice(0, 3).map((node) => node.entry.path), ["3.1.5.1.3", "3.1.6", "3.1.7"], "what is next: later siblings, then the parents'");
+	assert.deepEqual(focusNodes(tree, 5).map((node) => node.entry.path), ["3.1.5.1", "3.1.5.1.1", "3.1.5.1.2", "3.1.5.1.3", "4.1.2"], "five rows around the current item keep its parent, its neighbors and what is blocked");
+
+	const folds = { chosen: new Map<string, boolean>(), finishedOpen: false };
+	const folded = treeRows(tree, folds, "all");
+	assert.ok(folded.length < 40, "the default view of 300 entries is a screenful");
+	assert.ok(isFolded(tree, tree.roots[0], folds) && !isFolded(tree, tree.roots[2], folds));
+	assert.equal(treeRows(tree, { ...folds, finishedOpen: true }, "all").length, folded.length + 98 + 16, "unfolding what is finished adds the entries of the two done milestones and of the done goals");
+	assert.ok(treeRows(tree, folds, "open").every((row) => row.node.entry.status !== "done"), "the open filter leaves out what is finished");
+	assert.deepEqual(treeRows(tree, folds, "blocked").map((row) => row.node.entry.path), ["4", "4.1", "4.1.2"], "the blocked filter keeps the way to each blocked item");
+});
+
+test("a plain reader wraps Unicode and long text, and follows a text that grows only while it is at the end", () => {
+	const lines = Array.from({ length: 100 }, (_, index) => `Goal ${index + 1} 界 🧭 ${"long ".repeat(10)}`);
 	let closed = false;
-	const reader = new Reader({ title: "Roadmap Viewer", plain: true, keepPosition: true, text: () => roadmapText(plan, false), height: () => 15, keys: [["Esc", "close"]], onKey: () => { closed = true; } });
+	const reader = new Reader({ title: "log", plain: true, keepPosition: true, text: () => lines.join("\n"), height: () => 15, keys: [["Esc", "close"]], onKey: () => { closed = true; } });
 	for (const width of [20, 40, 80, 120]) {
-		const lines = reader.render(width);
-		assert.equal(lines.length, 15);
-		for (const line of lines) assert(visibleWidth(line) <= width, `line exceeds ${width} columns`);
+		const frame = reader.render(width);
+		assert.equal(frame.length, 15);
+		for (const line of frame) assert(visibleWidth(line) <= width, `line exceeds ${width} columns`);
 	}
 	reader.handleInput("\x1b[F");
 	assert.match(strip(reader.render(80).join("\n")), /Goal 100/);
-	plan.complete++;
-	assert.match(strip(reader.render(80).join("\n")), /Goal 100/, "a live update does not jump back to the title");
+	lines.push("Goal 101");
+	assert.match(strip(reader.render(80).join("\n")), /Goal 101/, "at its end it follows");
+	reader.handleInput("\x1b[5~");
+	const scrolled = reader.render(80);
+	lines.push("Goal 102");
+	assert.deepEqual(reader.render(80).slice(1, -1), scrolled.slice(1, -1), "a growing text does not move a reader that was scrolled up");
 	reader.handleInput("\x1b[H");
-	assert.match(strip(reader.render(80).join("\n")), /Root outcomes/);
+	assert.match(strip(reader.render(80).join("\n")), /Goal 1 /);
 	reader.handleInput("\x1b");
 	assert.equal(closed, true);
+	const following = new Reader({ title: "log", plain: true, keepPosition: true, follow: true, text: () => lines.join("\n"), height: () => 15, keys: [], onKey: () => {} });
+	assert.match(strip(following.render(80).join("\n")), /Goal 102/, "a reader asked to follow opens at the end");
 });
 
 test("reader titles strip terminal controls from session labels without adding terminal rows", () => {
@@ -61,15 +129,17 @@ test("reader titles strip terminal controls from session labels without adding t
 	}
 });
 
-test("roadmap text strips terminal control sequences and never interprets task markup", () => {
+test("the roadmap page strips terminal control sequences and never interprets task markup", () => {
 	const plan = roadmapFixture();
 	plan.viewer!.entries[0].title = "\x1b[31m**literal**\x1b[0m\x1b]52;c;bad\x07";
-	plan.viewer!.entries[0].notes = ["\x1b[2Jnote\x00"];
-	const output = roadmapText(plan, false);
-	assert(!output.includes("\x1b"));
-	assert(!output.includes("\x07"));
-	assert.match(output, /\*\*literal\*\*/);
-	assert.match(output, /note: note/);
+	plan.viewer!.entries[3].notes = ["\x1b[2Jnote\x00"];
+	plan.title = "title\x1b]0;stolen\x07\nsecond line";
+	const output = renderRoadmap(withPlan(plan), 120, 40, roadmapState()).join("\n");
+	assert(!output.includes("\x1b]"), "no operating system command reaches the terminal");
+	assert(!output.includes("\x07") && !output.includes("\x00") && !output.includes("\x1b[2J"));
+	assert.match(strip(output), /▶ 1 +\*\*literal\*\*/, "Markdown stays as it was written");
+	assert.match(strip(output), /↳ note/);
+	assert.match(strip(output), /title second line/, "a title stays on its line");
 });
 
 test("selected roadmap projection matches Android's actual fixture, stays out of overview and is sanitized", () => {

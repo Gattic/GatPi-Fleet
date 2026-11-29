@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { stripVTControlCharacters } from "node:util";
+import { workIdentity } from "../jobs/records.ts";
 import type { GpuSample } from "./gpu.ts";
 
 export interface ProcStat {
@@ -47,6 +47,8 @@ export interface Consumer {
 export interface Background {
 	/** GatPi-Harness `bg_run` job supervisor, or an RPC subagent (`pi --mode rpc`). */
 	kind: "job" | "subagent";
+	/** The id of its record: `job-…` or `sub_…`; absent when the command line does not name one. */
+	id?: string;
 	/** Job name or subagent role. */
 	label: string;
 	/** The job's command or the subagent's task, when its record has it. */
@@ -133,36 +135,8 @@ function getconf(name: string, fallback: number): number {
 	}
 }
 
-/** A string field of a small JSON file, if the file and field exist. */
-function jsonString(path: string, field: string): string | undefined {
-	try {
-		const value = (JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>)[field];
-		return typeof value === "string" && value ? value : undefined;
-	} catch {
-		return undefined;
-	}
-}
-
-const BACKGROUND_DETAIL_LIMIT = 300;
-const BACKGROUND_LABEL_LIMIT = 120;
-
-/** Record text is drawn in a terminal, so strip controls before it reaches a view. */
-function safeText(value: string): string {
-	return stripVTControlCharacters(value).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, " ");
-}
-
-/** One line of a job's command or a subagent's task; records can be long. */
-function detailOf(value: string | undefined): string | undefined {
-	if (!value) return undefined;
-	const compact = safeText(value).replace(/\s+/g, " ").trim();
-	return compact.length > BACKGROUND_DETAIL_LIMIT ? `${compact.slice(0, BACKGROUND_DETAIL_LIMIT - 1)}…` : compact;
-}
-
-function labelOf(value: string | undefined): string | undefined {
-	if (!value) return undefined;
-	const compact = safeText(value).replace(/\s+/g, " ").trim();
-	return compact ? compact.slice(0, BACKGROUND_LABEL_LIMIT) : undefined;
-}
+/** A sample is sent every two seconds, so what labels its background work is kept short. */
+const BACKGROUND_LIMITS = { name: 120, detail: 300 };
 
 function procKey(stat: ProcStat): string {
 	return `${stat.pid}:${stat.starttime}`;
@@ -455,15 +429,11 @@ export class ProcSampler {
 		const launch = supervisor >= 0 ? args[supervisor + 1] : undefined;
 		if (launch?.endsWith(".launch.json")) {
 			const record = launch.replace(/\.launch\.json$/, ".json");
-			const name = labelOf(jsonString(record, "name"));
-			const work: BackgroundInfo = {
-				kind: "job",
-				label: name ?? basename(record, ".json"),
-				detail: detailOf(jsonString(record, "command")),
-				startedAt: this.startedAt(stat),
-			};
+			const id = basename(record, ".json");
+			const identity = workIdentity("job", record, BACKGROUND_LIMITS);
+			const work: BackgroundInfo = { kind: "job", id, label: identity.name ?? id, detail: identity.detail, startedAt: this.startedAt(stat) };
 			// The job record is written just after the supervisor starts; look again until it has the name.
-			if (name) this.backgroundCache.set(key, work);
+			if (identity.name) this.backgroundCache.set(key, work);
 			return work;
 		}
 		const mode = args.indexOf("--mode");
@@ -473,14 +443,8 @@ export class ProcSampler {
 		}
 		const sessionDir = args.includes("--session-dir") ? args[args.indexOf("--session-dir") + 1] : undefined;
 		const id = sessionDir ? basename(sessionDir) : undefined;
-		const record = sessionDir && id ? join(dirname(dirname(sessionDir)), "records", `${id}.json`) : undefined;
-		const role = labelOf(record ? jsonString(record, "role") : undefined);
-		const work: BackgroundInfo = {
-			kind: "subagent",
-			label: role ?? id ?? "subagent",
-			detail: detailOf(record ? jsonString(record, "task") : undefined),
-			startedAt: this.startedAt(stat),
-		};
+		const identity = sessionDir && id ? workIdentity("subagent", join(dirname(dirname(sessionDir)), "records", `${id}.json`), BACKGROUND_LIMITS) : {};
+		const work: BackgroundInfo = { kind: "subagent", id, label: identity.name ?? id ?? "subagent", detail: identity.detail, startedAt: this.startedAt(stat) };
 		this.backgroundCache.set(key, work);
 		return work;
 	}

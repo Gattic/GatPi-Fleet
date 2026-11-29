@@ -6,6 +6,9 @@ marked *Updated*. Results are in §12. The evaluation follow-up (protocol v2, to
 models, resumed-session state, session control, background badges) is planned and recorded in
 `PLAN-2.md`; its decisions are marked *Updated (plan 2)* here. Asking a session about itself
 (protocol v3) is planned and recorded in `PLAN-3.md`; its decisions are marked *Updated (plan 3)*.
+The redesign of the pages around the session table (compact quota and host rows, the inspector
+dock, the tools workbench, the roadmap tree, job records, the context deep dive) is planned and
+recorded in `PLAN-7-tui-redesign.md`; its decisions are marked *Updated (plan 7)*.
 
 ## 1. Goal
 
@@ -301,6 +304,12 @@ running session is never hidden by a stale dismissal.
 - *Updated:* colours come from pi's own dark theme, so the dashboard reads as part of pi.
   Gauges are thin `━━━╸━━` meters rather than `▕██░░▏` boxes; the title bar shows the
   views as tabs; dialogs sit on a dimmed copy of the view, with key hints in their border.
+- *Updated (plan 7):* every row has to earn its place. Fleet-wide figures (quotas, machines) take
+  a few rows whatever their number, and the selected session gets the space that is left. A list
+  that can be longer than its page has a cursor; a page never shows less than it could because a
+  block has a fixed height. Text that comes from a process, a record, a log, a tool or a roadmap is
+  drawn as plain text without terminal sequences. Unknown is never drawn as zero; estimates are
+  marked `est.` and projections `~`.
 
 ### 4.2 Overview (default, ≥ 120 cols)
 
@@ -333,6 +342,14 @@ Compact (< 100 cols) drops MEM, API/min and the plan title:
  4 webapp  ◆ you 8m     ▰▰▰▰▰▰  ▁▁▁▁ 0.0c  $2.4
 ```
 
+*Updated (plan 7):* the sketch above is the first design. QUOTA is now one chip per account (each
+window's share left and its reset) in at most two rows, with accounts that have no reading only
+counted; HOSTS is one cell per machine in a grid that sheds trends, gauges and sizes before it
+sheds a machine, and `h` opens the table. The session table is unchanged. Below it, instead of the
+reply preview (one SAID line stays; `s` reads the reply), an inspector dock shows the selected
+session in up to three columns of cards: roadmap around the current item, context, usage, top
+consumers, recent tool runs. See `PLAN-7-tui-redesign.md` §4 and §5.
+
 ### 4.3 Detail (`⏎`)
 
 ```
@@ -350,6 +367,13 @@ Compact (< 100 cols) drops MEM, API/min and the plan title:
 │ TOOLS · 60m  ⚙bash ✔  ⚙edit ✔  ⚙build_project …                                                    │
 ╰ p prompt  x abort  a attach  v peek  c close  Esc back ──────────────────────────────────────────────╯
 ```
+
+*Updated (plan 7):* the plan block follows the current item (ancestors, siblings around it,
+progress) and the full tree is the roadmap page (`o`). CPU, memory and API are one trend row each;
+`G` swaps them for the 30-minute charts. The rest of the page is the tools workbench: the tool
+runs in a list with a cursor, and the arguments and output of the run under it beside the list
+(below it under 100 columns), scrollable and full screen, following the newest run until the
+cursor moves. See `PLAN-7-tui-redesign.md` §6.
 
 ### 4.4 Usage (`u`, Phase 4)
 
@@ -400,7 +424,12 @@ Compact (< 100 cols) drops MEM, API/min and the plan title:
 `?` help · `q` quit. *Added (plan 2):* `Tab` next session needing attention · `M` model ·
 `T` thinking level · `Z` compact (confirm) · `$` cost/tokens in the usage view. *Added (plan 3):*
 `i` ask the session about its work (`A` was the alternative; `i` is unique rather than a case
-variant of attach).
+variant of attach). *Updated (plan 7):* six tabs (sessions, detail `⏎`, jobs `J`, usage `u`,
+context `K`, roadmap `o`), each opened by its key and left by the same key or `Esc`; `[` `]` walk
+them and digits select a session on every page. `↑↓` `j k` move the cursor of the page's list
+(sessions, tool runs, jobs, context rows, roadmap items) and `f` is every page's filter key (the
+context scope was `a`). `h` hosts table · `G` detail charts · roadmap: `←` `→` fold, `z` fold
+finished, `.` current item, `b` next blocked.
 
 ## 5. Repository layout and tooling
 

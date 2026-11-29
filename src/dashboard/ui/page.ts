@@ -1,0 +1,37 @@
+// A page of the dashboard: it owns its state (cursor, scope, folds) and its keys. Drawing stays a
+// function of the view context, the terminal size and that state.
+import type { TuiMouseEvent } from "@earendil-works/pi-tui";
+import type { SessionRow } from "../../manager/model/store.ts";
+import type { ViewContext, ViewName } from "./views/shared.ts";
+
+/** What a page may ask of the app. */
+export interface PageHost {
+	context(): ViewContext;
+	/** The terminal's columns and rows. */
+	size(): { width: number; height: number };
+	select(row: SessionRow): void;
+	open(view: ViewName): void;
+	/** Plain text full screen: a tool's output, a job's log. With `follow`, it opens at its end. */
+	read(title: string, text: () => string, follow?: boolean): void;
+	/** Run a session command (by its key) on the selected session. */
+	command(key: string): void;
+	notify(text: string, error?: boolean): void;
+}
+
+export interface Page {
+	readonly name: ViewName;
+	/** Footer hints of the page's own keys and of the session commands worth showing beside them. */
+	readonly keys: readonly (readonly [string, string])[];
+	/** Whether the session commands (prompt, abort, close, …) act on the selected session here. */
+	readonly sessionCommands: boolean;
+	/** The whole frame above the footer: at most `height - 1` lines of at most `width` columns. */
+	render(ctx: ViewContext, width: number, height: number): string[];
+	/** True when the key was the page's own. */
+	handleInput(data: string, host: PageHost): boolean;
+	/** True when the event was the page's own. `y` is the frame line. */
+	handleMouse?(event: TuiMouseEvent, host: PageHost): boolean;
+	/** The page becomes the current one. */
+	enter?(host: PageHost): void;
+	/** Called about once a second while the page is the current one. */
+	tick?(host: PageHost): void;
+}

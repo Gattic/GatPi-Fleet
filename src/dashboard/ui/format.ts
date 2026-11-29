@@ -52,13 +52,38 @@ export function shortPath(path: string): string {
 
 export const ELLIPSIS = "…";
 
+/** Texts as last truncated, by width. A frame truncates the same long cells as the frame before it (command lines, titles, prompts), and truncating costs far more than measuring. */
+const truncations = new Map<number, Map<string, string>>();
+let truncationCount = 0;
+/** Several frames of truncated cells; when it is full they all go, and one frame truncates again. */
+const TRUNCATION_LIMIT = 256;
+/** A longer text is not kept: it is a whole prompt or reply on its way to one line. */
+const TRUNCATION_TEXT_LIMIT = 1024;
+
+function truncate(text: string, width: number): string {
+	if (text.length > TRUNCATION_TEXT_LIMIT) return truncateToWidth(text, width, ELLIPSIS);
+	let known = truncations.get(width);
+	const last = known?.get(text);
+	if (last !== undefined) return last;
+	const truncated = truncateToWidth(text, width, ELLIPSIS);
+	if (truncationCount >= TRUNCATION_LIMIT) {
+		truncations.clear();
+		truncationCount = 0;
+		known = undefined;
+	}
+	if (!known) truncations.set(width, (known = new Map()));
+	known.set(text, truncated);
+	truncationCount++;
+	return truncated;
+}
+
 /** Truncate (with ellipsis) or right-pad to exactly `width` visible columns. */
 export function fit(text: string, width: number): string {
 	if (width <= 0) return "";
 	// Measuring is much cheaper than truncating, and most cells already fit.
 	const measured = visibleWidth(text);
 	if (measured <= width) return text + " ".repeat(width - measured);
-	const truncated = truncateToWidth(text, width, ELLIPSIS);
+	const truncated = truncate(text, width);
 	return truncated + " ".repeat(Math.max(0, width - visibleWidth(truncated)));
 }
 

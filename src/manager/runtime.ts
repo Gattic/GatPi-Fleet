@@ -11,6 +11,7 @@ import { GpuMonitor } from "./collectors/gpu.ts";
 import { ProcSampler } from "./collectors/procs.ts";
 import { QuotaMonitor } from "./collectors/quota.ts";
 import { Dismissals, dismissalName } from "./dismissals.ts";
+import { WorkMonitor } from "./jobs/monitor.ts";
 import { hostRows, rowCwd, rowIncarnation, rowLabel, SAMPLE_MS, type SessionRow, Store } from "./model/store.ts";
 import { Network } from "./network.ts";
 import { relayCommand } from "./remote/hosts.ts";
@@ -28,6 +29,8 @@ export class ManagerRuntime {
 	readonly quota: QuotaMonitor;
 	readonly usage: UsageIndex;
 	readonly windows = new ContextWindows();
+	/** Background work of the open sessions' projects; read only while a viewer polls it. */
+	readonly work: WorkMonitor;
 	readonly recovery: RecoveryJournal;
 	private interrupted: InterruptedSession[] = [];
 	private readonly dismissals: Dismissals;
@@ -69,6 +72,7 @@ export class ManagerRuntime {
 			]),
 		);
 		this.network = new Network(this.hub, remotes);
+		this.work = new WorkMonitor({ store: this.store, remotes }, () => this.changed());
 		this.quota = new QuotaMonitor(join(agent, "multi-login-state.json"), join(agent, "auth.json"));
 		this.usage = new UsageIndex({ sessionRoot: this.sessionRoot, cachePath: join(this.cacheDir, options.cacheName ?? "usage-index.json"), retentionMs: USAGE_RETENTION_MS, onUpdate: () => this.changed() });
 	}

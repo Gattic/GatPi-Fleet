@@ -256,7 +256,8 @@ const scenarioA: Scenario = async ({ checks, open }) => {
 	checks.add("alias-untouched", "alias login (not known to Pi's plain runtime) untouched, no refresh attempted for it",
 		isDeepStrictEqual(auth["anthropic-account-2"], alias) && !run.events("token-request").some((e) => e.refresh === "SYN-REFRESH-ALIAS"));
 	// A wait that times out throws and fails the scenario, so these need no always-true check of their own.
-	await run.waitScreen(/anthropic\s+5h.*63% left/, /anthropic\s+7d.*39% left/, /anthropic#2.*OAuth refresh required in Pi/);
+	// The main page's strip: the account's two windows on one chip, and the login that needs Pi named with its reason.
+	await run.waitScreen(/anthropic\s+5h.*63% left.* 7d.*39% left/, /anthropic#2.*OAuth refresh required in Pi/);
 	await sleep(12_000);
 	const counts = `tokens=${run.events("token-request").length} usage=${run.events("usage").length}`;
 	checks.add("no-repeat", "no further refresh or probe over the next 12 s (two poll ticks)", counts === "tokens=1 usage=1", counts);

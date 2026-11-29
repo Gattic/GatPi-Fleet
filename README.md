@@ -15,34 +15,54 @@ troubleshooting. This README remains the reference for current commands and beha
   even right after pi-dash starts.
 - **Crash recovery**: interrupted sessions survive dashboard restarts. Press `e` to find them across
   projects and connected hosts, then confirm a resume of the exact saved conversation.
+- **One screen, six tabs**: sessions, and the selected session's detail (`⏎`), jobs (`J`), usage (`u`),
+  context (`K`) and roadmap (`o`). The title bar names each tab's key, `[` `]` walk them, `1`–`9`
+  select a session on every page, and the tabs can be clicked. The sessions page keeps account quotas
+  and machines to a few rows at the top and gives the rest of a large terminal to the selected
+  session: its roadmap around the current item, context, usage, top processes and recent tool runs.
 - **Plan progress**: the active roadmap step and a progress bar (from the GatPi-Harness roadmap), and
-  how full each session's context window is (CTX). The read-only **Roadmap Viewer** (`o`, or
-  **Activity → Open roadmap** in Android session detail) shows nested tasks, statuses, notes and separate
-  root-outcome/workflow progress, updating with the selected session.
+  how full each session's context window is (CTX). The read-only **roadmap page** (`o`, or
+  **Activity → Open roadmap** in Android session detail) is a tree with a cursor, colored by status:
+  finished branches start folded and the path to the current item unfolded; fold and unfold
+  branches, jump to the current or the next blocked item, and filter to open or blocked items.
+  Notes follow their item. It shows separate root-outcome/workflow progress and follows the
+  selected session.
 - **Resources**: CPU, memory and GPU memory per session, split into the pi process itself (▓) and
   everything it started (▒): tool commands, LSP servers, subagents, background jobs, `build_project`
   systemd units, and detached processes that carry the session's `PI_SESSION_ID`. Running
-  `bg_run` jobs and subagents are listed by name (BG), and the **jobs page** (`J`) shows every
-  running job and subagent across sessions with its age, CPU/memory when there is room, and the command or task it runs.
+  `bg_run` jobs and subagents are listed by name (BG). The **jobs page** (`J`) lists the jobs and
+  subagents of every session, running and ended in the last 24 hours, read from the records
+  GatPi-Harness keeps in each project (`.pi/jobs`, `.pi/subagents`): age, CPU, memory against its
+  peak and its guard's limit, and the exit code or why it was stopped. The job under the cursor shows its command, its
+  memory and the end of its log, which `⏎` opens full screen. The page only reads.
+- **Machines**: one cell per machine at the top of the sessions page (CPU, memory, GPU use and
+  memory, with a trend while there is room), ten of them in two rows; `h` opens a table with each
+  machine's link, load, cores, sessions and spend, and why an offline one is offline.
 - **API usage**: tokens and API-equivalent $ per session (direct, nested tool LLM calls,
   subagents), per-minute trends, separate multi-login account cooldowns,
   and a usage view for today / 7 days / 30 days in $ or tokens, across this machine and your
   [remote hosts](#remote-hosts) with a per-host share. Anthropic (including its separate Fable
   week), Codex and xAI subscription
   quotas show account bars, remaining percentages and provider reset countdowns; unavailable or stale
-  readings are labelled explicitly. Sessions on models without a price show tokens (`173Mt`) instead of an empty $.
+  readings are labelled explicitly. The sessions page shows them as one chip per account (each
+  window's share left and the time to its reset) in at most two rows; the usage page lists every window. Sessions on models without a price show tokens (`173Mt`) instead of an empty $.
 - **Context breakdown**: each session's model context as pi measures it (tokens, window, fill,
   compact threshold) plus an estimated composition (system prompt, tool declarations, injected,
   user, assistant, tool results, summaries) and an explicit `unattributed` residual. The detail
-  view draws it as a stacked bar; the **context view** (`K`) adds per-session rows, a cumulative
-  composition, weighted mean fill and `open` / `today` / `30d` scopes. Totals are measured; parts
+  view draws it as a stacked bar; the **context view** (`K`) adds per-session rows (with the
+  headroom before compaction, the growth per request and the requests that leaves), a cumulative
+  composition, weighted mean fill and `open` / `today` / `30d` scopes. The session under its cursor
+  is broken down further: tool results by tool, each injected block, the system prompt's sections,
+  the largest tool declarations and the largest messages (after the session's `/reload`). Totals are measured; parts
   are pi's chars/4 estimates and are labelled `est.`. An unknown total (for example right after
   compaction) stays unknown, never zero. Ended sessions show their last-known context and window;
   composition is live-only. Android's **Context** tab shows the same `open` / `today` / `30d`
   scopes and cumulative composition, with a per-session breakdown card in session detail's **Activity** tab.
-- **Conversation**: the last prompt, the recent tool calls with their arguments, the latest reply
-  (previewed under the session list; whole, as Markdown, scrollable, or full screen), and the
-  suggested next prompt from the GatPi-Harness prompt suggestions.
+- **Conversation**: the last prompt, the latest reply (previewed under the session list; whole, as
+  Markdown, full screen), and the suggested next prompt from the GatPi-Harness prompt suggestions.
+  The detail view's **tools** list has a cursor: the run under it shows its arguments and its output
+  beside it (as plain text, never as Markdown or terminal sequences), scrollable and full screen, and
+  follows the newest run until you move.
 - **Ask a session about itself**: "what are you doing right now?", "why did you change X?". The
   session's own model answers from the same context its requests carry (system prompt, tools, the
   whole conversation since the last compaction with its summary, tool calls and their output) plus
@@ -59,21 +79,22 @@ troubleshooting. This README remains the reference for current commands and beha
 
 ## Screenshots
 
-**Linux TUI** — sessions across hosts with plan progress, the detail view (context, CPU/memory and
-API trends), the usage and cost views, and the context breakdown. Each shot links to the full-size
-capture.
+**Linux TUI** — the six pages at 212×50, drawn from the test fleet of `scripts/fleet-fixture.ts`
+(9 sessions on 10 machines): sessions with the selected session's dock, detail with the tools
+workbench, jobs with a log, the roadmap tree, the context breakdown, and usage. Each shot links to
+the full-size capture.
 
 <p align="center">
-  <a href="screenshots/linux-tui/screenshot6.png"><img src="screenshots/linux-tui/screenshot6.png" width="49%" alt="Sessions list across hosts with plan progress and per-session context"></a>
-  <a href="screenshots/linux-tui/screenshot1.png"><img src="screenshots/linux-tui/screenshot1.png" width="49%" alt="Sessions list with the selected session's detail panel"></a>
+  <a href="screenshots/linux-tui/screenshot1.png"><img src="screenshots/linux-tui/screenshot1.png" width="49%" alt="Sessions page: quota chips, one cell per machine, the session table, and the selected session's roadmap, context, usage, top processes and recent tool runs"></a>
+  <a href="screenshots/linux-tui/screenshot2.png"><img src="screenshots/linux-tui/screenshot2.png" width="49%" alt="Detail page: plan focus, context composition, API usage and top consumers, and the tool runs with the arguments and output of the run under the cursor"></a>
 </p>
 <p align="center">
-  <a href="screenshots/linux-tui/screenshot2.png"><img src="screenshots/linux-tui/screenshot2.png" width="49%" alt="Detail view with context composition, CPU and memory trends, API tokens and recent tools"></a>
-  <a href="screenshots/linux-tui/screenshot5.png"><img src="screenshots/linux-tui/screenshot5.png" width="49%" alt="Context view: per-session fill and cumulative composition across open sessions"></a>
+  <a href="screenshots/linux-tui/screenshot3.png"><img src="screenshots/linux-tui/screenshot3.png" width="49%" alt="Jobs page: running and ended jobs and subagents with memory against peak and limit and exit codes, and the log of the job under the cursor"></a>
+  <a href="screenshots/linux-tui/screenshot4.png"><img src="screenshots/linux-tui/screenshot4.png" width="49%" alt="Roadmap page: a foldable tree colored by status, open at the current item"></a>
 </p>
 <p align="center">
-  <a href="screenshots/linux-tui/screenshot3.png"><img src="screenshots/linux-tui/screenshot3.png" width="49%" alt="Usage view in tokens over 7 days, split by session, host and model"></a>
-  <a href="screenshots/linux-tui/screenshot4.png"><img src="screenshots/linux-tui/screenshot4.png" width="49%" alt="Usage view in API-equivalent cost over 7 days, split by session, host and model"></a>
+  <a href="screenshots/linux-tui/screenshot5.png"><img src="screenshots/linux-tui/screenshot5.png" width="49%" alt="Context page: per-session fill, headroom and growth, the cumulative composition, and one session's context by tool, schema, source and largest items"></a>
+  <a href="screenshots/linux-tui/screenshot6.png"><img src="screenshots/linux-tui/screenshot6.png" width="49%" alt="Usage page: API-equivalent cost over 7 days by session, host and model, with account quotas"></a>
 </p>
 
 **Android** — the same sessions on your phone: session list, usage and context, and the Chat, Ask
@@ -134,9 +155,12 @@ Run `pi-dash` in a plain terminal tab (not inside screen). Sessions are discover
 
 | Key | Action |
 |---|---|
-| `1`–`9`, `↑↓`, `j k` | select a session (slots stay stable) |
+| `1`–`9` | select a session, on every page (slots stay stable) |
+| `↑↓`, `j k` | move in the page's list: sessions, tool runs, jobs, context rows, roadmap items. `PgUp` `PgDn` move by a page, and the mouse wheel and a click work too |
+| `[` `]` | previous / next tab (the tabs in the title bar can be clicked) |
 | `Tab` | select the next session that needs you (needs you, error, stalled; longest waiting first) |
-| `⏎` / `Esc` | detail view / back |
+| `⏎` / `Esc` | detail view / back to the sessions |
+| `h` | hosts table: each machine's link, CPU, load, cores, memory, GPU, sessions and spend |
 | `p` | prompt the session; while it works, `Tab` switches between **steer** (default; delivered after the current tool) and **follow-up** (after the run). When it is idle, the suggested next prompt shows under the empty editor and `Tab` takes it. Type `/` for the session's slash commands: skills (`/skill:name`), prompt templates, extension commands and the built-ins pi-dash can run remotely (`model`, `thinking`, `compact`, `new`, `reload`, `name`, `quit`); `Tab` completes the highlighted command, and `/model` arguments complete from the session's models. `Ctrl+G` opens a direction field: the next suggestion is regenerated from your input, opinions or constraints, and the draft is untouched |
 | `i` | ask the session a side question about its work (full screen: earlier questions and answers above, the editor below; `PgUp` `PgDn` scroll). One question at a time; closing the view does not cancel it, and the footer says when the answer arrives |
 | `H` | Hermes advisor: refresh cross-session advice cards, dismiss noisy cards, or confirm a proposed ask / prompt / compact / notification / proposal action |
@@ -145,9 +169,9 @@ Run `pi-dash` in a plain terminal tab (not inside screen). Sessions are discover
 | `x` | abort the current run |
 | `Z` | compact the conversation (idle sessions; asks first) |
 | `M` / `T` | switch the model / thinking level (pi limits the level to what the model supports) |
-| `o` | open the selected session's read-only Roadmap Viewer (`↑↓` / `PgUp` / `PgDn`, mouse wheel, `Home` / `End` to scroll; `Esc` / `q` closes) |
+| `o` | roadmap page of the selected session, read-only: `↑↓` item, `←` `→` fold / unfold, `z` fold everything finished, `.` the current item, `b` the next blocked item, `f` filter (all, open, blocked); `o` or `Esc` returns |
 | `s` | read the latest reply full screen (`↑↓` `PgUp` `PgDn` `Home` `End` scroll, `p` prompt). Clicking SAID in the detail view does the same |
-| `PgUp` `PgDn` | scroll SAID in the detail view (the mouse wheel over it works too) |
+| detail view | `↑↓` tool run; `⏎` or `→` puts the keys in its output (`PgUp` `PgDn` scroll, `⏎` again opens it full screen, `Esc` or `←` returns); `f` follows the newest run; `G` swaps the CPU, memory and API trend rows for 30-minute charts |
 | `v` | peek: live read-only mirror of the session's screen (catches dialogs that only show in pi) |
 | `a` | attach with `screen -rx`; the session stays visible in its original terminal too. `Ctrl-a d` returns |
 | `n` | new session: pick a recent project or type a directory path |
@@ -160,8 +184,8 @@ Run `pi-dash` in a plain terminal tab (not inside screen). Sessions are discover
 | `R` | rename the session |
 | `d` | dismiss an exited row (here, in the gateway and on the phone; dismissing it on the phone removes it here too) |
 | `u` | usage view (`t` / `w` / `m`: today, 7 days, 30 days; `$`: cost or tokens) |
-| `K` | context view: per-session measured context, window, fill and composition; `a` cycles `open` / `today` / `30d`, `j` `k` / `PgUp` `PgDn` scroll, `⏎` opens detail, `Esc` back |
-| `J` | jobs page: every running `bg_run` job and subagent, with its session, age, CPU/memory (wide terminals) and the command or task it runs (`j` `k` / `PgUp` `PgDn` scroll, `Esc` back) |
+| `K` | context view: per-session measured context, window, fill, headroom, growth and composition, and a closer look at the session under the cursor; `f` cycles `open` / `today` / `30d`, `↑↓` session, `⏎` opens its detail, `Esc` back |
+| `J` | jobs page, read-only: `bg_run` jobs and subagents of every session, running and ended, with age, CPU, memory against peak and limit, and exit code; `↑↓` job, `⏎` its log full screen, `→` its session, `1`–`9` a session's work, `f` filter (running, recent, failed, all), `Esc` back |
 | `?` | help and legend |
 | `q` | quit (sessions keep running) |
 
@@ -304,10 +328,14 @@ sessions are already shown.
 
 Remote sessions are listed as `name@host`. Everything in the table above works on them: commands
 and asks go to their bridge, `v` peeks and `a` attaches over ssh (`ssh -t HOST screen -rx`), `g`
-runs git on the host, and `n` first asks where the new session should run. The `HOSTS` line shows
-each host's link (`●` online, with its CPU and memory when there is room, `…` connecting, `✖`
-offline with the reason) and pi-dash reconnects on its own, backing off up to a minute. While a
-host is unreachable its bridged sessions show `… reconnecting`.
+runs git on the host, and `n` first asks where the new session should run. The `HOSTS` rows show
+one cell per machine: its link (`●` online, `…` connecting, `✖` offline and for how long), CPU,
+memory and, where it has one, GPU use and memory. With many machines the cells shrink to
+`m93% g62% v80%` (memory, GPU use, GPU memory in use) before any machine is left out, and `h` opens
+the table with everything, including why an offline host is offline. pi-dash reconnects on its own,
+backing off up to a minute. While a host is unreachable its bridged sessions show `… reconnecting`.
+The jobs page reads each host's job and subagent records through its relay (relay v8), so hosts
+installed before it need `pi-dash-host add HOST` once; that does not touch their running pi sessions.
 
 A host's relay runs as you on that host, like its bridges. pi-dash still treats what it sends as
 another machine's: text is shown without terminal control sequences, and a relay that sends
@@ -362,7 +390,7 @@ remote host: bridges, /proc, screen, git ── pi-dash-relay ══ ssh stdio �
 - `src/relay/`: `pi-dash-relay`, which pi-dash starts on each remote host over ssh. It runs the same
   bridge hub, process sampler and actions there and speaks LF-delimited JSON on stdin/stdout:
   bridge states as a snapshot then patches, and typed requests (command, sample, peek, projects,
-  sessions, launch, git). `bin/pi-dash-relay` takes PATH from a login shell and picks a Node that
+  sessions, launch, git, and the job and subagent records of its projects with the end of a log). `bin/pi-dash-relay` takes PATH from a login shell and picks a Node that
   strips types. `src/manager/remote/` is pi-dash's side; `src/hosts/` is `pi-dash-host`.
 - `android/`: native Kotlin/Compose dashboard and optional direct G1 display; see the
   [setup, security and build guide](docs/ANDROID.md) and [acceptance status](docs/ANDROID-ACCEPTANCE.md).

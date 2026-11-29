@@ -8,6 +8,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { sessionDirName } from "../src/manager/actions/sessions.ts";
 import { dismissalName } from "../src/manager/dismissals.ts";
+import { WorkMonitor } from "../src/manager/jobs/monitor.ts";
+import { Store } from "../src/manager/model/store.ts";
 import { UncertainCommandError } from "../src/manager/collectors/bridges.ts";
 import { type HostStatus, RemoteHost, type RemoteEvents } from "../src/manager/remote/host.ts";
 import { loadHosts, saveHosts, shellQuote, sshCommand } from "../src/manager/remote/hosts.ts";
@@ -106,6 +108,29 @@ test("a remote host's bridges, samples, listings and commands go through the rel
 	assert.ok(sample.resources.get(String(process.pid)), "a live target has resources");
 	assert.ok(sample.host.memTotal > 0);
 	assert.ok(remote.vitals);
+
+	// The host's background work: records and a job's log, of its open sessions' projects and nothing else.
+	const jobs = join(project, ".pi", "jobs");
+	mkdirSync(jobs, { recursive: true });
+	const jobId = `job-${Date.now().toString(36)}-0a1b`;
+	writeFileSync(join(jobs, `${jobId}.json`), JSON.stringify({ jobId, name: "remote-build", command: "make\x1b[2J all", pid: 1, startedAt: new Date().toISOString() }));
+	writeFileSync(join(jobs, `${jobId}.exit`), "2\n");
+	writeFileSync(join(jobs, `${jobId}.log`), "compiling\nerror: boom\n");
+	writeFileSync(join(root, "secret.log"), "not a job's log");
+	const records = await remote.request("work", { cwds: [project, root, "/"] });
+	assert.deepEqual(records.map((record) => [record.cwd, record.name, record.detail, record.outcome, record.exitCode]), [[project, "remote-build", "make all", "failed", 2]]);
+	assert.equal(await remote.request("workLog", { cwd: project, id: jobId, bytes: 1000 }), "compiling\nerror: boom\n");
+	await assert.rejects(remote.request("workLog", { cwd: root, id: jobId, bytes: 1000 }), /no open session in this project/, "a relay is not a way to read other directories");
+	await assert.rejects(remote.request("workLog", { cwd: project, id: "../../secret", bytes: 1000 }), /not a job id/);
+	// The dashboard's monitor asks the relay like it reads this machine's files.
+	const store = new Store(() => {});
+	store.setState(process.pid, state, "box");
+	const monitor = new WorkMonitor({ store, remotes: new Map([["box", remote]]) });
+	const target = { host: "box", cwd: project, id: jobId };
+	monitor.poll(Date.now(), target);
+	await until(() => monitor.recordsOf("box", project).length === 1 && monitor.log(target).text);
+	assert.deepEqual(monitor.recordsOf("box", project).map((record) => [record.name, record.exitCode]), [["remote-build", 2]]);
+	assert.equal(monitor.log(target).text, "compiling\nerror: boom\n");
 
 	const journal = new RecoveryJournal(agent, () => "old-boot:1");
 	journal.track({ ...state, instanceId: "crashed-before-update" });

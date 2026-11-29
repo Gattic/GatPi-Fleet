@@ -1,12 +1,14 @@
-import { truncateToWidth } from "@earendil-works/pi-tui";
+import { Key, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
 import { rowLabel } from "../../../manager/model/store.ts";
 import { bucketHours, cacheHit, hostUsage, indexing, rangeStart, rankedModels, rankedOwners, sessionTitle, USAGE_METRICS, USAGE_RANGES, type UsageMetric, type UsageRange } from "../../../manager/usage/report.ts";
 import type { FileUsage } from "../../../manager/usage/types.ts";
 import { ownerKey } from "../../../manager/usage/usage-index.ts";
 import { hbar, stackedArea, stretch } from "../charts.ts";
 import { ELLIPSIS, fit, fitRight, fmtCost, fmtTokens } from "../format.ts";
+import type { Page } from "../page.ts";
 import { theme } from "../theme.ts";
-import { cooldownLine, quotaLines, rule, titleBar, type ViewContext } from "./shared.ts";
+import { cooldownLine, quotaLines } from "./quota.ts";
+import { rule, titleBar, type ViewContext } from "./shared.ts";
 
 const CHART_HEIGHT = 6;
 
@@ -105,4 +107,26 @@ export function renderUsage(ctx: ViewContext, width: number, height: number, ran
 	const free = height - 1 - lines.length;
 	for (let index = 0; index < free; index++) lines.push("");
 	return lines.slice(0, height - 1);
+}
+
+export class UsagePage implements Page {
+	readonly name = "usage";
+	readonly keys = [["Esc", "back"], ["t", "today"], ["w", "7 days"], ["m", "30 days"], ["$", "cost/tokens"], ["?", "help"]] as const;
+	readonly sessionCommands = true;
+	range: UsageRange = "today";
+	metric: UsageMetric = "cost";
+
+	render(ctx: ViewContext, width: number, height: number): string[] {
+		return renderUsage(ctx, width, height, this.range, this.metric);
+	}
+
+	handleInput(data: string): boolean {
+		if (data === "t" || data === "w" || data === "m") this.range = data === "t" ? "today" : data === "w" ? "7d" : "30d";
+		else if (data === "$") this.metric = this.metric === "cost" ? "tokens" : "cost";
+		else if (matchesKey(data, Key.left) || matchesKey(data, Key.right)) {
+			const index = USAGE_RANGES.indexOf(this.range) + (matchesKey(data, Key.left) ? -1 : 1);
+			this.range = USAGE_RANGES[(index + USAGE_RANGES.length) % USAGE_RANGES.length];
+		} else return false;
+		return true;
+	}
 }

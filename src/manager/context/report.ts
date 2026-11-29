@@ -22,6 +22,8 @@ export function partsTotal(parts: ContextParts): number {
 export interface ContextSessionRow {
 	/** The gateway's opaque session reference for a live row; absent for ended and unbridged rows. */
 	id?: string;
+	/** The store's row key of an open session; absent for an ended one. */
+	key?: string;
 	label: string;
 	host?: string;
 	model?: string;
@@ -53,13 +55,14 @@ export function contextRows(sources: ContextSources, scope: ContextScope): Conte
 	for (const row of sources.store.ordered()) {
 		if (row.exitedAt !== undefined) continue;
 		if (!row.bridge) {
-			rows.push({ label: rowLabel(row), tokens: null, window: null, percent: null, compactAt: null, live: true, unbridged: true, host: row.host });
+			rows.push({ key: row.key, label: rowLabel(row), tokens: null, window: null, percent: null, compactAt: null, live: true, unbridged: true, host: row.host });
 			continue;
 		}
 		openOwners.set(ownerKey(row.host, row.bridge.sessionId), rowLabel(row));
 		const context = row.bridge.context;
 		rows.push({
 			id: sources.identify?.(row),
+			key: row.key,
 			label: rowLabel(row),
 			host: row.host,
 			model: row.bridge.model,
@@ -187,4 +190,26 @@ export function cumulativeContext(rows: readonly ContextSessionRow[], hostOrder:
 		hosts: orderedHosts,
 		models: [...models.entries()].map(([model, entry]) => ({ model, ...entry })).sort((a, b) => b.tokens - a.tokens),
 	};
+}
+
+/** How a session's context has grown over its latest requests. */
+export interface ContextTrend {
+	/** Mean tokens added per request since the last drop (a compaction); null with fewer than three requests since. */
+	growth: number | null;
+	/** Requests until the compaction threshold at that growth: a projection, not a measurement. */
+	requestsLeft: number | null;
+}
+
+/** Requests since the last drop that a trend needs. */
+const TREND_REQUESTS = 3;
+
+export function contextTrend(breakdown: ContextBreakdown, tokens: number | null): ContextTrend {
+	const history = breakdown.history;
+	let start = 0;
+	for (let index = 1; index < history.length; index++) if (history[index] < history[index - 1]) start = index;
+	const since = history.slice(start);
+	if (since.length < TREND_REQUESTS) return { growth: null, requestsLeft: null };
+	const growth = (since.at(-1)! - since[0]) / (since.length - 1);
+	const headroom = breakdown.compactAt === null || tokens === null ? null : breakdown.compactAt - tokens;
+	return { growth, requestsLeft: headroom === null || growth <= 0 ? null : Math.max(0, Math.floor(headroom / growth)) };
 }
