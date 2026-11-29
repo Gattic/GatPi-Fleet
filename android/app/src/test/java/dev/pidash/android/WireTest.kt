@@ -212,6 +212,46 @@ class WireTest {
         assertEquals("reply", resumed.detail!!.reply)
         assertTrue(resumed.detailStale)
     }
+    @Test fun anOverviewSnapshotKeepsTheRetainedDetailsOwnFields() {
+        val state = reduceFrame(Dashboard(), fixture(), 1)
+        val session = state.sessions.single()
+        val commands = listOf(SlashCommand("model", "Switch the session's model", "<provider/modelId>", "builtin"))
+        val roadmap = Roadmap("roadmap_1", "Plan", "active", "2026-01-01T00:00:00Z", 1, 2, 0, 1, 2, 0,
+            listOf(RoadmapEntry("item", "1", "First step", "done", listOf("checked"))), 1)
+        val detail = Detail(
+            session = session.copy(slashCommands = commands),
+            prompt = "the earlier prompt", prompts = listOf("older prompt"), reply = "the reply",
+            suggestion = "the suggestion", error = "the last error", models = listOf("anthropic/claude-opus"),
+            asks = listOf(Ask(1, "question", "answer", "answered", null, 0.25)),
+            tools = listOf(Tool("bash", "npm test", "{\"command\":\"npm test\"}", "all green", 1000L, 2500L, false)),
+            roadmap = roadmap, context = SessionContext(1000.0, 200_000.0, 0.5, null),
+            allModels = listOf("anthropic/claude-opus", "openai-codex/gpt-6"),
+        )
+        val selected = state.copy(selected = session.id, detail = detail)
+        // The overview refreshes the selected session's summary (a rename and a new revision) and carries another
+        // session, while no detail frame follows: the lean overview must not replace the retained detail's fields.
+        val another = fixture().getJSONArray("sessions").getJSONObject(0).put("id", "other").put("label", "another")
+        val renamed = fixture().getJSONArray("sessions").getJSONObject(0).put("label", "renamed").put("revision", "next")
+        val overview = fixture().put("seq", 2).put("sessions", JSONArray().put(renamed).put(another))
+        val refreshed = reduceFrame(selected, overview, 2)
+        assertEquals(listOf(session.id, "other"), refreshed.sessions.map { it.id })
+        assertEquals("the overview stays lean", emptyList<SlashCommand>(), refreshed.sessions.first().slashCommands)
+        assertEquals("the summary is refreshed", "renamed", refreshed.detail!!.session.label)
+        assertEquals("next", refreshed.detail!!.session.revision)
+        assertEquals(commands, refreshed.detail!!.session.slashCommands)
+        assertEquals(detail.prompt, refreshed.detail!!.prompt)
+        assertEquals(detail.prompts, refreshed.detail!!.prompts)
+        assertEquals(detail.reply, refreshed.detail!!.reply)
+        assertEquals(detail.suggestion, refreshed.detail!!.suggestion)
+        assertEquals(detail.error, refreshed.detail!!.error)
+        assertEquals(detail.models, refreshed.detail!!.models)
+        assertEquals(detail.asks, refreshed.detail!!.asks)
+        assertEquals(detail.tools, refreshed.detail!!.tools)
+        assertEquals(roadmap, refreshed.detail!!.roadmap)
+        assertEquals(detail.context, refreshed.detail!!.context)
+        assertEquals(detail.allModels, refreshed.detail!!.allModels)
+        assertFalse(refreshed.detailStale)
+    }
     @Test fun aRefreshThatLosesTheSelectedSessionClearsItAndItsDetail() {
         val state = reduceFrame(Dashboard(), fixture(), 1)
         val session = state.sessions.single()
