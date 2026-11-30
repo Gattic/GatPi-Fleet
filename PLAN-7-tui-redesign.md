@@ -2,8 +2,8 @@
 
 Status: **implemented** (branch `feat/tui-redesign`), with decisions D1–D6 accepted as written,
 and relay 8 rolled out to the nine remote hosts. One acceptance figure is not met: the CPU budget
-of §14.4, which the code before the redesign does not meet either (§18.3). Results, what differs
-from the design below, and the rollout are in §18. Written against pi-dash at `01e9e51`, from the source of
+of §14.4, which the code before the redesign does not meet either. It is logged as a known gap
+(§18.5). Results, what differs from the design below, and the rollout are in §18. Written against pi-dash at `01e9e51`, from the source of
 `src/dashboard/ui`, the six screenshots then in `screenshots/linux-tui`, and the owner's
 page-by-page feedback (quoted in §2).
 
@@ -837,13 +837,22 @@ an empty configuration (no remote hosts, no logins), the main page at 160×50, m
   | CPU, minutes 2–12 | not measured then | 8.4 % | under 2 %: **not met** |
   | CPU, side by side over the same 3 minutes | 8.6 % | 9.2 % (1.07×) | under 2 %: **not met by either** |
 
-  M0 for the side-by-side run is `01e9e51` with its relay version set to 8 in a scratch copy, so
-  that it can talk to the hosts; nothing else differs. A profile of M9 puts about 4 points of a
-  core in drawing the page ten times a second while a session works (1.6 in the session table's
-  rows, which are unchanged, 1.0 in the dock, 0.6 in the host grid, which is drawn again whenever
-  one of nine hosts sends a sample), 1.0 in sampling this machine's processes, and the rest in
-  the terminal library's own pass over the frame. The 2 % of §14.4 was not a measured figure and
-  is not within reach of this page as it draws today; what it should be is the owner's decision.
+  M0 for the side-by-side runs is `01e9e51` with its relay version set to 8 in a scratch copy, so
+  that it can talk to the hosts; nothing else differs.
+- **What a frame costs on the live fleet.** Counted in both revisions side by side over the same
+  90 seconds (seven sessions, three of them working), without changing their code:
+
+  | | M0 (`01e9e51`) | M9 |
+  |---|---|---|
+  | Frames drawn | 6.8 a second, from 10.4 requests | 6.8 a second |
+  | One frame | 7.8 ms, of which the page 5.2 ms | 9.2 ms, of which the page 6.2 ms |
+  | Written to the terminal | 15.1 KiB a second | 19.8 KiB a second |
+  | CPU | 8.5 % | 9.2 % (1.08×) |
+
+  The frame budget of §14.4 is met as it is written, on the fixture (the first table). But the
+  fixture stands still and the bench draws one frame of it a thousand times. A frame of the live
+  fleet costs about fifteen times as much, and there M9 is 18 % above M0 for the whole frame and
+  21 % for the page alone: at the edge of the 20 % that the plan allows, not inside it with room.
 - Two costs were found and removed by the check. `Number.toLocaleString` in one constant loaded
   ICU's number formats, 4.5 MB of file-backed memory. Truncating a cell costs about 34 µs, and
   the dock truncates more cells than the reply preview did: CPU was 1.16× M0 until `fit` kept the
@@ -869,3 +878,33 @@ an empty configuration (no remote hosts, no logins), the main page at 160×50, m
    `/reload` in it, at the owner's choice. Until then its panel says `needs /reload`. Three
    remote sessions still run the bridge of protocol 7 from before this plan and show
    `bridge v7: /reload it`, as they did before the rollout.
+
+### 18.5 Known gap: the CPU budget
+
+PLAN.md §8 allows the dashboard 2 % of a core. It was met when it was set: 1.5 % at 130×34 with
+seven sessions on one machine, before pi-dash had remote hosts (PLAN.md §12). On today's fleet
+of ten machines it is not met by the code before this plan (8.5 %) or after it (9.2 %). It is
+logged as a known gap and not fixed here, because no change to the pages can close it:
+
+- A dashboard that draws nothing at all uses 1.8 – 1.9 % of a core on this fleet (two runs of
+  90 seconds): 0.7 – 1.0 % to sample this machine's processes every two seconds, and the rest for
+  the traffic of nine relays, the usage index and the GPU poll.
+- That leaves 0.1 – 0.2 % for drawing, and the terminal library's own pass over a frame costs
+  about 3 ms before the page costs anything. At four frames a second that alone is 1.2 %.
+
+So the budget needs work in the manager (the sampler, and what the relays send and how often),
+which is outside this plan, together with work on drawing. What was measured for it:
+
+1. **How often a frame is drawn.** 6.8 times a second: a frame is requested whenever a session
+   or a host reports, 10.4 times a second. With the frames of such background changes held to
+   four a second, the pace of the spinner, the dashboard used 6.3 % against 8.3 % in the same
+   90 seconds. This was an experiment from outside the code and is not shipped: it changes how
+   often the figures move.
+2. **What a frame costs.** 6.2 ms for a page that costs 0.42 ms when nothing on it changes.
+   A profile puts 35 % of the dashboard's busy time in measuring the width of text
+   (`visibleWidth` of the terminal library, which `fit` calls for every cell and the library for
+   every line). Of the page's time, 41 % is the session table's rows, 24 % the dock, 16 % the
+   host grid and 7 % the title bar.
+3. **The floor** of the first list.
+
+`scripts/bench-render.ts` is no measure of any of this: it draws a fleet that stands still.

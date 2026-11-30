@@ -495,6 +495,11 @@ Each phase ends with a working tool; later phases add capability on top.
 ## 8. Budgets and retention
 
 - Dashboard: < 2 % of one core average with 6 sessions; < 150 MB RSS.
+- Known gap (*plan 7*): the CPU budget is not met on the fleet of ten machines. The dashboard
+  uses 8 – 9 % of a core there, before the redesign of plan 7 and after it, and 1.8 – 1.9 % when
+  it draws nothing. §12 measured 1.5 % with seven sessions on one machine. The measurements and
+  what closing the gap takes are in `PLAN-7-tui-redesign.md` §18.5. Memory is within its budget
+  (116 MB).
 - Bridge: < 0.5 % of one core added to pi; ≤ 4 patches/s per session.
 - Disk: only `~/.cache/pi-dash/usage-index.json` (derived, pruned to 30 days, expected
   < 5 MB), per-session peek files in `$XDG_RUNTIME_DIR` (tmpfs, deleted on close), and the
