@@ -490,3 +490,6 @@ screen: the menu's live state, reload, new conversation, restart into a new proc
 to act on a session that was replaced while it was open. It needs `pi`, `screen` and `tmux`, is offline
 (`PI_OFFLINE`, a temporary HOME, agent and Screen directory), and takes about 15 s. Other pi sessions on the
 machine show in that TUI as `? no bridge` rows; the test selects only its own and removes everything it started.
+
+`scripts/screenshots.sh` regenerates the Linux TUI screenshots from the test fleet of
+`scripts/fleet-fixture.ts`; it needs `python3`, `firefox`, ImageMagick and the Source Code Pro font.
