@@ -65,6 +65,8 @@ before(async () => {
 		join(repo, "test/fixtures/roadmap-publisher.ts"),
 		"-e",
 		join(repo, "test/fixtures/suggestion-publisher.ts"),
+		"-e",
+		join(repo, "test/fixtures/memory-service.ts"),
 		"--model",
 		"dash-test/scripted",
 		"--session-dir",
@@ -361,6 +363,22 @@ test("an empty question is rejected, and a provider failure fails only the ask",
 	await waitFor("failed", () => lastAsk()?.status === "failed");
 	assert.equal(lastAsk()?.error, "scripted failure");
 	assert.equal(current().lastError, undefined, "a failed ask is not a session error");
+});
+
+test("a memory change is made through the session's memory service, which stores it or says why not", async () => {
+	assert.equal(current().memoryWriter, true, "the harness published its memory service on pi's event bus");
+	const file = join(root, "project", ".pi", "cognitive-automation", "cognitive-memory.json");
+	const saved = () => (JSON.parse(readFileSync(file, "utf8")) as { entries: { id: string; content: string }[] }).entries.map((entry) => [entry.id, entry.content]);
+	const entry = { id: "mem_semantic_e2e", type: "semantic", title: "Fact", content: "Kept by the session.", updatedAt: 1000 };
+	await hub.send(current(), { kind: "memory", change: { kind: "put", entry, replaces: null } });
+	assert.deepEqual(saved(), [["mem_semantic_e2e", "Kept by the session."]], "stored before the command is acknowledged");
+	await hub.send(current(), { kind: "memory", change: { kind: "put", entry: { ...entry, content: "Rewritten.", updatedAt: 2000 }, replaces: 1000 } });
+	assert.deepEqual(saved(), [["mem_semantic_e2e", "Rewritten."]]);
+	// What the service refuses is the command's failure, in its words.
+	await assert.rejects(hub.send(current(), { kind: "memory", change: { kind: "remove", id: "mem_semantic_e2e", updatedAt: 1000 } }), /memory mem_semantic_e2e changed since it was read/);
+	assert.deepEqual(saved(), [["mem_semantic_e2e", "Rewritten."]]);
+	await hub.send(current(), { kind: "memory", change: { kind: "remove", id: "mem_semantic_e2e", updatedAt: 2000 } });
+	assert.deepEqual(saved(), []);
 });
 
 test("/new replaces the session: bye, then a fresh snapshot on the same pid", async () => {

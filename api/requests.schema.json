@@ -416,6 +416,305 @@
     },
     "additionalProperties": false
   },
+  "memories": {
+    "anyOf": [
+      {
+        "type": "object",
+        "required": [
+          "mode",
+          "text",
+          "filters",
+          "sort",
+          "offset",
+          "limit"
+        ],
+        "properties": {
+          "mode": {
+            "type": "string",
+            "const": "find"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "filters": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "\\S"
+              },
+              "verification": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "\\S"
+              },
+              "source": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "\\S"
+              },
+              "tag": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "\\S"
+              }
+            },
+            "additionalProperties": false
+          },
+          "sort": {
+            "enum": [
+              "newest",
+              "oldest",
+              "recalled",
+              "used",
+              "confidence",
+              "title"
+            ]
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "required": [
+          "mode",
+          "text",
+          "scope"
+        ],
+        "properties": {
+          "mode": {
+            "type": "string",
+            "const": "recall"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "pattern": "\\S"
+          },
+          "scope": {
+            "enum": [
+              "turn",
+              "command"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    ]
+  },
+  "memoryChange": {
+    "type": "object",
+    "required": [
+      "requestId",
+      "epoch",
+      "change"
+    ],
+    "properties": {
+      "requestId": {
+        "type": "string",
+        "pattern": "^[a-f0-9-]{36}$"
+      },
+      "epoch": {
+        "type": "string",
+        "pattern": "^[a-f0-9-]{36}$"
+      },
+      "change": {
+        "anyOf": [
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "draft"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "add"
+              },
+              "draft": {
+                "type": "object",
+                "required": [
+                  "type",
+                  "title",
+                  "content",
+                  "tags",
+                  "verification",
+                  "confidence"
+                ],
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "episodic",
+                      "semantic",
+                      "procedural",
+                      "strategic"
+                    ]
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "pattern": "\\S"
+                  },
+                  "content": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "pattern": "\\S"
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "pattern": "\\S"
+                    },
+                    "maxItems": 20
+                  },
+                  "verification": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "pattern": "\\S"
+                  },
+                  "confidence": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "id",
+              "updatedAt",
+              "draft"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "update"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "\\S"
+              },
+              "updatedAt": {
+                "type": "number"
+              },
+              "draft": {
+                "type": "object",
+                "required": [
+                  "type",
+                  "title",
+                  "content",
+                  "tags",
+                  "verification",
+                  "confidence"
+                ],
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "episodic",
+                      "semantic",
+                      "procedural",
+                      "strategic"
+                    ]
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "pattern": "\\S"
+                  },
+                  "content": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "pattern": "\\S"
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "pattern": "\\S"
+                    },
+                    "maxItems": 20
+                  },
+                  "verification": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "pattern": "\\S"
+                  },
+                  "confidence": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "id",
+              "updatedAt"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "remove"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "\\S"
+              },
+              "updatedAt": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "additionalProperties": false
+  },
   "subscribe": {
     "type": "object",
     "required": [

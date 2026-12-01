@@ -18,6 +18,7 @@ import { renderRoadmap, roadmapState } from "../src/dashboard/ui/views/roadmap.t
 import type { ViewContext } from "../src/dashboard/ui/views/shared.ts";
 import { renderUsage } from "../src/dashboard/ui/views/usage.ts";
 import { WorkMonitor } from "../src/manager/jobs/monitor.ts";
+import { MemoryMonitor } from "../src/manager/memory/monitor.ts";
 import { RemoteHost } from "../src/manager/remote/host.ts";
 import { UsageIndex } from "../src/manager/usage/usage-index.ts";
 import { type AskRun, emptyUsage, type SessionState } from "../src/protocol/index.ts";
@@ -100,7 +101,7 @@ function context(): ViewContext {
 	quota.providers = ["anthropic"];
 	quota.cooldowns = [];
 	const remotes = new Map<string, RemoteHost>();
-	return { store, remotes, usage, windows: new ContextWindows(), quota, gpu: new GpuMonitor(), work: new WorkMonitor({ store, remotes }), localName: "local", now: Date.now(), spinner: "⠹", selected: store.ordered()[0] };
+	return { store, remotes, usage, windows: new ContextWindows(), quota, gpu: new GpuMonitor(), work: new WorkMonitor({ store, remotes }), memories: new MemoryMonitor(remotes), localName: "local", now: Date.now(), spinner: "⠹", selected: store.ordered()[0] };
 }
 
 test("views fit the terminal at 80, 100 and 140 columns and show each state", () => {
@@ -530,7 +531,8 @@ test("background jobs and subagents show as a BG badge on wide terminals and as 
 	assert.match(wide, / BG +\$/m);
 	assert.match(wide, /^▌1 project-101 .* 1j 1s +4\.20 $/m);
 	assert.match(wide, /job nightly-build 12m · subagent coder 3m00s/, "under the consumers in the dock");
-	assert.match(wide, /⚙ 2 jobs/, "and counted in the title bar");
+	assert.match(wide, /⚙ 2 /, "and counted in the title bar");
+	assert.match(strip(renderOverview(ctx, 170, 40)[0]), /⚙ 2 jobs/, "in words where the bar has the room");
 	assert.match(strip(renderOverview(ctx, 150, 16).join("\n")), /^ BG +job nightly-build 12m {2}· {2}subagent coder 3m00s/m, "a dock without cards lists them on a line");
 	assert.doesNotMatch(strip(renderOverview(ctx, 120, 40).join("\n")), / BG +\$/m, "no column when PLAN needs the room");
 	assert.match(strip(renderDetail(ctx, 120, 40).join("\n")), /job nightly-build 12m · subagent coder 3m00s/);
@@ -672,7 +674,7 @@ test("the usage view counts remote hosts and marks those whose usage is incomple
 	assert.match(view, /^5 train@box00 +█+ +3\.00/m, "an open remote session is named as in the session list");
 	assert.match(view, /^train@boxhome +[█▏▎▍▌▋▊▉]+ +2\.00/m, "an ended one by project and host");
 	assert.match(view, /^train +[█▏▎▍▌▋▊▉]+ +1\.00/m);
-	assert.match(strip(renderOverview(ctx, 140, 30)[0]), /\$6\.00 today/, "the title bar's total counts every host too");
+	assert.match(strip(renderOverview(ctx, 160, 30)[0]), /\$6\.00 today/, "the title bar's total counts every host too");
 });
 
 test("the usage view with many hosts fits any terminal, keeps its notes in view and never shortens a host's mark", () => {
@@ -711,8 +713,9 @@ test("the title bar keeps today's total in view at 100 columns with remote hosts
 			assert.ok(visibleWidth(lines[0]) <= width);
 		}
 	}
-	assert.match(strip(renderOverview(ctx, 200, 30)[0]), /sessions +detail ⏎ +jobs J +usage u +context K +roadmap o +⠹ 1 working +◆ 1 needs you +✖ 1 error +⚙ 1 job +\$1235 today/, "a wide bar spells everything out and names each tab's key");
-	assert.match(strip(renderOverview(ctx, 80, 30)[0]), /sessions +detail +jobs +usage +context +roadmap +⠹ 1 +◆ 1 +✖ 1/, "a narrow one keeps the six tabs and the counts");
+	assert.match(strip(renderOverview(ctx, 200, 30)[0]), /pi-dash +sessions +detail ⏎ +jobs J +usage u +context K +roadmap o +memories y +⠹ 1 working +◆ 1 needs you +✖ 1 error +⚙ 1 job +\$1235 today/, "a wide bar spells everything out and names each tab's key");
+	assert.match(strip(renderOverview(ctx, 100, 30)[0]), /^ +sessions +detail +jobs +usage +context +roadmap +memories +⠹ 1 +◆ 1 +✖ 1 +⚙ 1 +\$1235 +\d\d:\d\d $/, "a bar without the room gives up the tabs' keys, the words and the name before today's total");
+	assert.match(strip(renderOverview(ctx, 80, 30)[0]), /^ +sessions +detail jobs usage context roadmap memories +⠹ 1 +◆ 1 +✖ 1 +\d\d:\d\d $/, "a narrow one keeps the seven tabs, closer together, the counts and the clock");
 });
 
 test("detail shows the reply as one line, then the suggested next prompt", () => {

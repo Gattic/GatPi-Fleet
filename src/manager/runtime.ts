@@ -12,6 +12,9 @@ import { ProcSampler } from "./collectors/procs.ts";
 import { QuotaMonitor } from "./collectors/quota.ts";
 import { Dismissals, dismissalName } from "./dismissals.ts";
 import { WorkMonitor } from "./jobs/monitor.ts";
+import { changeMemory, type MemoryChange } from "./memory/change.ts";
+import { MemoryMonitor, type MemoryTarget } from "./memory/monitor.ts";
+import type { MemoryRow } from "./memory/query.ts";
 import { hostRows, rowCwd, rowIncarnation, rowLabel, SAMPLE_MS, type SessionRow, Store } from "./model/store.ts";
 import { Network } from "./network.ts";
 import { relayCommand } from "./remote/hosts.ts";
@@ -31,6 +34,8 @@ export class ManagerRuntime {
 	readonly windows = new ContextWindows();
 	/** Background work of the open sessions' projects; read only while a viewer polls it. */
 	readonly work: WorkMonitor;
+	/** What the harness remembers about a project; read only while a viewer polls it. */
+	readonly memories: MemoryMonitor;
 	readonly recovery: RecoveryJournal;
 	private interrupted: InterruptedSession[] = [];
 	private readonly dismissals: Dismissals;
@@ -77,6 +82,7 @@ export class ManagerRuntime {
 		);
 		this.network = new Network(this.hub, remotes);
 		this.work = new WorkMonitor({ store: this.store, remotes }, () => this.changed());
+		this.memories = new MemoryMonitor(remotes, () => this.changed());
 		this.quota = new QuotaMonitor(join(agent, "multi-login-state.json"), join(agent, "auth.json"));
 		this.usage = new UsageIndex({ sessionRoot: this.sessionRoot, cachePath: join(this.cacheDir, options.cacheName ?? "usage-index.json"), retentionMs: USAGE_RETENTION_MS, onUpdate: () => this.changed() });
 	}
@@ -115,6 +121,21 @@ export class ManagerRuntime {
 		const remote = entry.host === undefined ? undefined : this.network.remotes.get(entry.host);
 		if (remote) remote.interrupted = remote.interrupted.filter((record) => record.instanceId !== entry.instanceId);
 		this.changed();
+	}
+
+	/**
+	 * Changes what the harness remembers about a project, on the project's host: in the copy of every session open
+	 * there, or in the file when there is none. Resolves to the memory as it will be listed, null for a removal.
+	 */
+	async changeMemory(target: MemoryTarget, change: MemoryChange): Promise<MemoryRow | null> {
+		if (target.host !== undefined) return this.network.remote(target.host).request("changeMemory", { cwd: target.cwd, change });
+		// A session that started a moment ago holds a copy too: look for the project's sessions again before changing anything.
+		this.hub.scan();
+		this.store.applySample(this.sampler.sample(this.store.targets(), this.gpu.latest), this.gpu.latest, Date.now());
+		return changeMemory(target.cwd, change, Date.now(), hostRows(this.store.ordered(), undefined), async (row, command) => {
+			if (!row.bridge) throw new Error("session has no bridge");
+			await this.hub.send(row.bridge, command);
+		});
 	}
 
 	subscribe(listener: () => void): () => void {

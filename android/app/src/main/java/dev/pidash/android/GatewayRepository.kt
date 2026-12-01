@@ -8,10 +8,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -25,6 +27,9 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class GatewayFailure(val status: Int, message: String) : IOException(message)
+
+/** How long a memory change waits for the host to say whether it kept it. */
+private const val MEMORY_RECEIPT_MS = 8000L
 
 suspend fun gatewayJson(client: OkHttpClient, origin: String, token: String, path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
     val request = Request.Builder().url(origin + path).header("Authorization", "Bearer $token")
@@ -64,6 +69,8 @@ class GatewayRepository(private val scope: CoroutineScope, private val vault: Se
     val state: StateFlow<Dashboard> = mutable
     private val mutablePending = MutableStateFlow<Pending?>(null)
     val pending: StateFlow<Pending?> = mutablePending
+    /** How the latest action that the host answered ended. */
+    private val outcome = MutableStateFlow<Outcome?>(null)
     private var pair: Pairing? = null
     private var client: OkHttpClient? = null
     /** The pairing's origin in use. Each connection starts at the first and moves on only when one cannot be reached. */
@@ -190,9 +197,10 @@ class GatewayRepository(private val scope: CoroutineScope, private val vault: Se
             delay(backoff); backoff = (backoff * 2).coerceAtMost(30_000)
         }
     }
-    private suspend fun read(path: String): JSONObject {
+    /** What the gateway answers at [path]; with [question], to that question. Reads only: nothing is submitted for a receipt. */
+    private suspend fun read(path: String, question: JSONObject? = null): JSONObject {
         val pair = pair ?: error("Pair with the host first")
-        return gatewayJson(client ?: error("No gateway client"), origin ?: error("No gateway origin"), pair.token, path)
+        return gatewayJson(client ?: error("No gateway client"), origin ?: error("No gateway origin"), pair.token, path, question)
     }
     suspend fun git(session: Session): GitMenu = GitMenu.parse(read("/api/v1/sessions/${session.id}/git"))
     suspend fun gitBranches(session: Session): List<GitBranch> = read("/api/v1/sessions/${session.id}/git/branches").getJSONArray("branches").objects()
@@ -205,6 +213,17 @@ class GatewayRepository(private val scope: CoroutineScope, private val vault: Se
     suspend fun projects(): Projects = Projects.parse(read("/api/v1/projects"))
     suspend fun usage(): UsageReport = UsageReport.parse(read("/api/v1/usage"))
     suspend fun context(): ContextReport = ContextReport.parse(read("/api/v1/context"))
+    /** The page of [project]'s memories that starts at [offset] of what [query] finds, or what a session would recall for it. */
+    suspend fun memories(project: Project, query: MemoryQuery, offset: Int = 0): MemoryPage =
+        MemoryPage.parse(read("/api/v1/projects/${project.id}/memories", query.request(offset)))
+    /**
+     * Adds, rewrites or removes a memory of [project]. Resolves to how it ended, or to null when the host has not said
+     * within [MEMORY_RECEIPT_MS]: its answer may follow its receipt by a moment, on the stream.
+     */
+    suspend fun changeMemory(project: Project, change: MemoryChange): Outcome? {
+        val pending = submit("/api/v1/projects/${project.id}/memories/changes", JSONObject().put("change", change.wire()), "${change.description} · ${project.label}")
+        return withTimeoutOrNull(MEMORY_RECEIPT_MS) { outcome.first { it?.id == pending.id } }
+    }
     suspend fun history(project: Project): List<History> = read("/api/v1/projects/${project.id}/sessions").getJSONArray("sessions").objects().map { History(it.getString("id"), it.getString("title"), it.text("blocked")) }
     suspend fun command(target: Session, command: JSONObject) {
         require(target.id == mutable.value.selected) { "Selection changed; review the action again" }
@@ -215,7 +234,7 @@ class GatewayRepository(private val scope: CoroutineScope, private val vault: Se
         history?.let { body.put("sessionRef", it.id) }
         submit("/api/v1/sessions", body, "${if (history == null) "New" else "Resume"} · ${project.label}")
     }
-    private suspend fun submit(path: String, input: JSONObject, description: String) {
+    private suspend fun submit(path: String, input: JSONObject, description: String): Pending {
         val state = mutable.value
         require(state.fresh && state.connected && state.epoch != null) { "Fresh gateway state is required" }
         require(mutablePending.value == null) { "Reconcile the previous action first" }
@@ -232,18 +251,32 @@ class GatewayRepository(private val scope: CoroutineScope, private val vault: Se
         } catch (error: Exception) {
             if (error is GatewayFailure && error.status in listOf(400, 401, 403, 404, 409, 413, 415, 429)) {
                 clearPending(); message("Rejected: ${error.message}")
+                outcome.value = Outcome(pending.id, false, error.message)
             } else {
                 message("Outcome unknown. Refresh and check receipt; do not resend blindly.")
                 if (error is CancellationException) throw error
             }
         }
+        return pending
     }
     private fun acceptReceipt(receipt: JSONObject) {
         val pending = mutablePending.value ?: return
         if (receipt.optString("requestId") != pending.id) return
         when (receipt.getString("state")) {
-            "accepted" -> { clearPending(); message(if (pending.description.startsWith("Git ")) "Completed: ${pending.description}. Refresh Git to inspect the result." else "Accepted: ${pending.description}. Completion is shown in session state.") }
-            "failed" -> { clearPending(); message("Failed: ${receipt.optString("error", "Rejected by host")}") }
+            "accepted" -> {
+                clearPending()
+                message(when {
+                    pending.description.startsWith("Git ") -> "Completed: ${pending.description}. Refresh Git to inspect the result."
+                    pending.description.startsWith("Memory ") -> "Completed: ${pending.description}."
+                    else -> "Accepted: ${pending.description}. Completion is shown in session state."
+                })
+                outcome.value = Outcome(pending.id, true)
+            }
+            "failed" -> {
+                val reason = receipt.optString("error", "Rejected by host")
+                clearPending(); message("Failed: $reason")
+                outcome.value = Outcome(pending.id, false, reason)
+            }
             "unknown" -> message("Outcome unknown: ${pending.description}. Inspect the session before dismissing.")
             "received" -> message("Gateway received ${pending.description}; awaiting acknowledgement")
             else -> error("Invalid receipt state")

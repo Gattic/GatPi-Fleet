@@ -7,10 +7,13 @@ import type { Background, ResourceSample } from "../src/manager/collectors/procs
 import { ContextWindows } from "../src/manager/context/windows.ts";
 import { WorkMonitor } from "../src/manager/jobs/monitor.ts";
 import type { WorkRecord } from "../src/manager/jobs/records.ts";
+import { MemoryMonitor } from "../src/manager/memory/monitor.ts";
+import { MEMORY_FACETS, type MemoryPage, type MemoryRow } from "../src/manager/memory/query.ts";
 import { type SessionRow, Store } from "../src/manager/model/store.ts";
 import { RemoteHost } from "../src/manager/remote/host.ts";
 import type { FileUsage } from "../src/manager/usage/types.ts";
 import { UsageIndex } from "../src/manager/usage/usage-index.ts";
+import { memoriesState, memoryQuery } from "../src/dashboard/ui/views/memories.ts";
 import { type ContextBreakdown, emptyUsage, type PlanSnapshot, type RoadmapEntry, type SessionState, type ToolRun } from "../src/protocol/index.ts";
 
 /** The clock of the pinned frames: a Thursday afternoon, UTC. */
@@ -147,10 +150,47 @@ export interface Fleet {
 	quota: QuotaMonitor;
 	gpu: GpuMonitor;
 	work: WorkMonitor;
+	memories: MemoryMonitor;
 	localName: string;
 	now: number;
 	spinner: string;
 	selected: SessionRow;
+}
+
+/** What the harness remembers about GatticLang: its objectives and architecture, verification runs, file changes and the session's turns. */
+export function memoryPage(now: number): MemoryPage {
+	const rows: MemoryRow[] = [];
+	const add = (type: MemoryRow["type"], title: string, content: string, minutes: number, extra: Partial<MemoryRow> = {}) =>
+		rows.push({
+			id: `mem_${type}_${(0x1ab68af + rows.length * 0x9e3779).toString(16).slice(0, 8)}`, type, title, content, tags: [], paths: [], symbols: [],
+			createdAt: now - minutes * MINUTE, updatedAt: now - minutes * MINUTE, recalls: 0, confidence: 0.45, verification: "inferred", source: "pi-message", architectureWeight: 0.25, speculative: false, ...extra,
+		});
+	const objective = (content: string, minutes: number, recalls: number) => add("strategic", "User objective", content, minutes, { tags: ["objective"], source: "pi-input", confidence: 0.58, architectureWeight: 0.37, recalls, recalledAt: now - Math.max(1, minutes - 2) * MINUTE });
+	objective("Continue with the implementation in full. Do not stop per increment, that is just a way to organize yourself.", 21, 4);
+	objective("Make BigDecimal text conversion round-trip exactly, and keep the ASan suite green while you do.", 3 * 60, 9);
+	objective("Move semantics for fields: a moved-from field must not be destroyed twice. Add the regression tests first.", 26 * 60, 14);
+	add("semantic", "Reasoning runtime architecture", "Model-side reasoning via src/reasoning-runtime.js is canonical. Obsolete internal role-orchestration error records should not be used as context.", 40 * 24 * 60, { tags: ["architecture", "reasoning-runtime"], source: "reasoning-cleanup", confidence: 0.95, verification: "verified", architectureWeight: 0.93, recalls: 318, recalledAt: now - 21 * MINUTE });
+	add("semantic", "Ownership invariant", "Every value has exactly one owner. A move transfers ownership and leaves the source unusable; the destructor runs once, when the owner's scope ends. Borrows must not outlive the owner.", 12 * 24 * 60, { tags: ["architecture", "invariant"], source: "user", confidence: 0.9, verification: "verified", architectureWeight: 0.9, recalls: 57, recalledAt: now - 3 * 60 * MINUTE });
+	add("procedural", "Automatic verification completed", "cmake --build build -j8 && ctest --preset asan: 212/212 passed in 6m12s after the BigDecimal change. No leaks, no use-after-move reports.", 34, { tags: ["verification"], source: "verification-adapter", confidence: 0.8, verification: "verified", recalls: 2, recalledAt: now - 30 * MINUTE });
+	add("procedural", "Automatic verification failed", "ctest --preset debug: 211/212 passed. dtor.early_return failed with exit 139 (SIGSEGV) in Scope::unwind after a moved-from field was destroyed twice.", 27 * 60, { tags: ["verification"], source: "verification-adapter", confidence: 0.7, verification: "corroborated", recalls: 6, recalledAt: now - 25 * 60 * MINUTE });
+	add("procedural", "Release checklist", "Tag only from main. Run the conformance suite on all three targets, regenerate the specification PDF, then publish the tarball and its checksums.", 9 * 24 * 60, { tags: ["workflow"], source: "user", confidence: 0.85, verification: "corroborated", recalls: 11, recalledAt: now - 2 * 24 * 60 * MINUTE });
+	add("semantic", "Planned: incremental compilation", "Module interfaces may be cached by content hash so unchanged modules are not re-checked. Not designed yet.", 6 * 24 * 60, { tags: ["architecture"], source: "pi-input", confidence: 0.4, verification: "speculative", speculative: true, architectureWeight: 0.75 });
+	const files = ["src/runtime/bigdecimal.cpp", "src/sema/moves.cpp", "tests/runtime/decimal_text.cpp", "src/runtime/scope.cpp", "docs/spec/ownership.md", "src/codegen/dtor.cpp"];
+	for (let index = 0; index < 55; index++) {
+		const minutes = 36 + index * 47;
+		if (index % 3 === 0) {
+			const file = files[(index / 3) % files.length];
+			add("episodic", `File changed: ${file}`, `${file} changed: +${12 + (index % 7) * 9} -${3 + (index % 5) * 4} lines. Anchors re-resolved; the edit applied cleanly.`, minutes, { tags: ["file-change"], paths: [file], source: "anchoring-adapter", confidence: 0.6, verification: "corroborated" });
+		} else add("episodic", "Assistant turn", `[Assistant response: ${1200 + index * 173} chars, sha256:${(0x9e3779b9 * (index + 1)).toString(16).slice(0, 12)}]`, minutes, { tags: ["assistant-turn"], recalls: index % 4 === 1 ? 1 : 0, recalledAt: index % 4 === 1 ? now - (minutes - 1) * MINUTE : undefined });
+	}
+	rows.sort((a, b) => b.updatedAt - a.updatedAt);
+	const facets: MemoryPage["facets"] = { type: [], verification: [], source: [], tag: [] };
+	for (const facet of MEMORY_FACETS) {
+		const counts = new Map<string, number>();
+		for (const row of rows) for (const value of facet === "tag" ? row.tags : [row[facet]]) counts.set(value, (counts.get(value) ?? 0) + 1);
+		facets[facet] = [...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([value, count]) => ({ value, count }));
+	}
+	return { savedAt: now - 21 * MINUTE, total: rows.length, skipped: 0, matched: rows.length, facets, offset: 0, rows };
 }
 
 function hosts(now: number): Map<string, RemoteHost> {
@@ -230,7 +270,7 @@ export function fleet(now: number = FLEET_NOW): Fleet {
 		usage: { direct: { ...emptyUsage(), tokens: pid * 90_000, cost: pid / 7, input: pid * 5000, cacheRead: pid * 80_000 }, indirect: emptyUsage() },
 		usageMinutes: Array.from({ length: 12 }, (_, index) => ({ minute: Math.floor(now / MINUTE) - index, tokens: Math.round(next() * 40_000), cost: next() * 0.4 })),
 		tools: [], timeline: [{ at: now - 50 * MINUTE, state: "working" }, { at: now - 31 * MINUTE, state: "waiting" }, { at: now - 20 * MINUTE, state: "working" }],
-		models: [], asks: [], prompts: [], slashCommands: [],
+		models: [], asks: [], prompts: [], slashCommands: [], memoryWriter: true,
 		lastPrompt: "Continue with the implementation in full. Do not stop per increment, that is just a way to organize yourself.",
 		...overrides,
 	});
@@ -275,5 +315,7 @@ export function fleet(now: number = FLEET_NOW): Fleet {
 	const work = new WorkMonitor({ store, remotes });
 	work.apply("bigbox03", ["/home/rob/dev/GatticLang", "/home/rob/dev/mell"], workRecords(now));
 	work.apply(undefined, ["/home/rob/dev/HavenCity"], [{ kind: "job", id: "job-hlodbake-0a1b", cwd: "/home/rob/dev/HavenCity", name: "hlod-bake", detail: "./tools/bake.sh cells 0-128", startedAt: now - 95 * MINUTE, finishedAt: now - 54 * MINUTE, outcome: "succeeded", exitCode: 0, peakRss: 3.2 * GIB, rssLimit: 6 * GIB }]);
-	return { store, remotes, usage: usageIndex(now, next), windows: new ContextWindows(), quota: quotas(now), gpu, work, localName: "desk", now, spinner: "⠹", selected: store.rows.get("bigbox03:301")! };
+	const memories = new MemoryMonitor(remotes);
+	memories.apply({ host: "bigbox03", cwd: "/home/rob/dev/GatticLang" }, memoryQuery(memoriesState()), memoryPage(now));
+	return { store, remotes, usage: usageIndex(now, next), windows: new ContextWindows(), quota: quotas(now), gpu, work, memories, localName: "desk", now, spinner: "⠹", selected: store.rows.get("bigbox03:301")! };
 }

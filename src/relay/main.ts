@@ -1,5 +1,5 @@
 // pi-dash-relay: pi-dash starts it over ssh on a remote host. It serves that host's pi bridges,
-// process samples, peeks, project and session listings, launches and Git operations on stdin/stdout.
+// process samples, peeks, project and session listings, launches, Git operations and project memories on stdin/stdout.
 // `pi-dash-relay install` registers this package's bridge with the host's pi.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, unlinkSync } from "node:fs";
@@ -10,14 +10,16 @@ import { GitCli } from "../manager/actions/git.ts";
 import { launchSession } from "../manager/actions/launch.ts";
 import { restartSession } from "../manager/actions/restart.ts";
 import { readHardcopy, requestHardcopy } from "../manager/actions/peek.ts";
-import { listProjects, listSessions } from "../manager/actions/sessions.ts";
+import { isProject, listProjects, listSessions } from "../manager/actions/sessions.ts";
 import { BridgeHub, pidAlive, UncertainCommandError } from "../manager/collectors/bridges.ts";
 import { Dismissals } from "../manager/dismissals.ts";
 import { GpuMonitor } from "../manager/collectors/gpu.ts";
 import { ProcSampler } from "../manager/collectors/procs.ts";
 import { openProjects } from "../manager/jobs/monitor.ts";
 import { workLog, workRecords } from "../manager/jobs/records.ts";
-import { rowCwd, rowIncarnation, Store } from "../manager/model/store.ts";
+import { changeMemory } from "../manager/memory/change.ts";
+import { queryMemories } from "../manager/memory/query.ts";
+import { openCwds, rowCwd, rowIncarnation, Store } from "../manager/model/store.ts";
 import { agentDir, RecoveryJournal } from "../manager/recovery.ts";
 import type { IndexUpdate } from "../manager/usage/types.ts";
 import { UsageIndex, USAGE_RETENTION_MS } from "../manager/usage/usage-index.ts";
@@ -152,6 +154,20 @@ function serve(): void {
 			// A relay reads job logs of its sessions' projects, and nothing else.
 			if (!(openProjects(store.ordered()).get(undefined) ?? []).includes(cwd)) throw new Error("no open session in this project");
 			return workLog(cwd, id, Number.isSafeInteger(bytes) ? bytes : 0);
+		},
+		memories: ({ cwd, query }) => {
+			// A relay reads the memory of a project pi has run in on this host, and of nothing else.
+			if (typeof cwd !== "string" || !isProject(sessionRoot, cwd, openCwds(store.ordered()))) throw new Error("pi has not run in this project on this host");
+			return queryMemories(cwd, query, Date.now());
+		},
+		changeMemory: ({ cwd, change }) => {
+			// Controller snapshots can lag: the sessions open in the project are looked for again here, where the change is made.
+			const rows = launchRows();
+			if (typeof cwd !== "string" || !isProject(sessionRoot, cwd, openCwds(rows))) throw new Error("pi has not run in this project on this host");
+			return changeMemory(cwd, change, Date.now(), rows, async (row, command) => {
+				if (!row.bridge) throw new Error("session has no bridge");
+				await hub.send(row.bridge, command);
+			});
 		},
 		git: ({ method, args }) => {
 			if (!GIT_METHODS.includes(method)) throw new Error(`unknown git operation ${String(method)}`);

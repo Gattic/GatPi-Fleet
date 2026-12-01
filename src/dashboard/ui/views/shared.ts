@@ -1,11 +1,13 @@
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { GpuMonitor } from "../../../manager/collectors/gpu.ts";
 import type { ContextWindows } from "../../../manager/context/windows.ts";
 import type { WorkMonitor } from "../../../manager/jobs/monitor.ts";
+import type { MemoryMonitor } from "../../../manager/memory/monitor.ts";
 import type { QuotaMonitor } from "../../../manager/collectors/quota.ts";
 import type { RemoteHost } from "../../../manager/remote/host.ts";
 import { PROTOCOL_VERSION } from "../../../protocol/index.ts";
 import { rowLabel, type SessionRow, type Store } from "../../../manager/model/store.ts";
+import { safeText } from "../../../manager/text.ts";
 import { startOfToday } from "../../../manager/usage/report.ts";
 import type { UsageIndex } from "../../../manager/usage/usage-index.ts";
 import { planBar } from "../charts.ts";
@@ -23,6 +25,8 @@ export interface ViewContext {
 	gpu: GpuMonitor;
 	/** Records of the sessions' background work, polled while the jobs page is open. */
 	work: WorkMonitor;
+	/** The memories of the selected session's project, polled while the memories page is open. */
+	memories: MemoryMonitor;
 	/** This machine's short name, for its cell among the hosts. */
 	localName: string;
 	now: number;
@@ -37,7 +41,7 @@ export const MIN_MEM_SCALE = 4 * 1024 ** 3;
 /** CPU charts never scale below one core. */
 export const MIN_CPU_SCALE = 1;
 
-export type ViewName = "overview" | "detail" | "jobs" | "usage" | "context" | "roadmap";
+export type ViewName = "overview" | "detail" | "jobs" | "usage" | "context" | "roadmap" | "memories";
 
 /** The pages in tab order, each with its label and the key that opens it. */
 export const TABS: readonly (readonly [view: ViewName, label: string, key: string])[] = [
@@ -47,6 +51,7 @@ export const TABS: readonly (readonly [view: ViewName, label: string, key: strin
 	["usage", "usage", "u"],
 	["context", "context", "K"],
 	["roadmap", "roadmap", "o"],
+	["memories", "memories", "y"],
 ];
 
 /** Pad a styled line to `width` and paint a background across it. */
@@ -98,13 +103,14 @@ interface TabBar {
 	spans: { view: ViewName; start: number; end: number }[];
 }
 
-function tabBar(view: ViewName, keys: boolean, brand: boolean): TabBar {
+/** `tight` sets the tabs one space apart instead of two. */
+function tabBar(view: ViewName, keys: boolean, brand: boolean, tight: boolean): TabBar {
 	let text = brand ? ` ${theme.bold(theme.indirect("pi-dash"))}  ` : " ";
 	const spans: TabBar["spans"] = [];
 	for (const [name, label, key] of TABS) {
 		const hint = keys && key ? ` ${key}` : "";
 		const start = visibleWidth(text);
-		text += name === view ? theme.chip(theme.bold(theme.text(` ${label}${hint} `))) : `${theme.dim(` ${label}`)}${theme.muted(hint)} `;
+		text += name === view ? theme.chip(theme.bold(theme.text(` ${label}${hint} `))) : `${theme.dim(` ${label}`)}${theme.muted(hint)}${tight ? "" : " "}`;
 		spans.push({ view: name, start, end: visibleWidth(text) });
 	}
 	return { text, spans };
@@ -134,13 +140,13 @@ function titleStatus(ctx: ViewContext, level: number): string {
 	return `${parts.join(long ? "   " : "  ")} `;
 }
 
-/** Tab keys go first when the bar is too narrow, then the words, the spend, the work count and the name. */
-const TITLE_STEPS: readonly (readonly [keys: boolean, level: number, brand: boolean])[] = [[true, 0, true], [true, 1, true], [false, 1, true], [false, 2, true], [false, 3, true], [false, 3, false]];
+/** Tab keys go first when the bar is too narrow, then the words, the name, the space between the tabs, the spend and the work count. */
+const TITLE_STEPS: readonly (readonly [keys: boolean, level: number, brand: boolean, tight: boolean])[] = [[true, 0, true, false], [true, 1, true, false], [false, 1, true, false], [false, 1, false, false], [false, 1, false, true], [false, 2, false, true], [false, 3, false, true]];
 
 function titleLayout(ctx: ViewContext, width: number, view: ViewName): { tabs: TabBar; status: string } {
-	let layout = { tabs: tabBar(view, true, true), status: "" };
-	for (const [keys, level, brand] of TITLE_STEPS) {
-		layout = { tabs: tabBar(view, keys, brand), status: titleStatus(ctx, level) };
+	let layout = { tabs: tabBar(view, true, true, false), status: "" };
+	for (const [keys, level, brand, tight] of TITLE_STEPS) {
+		layout = { tabs: tabBar(view, keys, brand, tight), status: titleStatus(ctx, level) };
 		if (visibleWidth(layout.tabs.text) + visibleWidth(layout.status) < width) break;
 	}
 	return layout;
@@ -160,6 +166,11 @@ export function tabAt(ctx: ViewContext, width: number, view: ViewName, x: number
 /** The options of a page setting side by side, the active one as a chip. */
 export function chips<T extends string>(options: readonly T[], active: T, label: (option: T) => string = (option) => option): string {
 	return options.map((option) => (option === active ? theme.chip(theme.bold(theme.text(` ${label(option)} `))) : theme.dim(` ${label(option)} `))).join("");
+}
+
+/** Text a process or a session wrote as lines of at most `width`: sanitized, tabs spread, long lines wrapped. Never rendered as Markdown. */
+export function plainLines(text: string, width: number): string[] {
+	return safeText(text).replace(/\t/g, "    ").split("\n").flatMap((line) => (visibleWidth(line) <= width ? [line] : wrapTextWithAnsi(line, width))).map((line) => theme.text(line));
 }
 
 /** Faint horizontal rule, optionally with a label after a short lead-in. */

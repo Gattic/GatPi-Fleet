@@ -23,6 +23,8 @@ import {
 	MAX_APPROVALS,
 	MAX_ASKS,
 	MAX_PROMPTS,
+	MEMORY_SERVICE_EVENT,
+	type MemoryService,
 	MAX_SUGGESTION_DIRECTION,
 	type PendingApproval,
 	type PiUsage,
@@ -234,7 +236,7 @@ function providerOwnedRequest(entries: readonly SessionEntry[]): boolean {
 	return false;
 }
 
-function initialState(pi: ExtensionAPI, ctx: ExtensionContext, published: Pick<SessionState, "plan" | "suggestion">, capturedSystem: SystemMessage | undefined): SessionState {
+function initialState(pi: ExtensionAPI, ctx: ExtensionContext, published: Pick<SessionState, "plan" | "suggestion" | "memoryWriter">, capturedSystem: SystemMessage | undefined): SessionState {
 	const now = Date.now();
 	const entries = ctx.sessionManager.getEntries();
 	const idle = ctx.isIdle();
@@ -333,6 +335,7 @@ function initialState(pi: ExtensionAPI, ctx: ExtensionContext, published: Pick<S
 		usageMinutes,
 		plan: published.plan,
 		suggestion: published.suggestion,
+		memoryWriter: published.memoryWriter,
 		tools: recentTools,
 		timeline,
 		models: models.map((model) => `${model.provider}/${model.id}`),
@@ -379,9 +382,10 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 		recovery.track(state, recoveryStartedAt);
 		recoveryMetadata = metadata;
 	}
-	// The roadmap and prompt suggestions may publish before this extension's session_start runs.
+	// The roadmap, prompt suggestions and the memory service may publish before this extension's session_start runs.
 	let plan: PlanSnapshot | undefined;
 	let suggestion: string | undefined;
+	let memoryService: MemoryService | undefined;
 	let server: Server | undefined;
 	let serverPath: string | undefined;
 	const clients = new Set<Socket>();
@@ -884,6 +888,13 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 			case "ask":
 				await startAsk(command.question);
 				return;
+			case "memory": {
+				if (!memoryService) throw new Error("memory changes unavailable; update GatPi-Harness and reload this session");
+				const change = command.change;
+				if (!change || (change.kind !== "put" && change.kind !== "remove")) throw new Error("unknown memory change");
+				await memoryService.apply(change);
+				return;
+			}
 			case "approval": {
 				if (command.decision !== "accept" && command.decision !== "deny") throw new Error(`unknown decision ${String(command.decision)}`);
 				const entry = approvals.get(command.id);
@@ -980,11 +991,16 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 		set({ suggestion });
 	});
 
+	pi.events.on(MEMORY_SERVICE_EVENT, (data) => {
+		memoryService = typeof (data as MemoryService | null | undefined)?.apply === "function" ? (data as MemoryService) : undefined;
+		set({ memoryWriter: memoryService ? true : undefined });
+	});
+
 	pi.on("session_start", (_event, context) => {
 		if (context.mode !== "tui") return;
 		ctx = context;
 		capturedSystem = undefined;
-		state = initialState(pi, context, { plan, suggestion }, capturedSystem);
+		state = initialState(pi, context, { plan, suggestion, memoryWriter: memoryService ? true : undefined }, capturedSystem);
 		settled = { direct: { ...state.usage.direct }, indirect: { ...state.usage.indirect } };
 		partialUsageKey = "";
 		liveContextAt = 0;
@@ -995,6 +1011,8 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 	});
 
 	pi.on("session_shutdown", (event) => {
+		// The service is of the copy this session held; what replaces the session publishes its own.
+		memoryService = undefined;
 		if (!state) return;
 		// Reload closes the extension, not the conversation. Keep recovery until its replacement
 		// records ownership, so a fatal error or OOM during reload cannot erase the current session.

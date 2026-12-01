@@ -7,11 +7,13 @@ import type { LaunchOptions } from "../manager/actions/launch.ts";
 import type { Project, SessionSummary } from "../manager/actions/sessions.ts";
 import type { HostSample, PiProcess, ResourceSample, SampleTarget } from "../manager/collectors/procs.ts";
 import type { WorkRecord } from "../manager/jobs/records.ts";
+import type { MemoryChange } from "../manager/memory/change.ts";
+import type { MemoryPage, MemoryQuery, MemoryRow } from "../manager/memory/query.ts";
 import type { FileUsage, UsageDelta } from "../manager/usage/types.ts";
 import type { Command, SessionIdentity, SessionPatch, SessionState } from "../protocol/index.ts";
 
 /** Bumped on any change to these messages; the bridge protocol version is checked separately. */
-export const RELAY_VERSION = 8;
+export const RELAY_VERSION = 10;
 
 export interface GpuSummary {
 	utilization: number;
@@ -55,6 +57,10 @@ export interface RelayOps {
 	work: { params: { cwds: string[] }; result: WorkRecord[] };
 	/** The end of a job's log, at most `bytes` of it, in the project of one of this host's open sessions. */
 	workLog: { params: { cwd: string; id: string; bytes: number }; result: string };
+	/** What `query` finds or recalls among the memories of project `cwd`, which pi has run in on this host. */
+	memories: { params: { cwd: string; query: MemoryQuery }; result: MemoryPage };
+	/** Makes `change` to those memories, in the copy of every session open in the project or in its file; the memory as it will be listed, null for a removal. */
+	changeMemory: { params: { cwd: string; change: MemoryChange }; result: MemoryRow | null };
 }
 
 export type RelayOp = keyof RelayOps;

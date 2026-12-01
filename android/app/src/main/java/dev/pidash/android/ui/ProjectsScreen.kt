@@ -2,6 +2,8 @@ package dev.pidash.android.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -83,7 +85,7 @@ internal fun ProjectsScreen(vm: DashViewModel, enabled: Boolean) {
                 val open = expanded == project
                 ProjectCard(
                     project, open, history.takeIf { open }, loading = open && busy, enabled = enabled,
-                    onNew = { vm.confirmLaunch(project, null) }, onHistory = { vm.history(project) }, onResume = { vm.confirmLaunch(project, it) },
+                    onNew = { vm.confirmLaunch(project, null) }, onHistory = { vm.history(project) }, onMemories = { vm.openMemories(project) }, onResume = { vm.confirmLaunch(project, it) },
                 )
             }
         }
@@ -91,17 +93,19 @@ internal fun ProjectsScreen(vm: DashViewModel, enabled: Boolean) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProjectCard(
     project: Project, open: Boolean, history: List<History>?, loading: Boolean, enabled: Boolean,
-    onNew: () -> Unit, onHistory: () -> Unit, onResume: (History) -> Unit,
+    onNew: () -> Unit, onHistory: () -> Unit, onMemories: () -> Unit, onResume: (History) -> Unit,
 ) {
     SectionCard(null) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(project.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(project.path, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Three buttons do not fit one row of a narrow phone.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton(onClick = onNew, enabled = enabled) {
                 Icon(Icons.Filled.Add, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text("New")
             }
@@ -109,6 +113,7 @@ private fun ProjectCard(
                 Text("History"); Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                 Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null, Modifier.size(ButtonDefaults.IconSize))
             }
+            OutlinedButton(onClick = onMemories, enabled = enabled) { Text("Memories") }
         }
         if (history != null) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

@@ -245,6 +245,25 @@ export interface ApprovalSettleData {
 	id: string;
 }
 
+/**
+ * A change to the store of a project's memories, made for one entry as it was read: an entry (in the form
+ * GatPi-Harness saves it) to keep under its id, where `replaces` is the `updatedAt` of the entry it takes the place
+ * of, or null when there must be none; or the id of an entry to remove, with the `updatedAt` it had.
+ */
+export type MemoryStoreChange = { kind: "put"; entry: Record<string, unknown>; replaces: number | null } | { kind: "remove"; id: string; updatedAt: number };
+
+/**
+ * Published at session start by the extension that holds the project's memories in the session's process (GatPi-Harness's
+ * reasoning runtime). Every session of a project saves to one store and merges what the others saved. `apply` makes a
+ * change in that store and in the session's copy as one step, under the store's lock, and throws without changing
+ * anything when the entry is no longer what the change was made for. A change the store already has only brings the
+ * session's copy up to date, so the same change can be sent to every session of the project.
+ */
+export const MEMORY_SERVICE_EVENT = "cognitive-memory:service";
+export interface MemoryService {
+	apply(change: MemoryStoreChange): unknown;
+}
+
 /** How many earlier prompts a session offers to recall, as many as pi's editor history. */
 export const MAX_PROMPTS = 100;
 
@@ -353,6 +372,8 @@ export interface SessionState extends SessionIdentity {
 	lastSaid?: string;
 	/** Suggested next prompt; absent while the agent works or without the prompt-suggestions extension. */
 	suggestion?: string;
+	/** The session's harness published its memory service: the session merges into the project's memories instead of writing over them, and takes changes to them. */
+	memoryWriter?: boolean;
 	lastError?: { message: string; at: number };
 	rateLimited?: { at: number; retryAfter?: string };
 	context?: { tokens: number | null; window: number; percent: number | null; breakdown?: ContextBreakdown };
@@ -407,7 +428,9 @@ export type Command =
 	/** Acknowledged once the answer starts; one ask at a time. */
 	| { kind: "ask"; question: string }
 	/** Answers one pending approval by its id; unknown or expired ids are refused. */
-	| { kind: "approval"; id: string; decision: "accept" | "deny" };
+	| { kind: "approval"; id: string; decision: "accept" | "deny" }
+	/** Changes the project's memories through the session's memory service. Refused without one (`memoryWriter`). */
+	| { kind: "memory"; change: MemoryStoreChange };
 
 export type ClientMessage = { type: "command"; id: number; target: SessionIdentity; command: Command };
 

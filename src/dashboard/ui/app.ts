@@ -20,9 +20,13 @@ import type { InterruptedSession } from "../../manager/recovery.ts";
 import { RemoteGit } from "../../manager/remote/git.ts";
 import type { UsageIndex } from "../../manager/usage/usage-index.ts";
 import type { WorkMonitor } from "../../manager/jobs/monitor.ts";
+import type { MemoryChange } from "../../manager/memory/change.ts";
+import type { MemoryMonitor, MemoryTarget } from "../../manager/memory/monitor.ts";
+import type { MemoryRow } from "../../manager/memory/query.ts";
 import type { RelayOp, RelayOps } from "../../relay/protocol.ts";
 import { fit, fmtCost, fmtDuration, fmtTokens, shortPath } from "./format.ts";
 import { AskView, Composer, Confirm, Help, HermesAdviceView, Panel, Peek, Picker, Reader, TextPrompt } from "./overlays.ts";
+import { MemoryForm } from "./memory-form.ts";
 import type { Page, PageHost } from "./page.ts";
 import { keyHints, theme } from "./theme.ts";
 import { GitView } from "./git-view.ts";
@@ -31,6 +35,7 @@ import { ContextPage } from "./views/context.ts";
 import { DetailPage } from "./views/detail.ts";
 import { hostStatusText, hostsTable } from "./views/hosts.ts";
 import { JobsPage } from "./views/jobs.ts";
+import { MemoriesPage } from "./views/memories.ts";
 import { OverviewPage } from "./views/overview.ts";
 import { RoadmapPage } from "./views/roadmap.ts";
 import { background, SPINNER, statusCell, TABS, tabAt, type ViewContext, type ViewName } from "./views/shared.ts";
@@ -46,6 +51,9 @@ export interface Services {
 	quota: QuotaMonitor;
 	gpu: GpuMonitor;
 	work: WorkMonitor;
+	memories: MemoryMonitor;
+	/** Changes what the harness remembers about a project, on the project's host. */
+	changeMemory: (target: MemoryTarget, change: MemoryChange) => Promise<MemoryRow | null>;
 	advisor: HermesAdvisorClient;
 	git: GitService;
 	/** Removes an exited session's row, also from the gateway (and so the phone). */
@@ -79,7 +87,7 @@ export class App implements Component {
 	// A view's key hints at a width never change, and fitting them costs more than any other line of a frame.
 	private hints?: { view: ViewName; width: number; line: string };
 	private spinnerIndex = 0;
-	private readonly pages: Record<ViewName, Page> = { overview: new OverviewPage(), detail: new DetailPage(), jobs: new JobsPage(), usage: new UsagePage(), context: new ContextPage(), roadmap: new RoadmapPage() };
+	private readonly pages: Record<ViewName, Page> = { overview: new OverviewPage(), detail: new DetailPage(), jobs: new JobsPage(), usage: new UsagePage(), context: new ContextPage(), roadmap: new RoadmapPage(), memories: new MemoriesPage() };
 	/** Lines the frame put above the page (the interrupted-sessions banner), for the mouse. */
 	private bannerRows = 0;
 	private overlay?: OverlayHandle;
@@ -102,6 +110,41 @@ export class App implements Component {
 			select: (row) => this.select(row),
 			open: (view) => this.open(view),
 			read: (title, text, follow) => this.read(title, text, follow),
+			prompt: (title, initial, action, onSubmit) =>
+				this.show(
+					new TextPrompt(title, initial, action, (text) => {
+						this.closeOverlay();
+						onSubmit(text);
+					}, () => this.closeOverlay()),
+				),
+			pick: (title, items, onSelect) =>
+				this.show(
+					new Picker({
+						title,
+						items,
+						onSelect: (item) => {
+							this.closeOverlay();
+							onSelect(item);
+						},
+						onCancel: () => this.closeOverlay(),
+					}),
+				),
+			confirm: (title, message, onYes) => this.confirm(title, message, onYes),
+			editMemory: (title, draft, save) => {
+				const form = new MemoryForm(services.tui, {
+					title,
+					draft,
+					save: async (written) => {
+						await save(written);
+						// Another dialog may have taken the form's place while the change was on its way.
+						if (shown === this.overlay) this.closeOverlay();
+					},
+					onCancel: () => this.closeOverlay(),
+				});
+				this.show(form, { width: "80%", minWidth: 72 });
+				const shown = this.overlay;
+			},
+			changeMemory: (target, change) => services.changeMemory(target, change),
 			command: (key) => {
 				const row = this.selected();
 				if (row) this.rowAction(row, key);
@@ -166,6 +209,7 @@ export class App implements Component {
 			quota: this.services.quota,
 			gpu: this.services.gpu,
 			work: this.services.work,
+			memories: this.services.memories,
 			localName: LOCAL_NAME,
 			now,
 			spinner: SPINNER[this.spinnerIndex],
@@ -324,7 +368,7 @@ export class App implements Component {
 			case "R":
 				if (!this.requireBridge(row)) return;
 				return this.show(
-					new TextPrompt(`Rename ${label}`, row.bridge?.name ?? "", (name) => {
+					new TextPrompt(`Rename ${label}`, row.bridge?.name ?? "", "save", (name) => {
 						this.closeOverlay();
 						this.send(row, { kind: "rename", name }, `renamed to ${name}`);
 					}, () => this.closeOverlay()),

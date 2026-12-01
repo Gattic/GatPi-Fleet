@@ -1,6 +1,9 @@
 // A page of the dashboard: it owns its state (cursor, scope, folds) and its keys. Drawing stays a
 // function of the view context, the terminal size and that state.
-import type { TuiMouseEvent } from "@earendil-works/pi-tui";
+import type { SelectItem, TuiMouseEvent } from "@earendil-works/pi-tui";
+import type { MemoryChange, MemoryDraft } from "../../manager/memory/change.ts";
+import type { MemoryTarget } from "../../manager/memory/monitor.ts";
+import type { MemoryRow } from "../../manager/memory/query.ts";
 import type { SessionRow } from "../../manager/model/store.ts";
 import type { ViewContext, ViewName } from "./views/shared.ts";
 
@@ -13,6 +16,16 @@ export interface PageHost {
 	open(view: ViewName): void;
 	/** Plain text full screen: a tool's output, a job's log. With `follow`, it opens at its end. */
 	read(title: string, text: () => string, follow?: boolean): void;
+	/** A line of text from the user, given to `onSubmit` once it is entered; `action` names what Enter does with it. */
+	prompt(title: string, initial: string, action: string, onSubmit: (text: string) => void): void;
+	/** One of `items`, from a list the user narrows by typing. */
+	pick(title: string, items: SelectItem[], onSelect: (item: SelectItem) => void): void;
+	/** A yes or no; `onYes` runs once it is confirmed. */
+	confirm(title: string, message: string, onYes: () => void): void;
+	/** The form to write or rewrite a memory, starting from `draft`. It closes once `save` resolves; a rejection is shown in it. */
+	editMemory(title: string, draft: MemoryDraft, save: (draft: MemoryDraft) => Promise<void>): void;
+	/** Changes what the harness remembers about a project, on its host: the memory as it will be listed, null for a removal. */
+	changeMemory(target: MemoryTarget, change: MemoryChange): Promise<MemoryRow | null>;
 	/** Run a session command (by its key) on the selected session. */
 	command(key: string): void;
 	notify(text: string, error?: boolean): void;

@@ -268,6 +268,8 @@ data class ContextReport(val at: Long, val scopes: List<ContextScopeReport>) {
     }
 }
 data class Pending(val id: String, val epoch: String, val description: String)
+/** How the action with receipt [id] ended: [accepted] by the host, or refused for [reason]. */
+data class Outcome(val id: String, val accepted: Boolean, val reason: String? = null)
 data class Dashboard(
     val sessions: List<Session> = emptyList(), val selected: String? = null, val detail: Detail? = null,
     val epoch: String? = null, val seq: Long = 0, val connected: Boolean = false, val fresh: Boolean = false,

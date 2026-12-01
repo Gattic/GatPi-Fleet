@@ -15,10 +15,10 @@ import { usageReport } from "../src/server/usage.ts";
 import { UncertainCommandError } from "../src/manager/collectors/bridges.ts";
 import { resumeBlocked } from "../src/manager/actions/launch.ts";
 import { sessionDirName } from "../src/manager/actions/sessions.ts";
-import { emptyUsage, encodeMessage, LineDecoder, PROTOCOL_VERSION, socketPath, type ClientMessage, type SessionState } from "../src/protocol/index.ts";
+import { emptyUsage, encodeMessage, LineDecoder, PROTOCOL_VERSION, socketPath, type ClientMessage, type MemoryStoreChange, type SessionState } from "../src/protocol/index.ts";
 import { DeviceStore } from "../src/server/auth.ts";
 import { loadConfig } from "../src/server/config.ts";
-import { CommandRequestSchema, GitRequestSchema, LaunchRequestSchema, SubscriptionSchema } from "../src/server/contract.ts";
+import { type ApiError, CommandRequestSchema, GitRequestSchema, LaunchRequestSchema, MemoriesRequestSchema, MemoryChangeRequestSchema, SubscriptionSchema } from "../src/server/contract.ts";
 import { Gateway } from "../src/server/gateway.ts";
 import { Receipts } from "../src/server/receipts.ts";
 import { SessionGit } from "../src/server/git.ts";
@@ -26,6 +26,7 @@ import { clean, ref, sessionRef, Sessions, summary } from "../src/server/session
 import { usageFixture } from "../scripts/usage-fixture.ts";
 import { contextFixture } from "../scripts/context-fixture.ts";
 import { roadmapFixture } from "../scripts/roadmap-fixture.ts";
+import { memoriesFixture } from "../scripts/memories-fixture.ts";
 
 const RELAY = fileURLToPath(new URL("../src/relay/main.ts", import.meta.url));
 const SERVER_MAIN = fileURLToPath(new URL("../src/server/main.ts", import.meta.url));
@@ -45,7 +46,9 @@ test("HTTPS gateway authenticates, streams private projections, and never replay
 	execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-keyout", key, "-out", cert, "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1"], { stdio: "ignore" });
 	const run = join(dir, "run"); const project = join(dir, "project");
 	mkdirSync(run); mkdirSync(project);
-	const runtime = new ManagerRuntime({ runtimeDir: run, agent: join(dir, "agent"), cacheDir: join(dir, "cache") });
+	// A memory change looks for the project's sessions again, among this machine's processes: none of them are this test's.
+	const procRoot = join(dir, "proc"); mkdirSync(procRoot);
+	const runtime = new ManagerRuntime({ runtimeDir: run, agent: join(dir, "agent"), cacheDir: join(dir, "cache"), procRoot });
 	t.after(() => runtime.close());
 	const state: SessionState = { pid: process.pid, instanceId: randomUUID(), sessionId: "session", cwd: project, phase: "idle", phaseSince: 1, lastEventAt: Date.now(), usage: { direct: emptyUsage(), indirect: emptyUsage() }, usageMinutes: [], tools: [{ id: "tool", name: "bash", detail: "npm test", arguments: '{"command":"npm test"}', result: "all green", startedAt: 1, endedAt: 2 }], timeline: [], models: ["anthropic/claude-opus"], allModels: ["anthropic/claude-opus", "openai-codex/gpt-6"], asks: [], prompts: ["private earlier\nprompt", "x".repeat(32_001), "private prompt"], slashCommands: [], lastSaid: "private reply", lastPrompt: "private prompt" };
 	state.plan = roadmapFixture();
@@ -59,6 +62,8 @@ test("HTTPS gateway authenticates, streams private projections, and never replay
 		},
 	};
 	let commands = 0;
+	// What the session is told to change in its own copy of the project's memories.
+	const memoryChanges: MemoryStoreChange[] = [];
 	let bridgeSocket: Socket;
 	const bridge = createServer((s) => {
 		bridgeSocket = s;
@@ -69,7 +74,8 @@ test("HTTPS gateway authenticates, streams private projections, and never replay
 			for (const m of decoder.push(chunk)) {
 				const command = m as ClientMessage;
 				assert.equal(command.target.instanceId, state.instanceId);
-				commands++;
+				if (command.command.kind === "memory") memoryChanges.push(command.command.change);
+				else commands++;
 				s.write(encodeMessage({ type: "ack", id: command.id, ok: true }));
 			}
 		});
@@ -99,12 +105,111 @@ test("HTTPS gateway authenticates, streams private projections, and never replay
 	// Without an allowlist, project listing, history and launch keep the same device and native-client checks.
 	// The launch body names an unlisted project, so even a regression here could not start pi.
 	const unlisted = { requestId: randomUUID(), epoch: info.epoch, projectId: ref(tmpdir()) };
-	for (const [path, data] of [["/api/v1/projects", undefined], [`/api/v1/projects/${ref(project)}/sessions`, undefined], ["/api/v1/sessions", unlisted], ["/api/v1/usage", undefined], ["/api/v1/context", undefined]] as const) {
+	const everyMemory = { mode: "find", text: "", filters: {}, sort: "newest", offset: 0, limit: 50 };
+	for (const [path, data] of [["/api/v1/projects", undefined], [`/api/v1/projects/${ref(project)}/sessions`, undefined], ["/api/v1/sessions", unlisted], ["/api/v1/usage", undefined], ["/api/v1/context", undefined], [`/api/v1/projects/${ref(project)}/memories`, everyMemory]] as const) {
 		assert.equal((await get(path, data, "")).status, 401, path);
 		assert.equal((await get(path, data, `Bearer ${"A".repeat(43)}`)).status, 401, path);
 		assert.equal((await get(path, data, auth, "https://evil.invalid")).status, 403, path);
 	}
 	assert.deepEqual((await get("/api/v1/projects")).data.projects.map((p: { path: string }) => p.path), [project]);
+
+	// A listed project's memories: found a page at a time, or recalled as a session would; they are read, never commanded.
+	const memories = (data: unknown, id = ref(project)) => get(`/api/v1/projects/${id}/memories`, data);
+	const overwriting = "project would overwrite the change: update its GatPi-Harness and /reload it, or close it";
+	assert.deepEqual((await memories(everyMemory)).data, { savedAt: null, error: null, total: 0, skipped: 0, matched: 0, facets: { type: [], verification: [], source: [], tag: [] }, offset: 0, readOnly: overwriting, rows: [] }, "a project the harness keeps no memory in");
+	const remembered = (id: string, type: string, title: string, content: string, source: string) => ({
+		id, type, title, content, kind: "memory", tags: [type === "strategic" ? "objective" : "note"], symbols: [], paths: [], createdAt: Date.now() - 60_000, updatedAt: Date.now() - 60_000, lastAccessedAt: Date.now() - 60_000, expiresAt: null,
+		confidence: 0.8, verification: "verified", provenance: { source }, usageFrequency: 0, architectureWeight: 0.5, speculative: false,
+	});
+	for (const directory of [project, dir]) {
+		mkdirSync(join(directory, ".pi", "cognitive-automation"), { recursive: true });
+		writeFileSync(join(directory, ".pi", "cognitive-automation", "cognitive-memory.json"), JSON.stringify({ version: 1, entries: [
+			remembered("mem_goal", "strategic", "User objective", "Ship the \x1b[31mpairing\x1b[0m flow.", "pi-input"),
+			remembered("mem_fact", "semantic", "Pairing tokens", "A device token is bound to one gateway.", "user"),
+			remembered("mem_turn", "episodic", "Assistant turn", "Explained how pairing works.", "pi-message"),
+		] }));
+	}
+	const everything = (await memories(everyMemory)).data;
+	assert.deepEqual([everything.total, everything.matched, everything.offset, everything.rows.length, typeof everything.savedAt, everything.error], [3, 3, 0, 3, "number", null]);
+	assert.deepEqual(everything.facets.type, [{ value: "episodic", count: 1 }, { value: "semantic", count: 1 }, { value: "strategic", count: 1 }]);
+	const goal = everything.rows.find((row: { id: string }) => row.id === "mem_goal");
+	assert.deepEqual([goal.content, goal.recalledAt, goal.expiresAt, goal.score, goal.factors], ["Ship the pairing flow.", null, null, null, null], "text without terminal controls; what is unknown is null");
+	const found = (await memories({ mode: "find", text: "TOKEN", filters: { type: "semantic", tag: "note" }, sort: "title", offset: 0, limit: 1 })).data;
+	assert.deepEqual([found.matched, found.rows.map((row: { title: string }) => row.title)], [1, ["Pairing tokens"]]);
+	assert.deepEqual((await memories({ ...everyMemory, offset: 2, limit: 1 })).data.rows.length, 1, "a page");
+	const turn = (await memories({ mode: "recall", text: "how does a device token pair with the gateway", scope: "turn" })).data;
+	assert.deepEqual(turn.rows.map((row: { title: string }) => row.title), ["Pairing tokens", "User objective"], "what a turn would recall: not the session's own transcript");
+	assert.ok(turn.rows[0].score > turn.rows[1].score && turn.rows[0].factors.semantic > 0);
+	assert.equal((await memories({ mode: "recall", text: "how does a device token pair with the gateway", scope: "command" })).data.matched, 3);
+	for (const invalid of [
+		{}, { ...everyMemory, limit: 51 }, { ...everyMemory, limit: 0 }, { ...everyMemory, offset: -1 }, { ...everyMemory, sort: "random" }, { ...everyMemory, filters: { kind: "memory" } }, { ...everyMemory, filters: { type: "" } },
+		{ ...everyMemory, path: "/etc" }, { ...everyMemory, text: "x".repeat(4001) }, { mode: "recall", text: "   ", scope: "turn" }, { mode: "recall", text: "x", scope: "session" }, { mode: "recall", text: "x", scope: "turn", limit: 100 },
+	]) assert.deepEqual(await memories(invalid), { status: 400, data: { error: "Invalid memories request" } }, JSON.stringify(invalid).slice(0, 60));
+	assert.deepEqual(await memories(everyMemory, ref(dir)), { status: 404, data: { error: "Project no longer exists; refresh" } }, "only a listed project's memory is read, never another directory's");
+	assert.equal((await get(`/api/v1/projects/${ref(project)}/memories`)).status, 404, "a question is posted");
+	assert.equal((await get("/api/v1/info")).data.capabilities.includes("memories"), true);
+
+	// A memory is added, rewritten or removed with a receipt, like any other change the phone asks for.
+	const memoryFile = join(project, ".pi", "cognitive-automation", "cognitive-memory.json");
+	const saved = readFileSync(memoryFile, "utf8");
+	const unlistedFile = join(dir, ".pi", "cognitive-automation", "cognitive-memory.json");
+	const unlistedSaved = readFileSync(unlistedFile, "utf8");
+	const changes = `/api/v1/projects/${ref(project)}/memories/changes`;
+	const draft = { type: "procedural", title: "Release rule", content: "Tag only from main.", tags: ["workflow"], verification: "verified", confidence: 0.9 };
+	const receiptOf = async (path: string, body: { requestId: string }) => {
+		assert.equal((await get(path, body)).status, 202);
+		for (let tries = 0; tries < 300; tries++) {
+			const receipt = (await get(`/api/v1/commands/${body.requestId}`)).data;
+			if (receipt.state !== "received") return receipt;
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		}
+		throw new Error("no receipt");
+	};
+	const change = (body: unknown) => ({ requestId: randomUUID(), epoch: info.epoch, change: body });
+	for (const invalid of [
+		{ ...change({ kind: "add", draft }), epoch: undefined }, change({ kind: "add", draft: { ...draft, type: "note" } }), change({ kind: "add", draft: { ...draft, confidence: 2 } }), change({ kind: "add", draft: { ...draft, content: "x".repeat(2001) } }),
+		change({ kind: "add", draft: { ...draft, path: "/etc" } }), change({ kind: "add", draft: { ...draft, title: "  " } }), change({ kind: "update", id: "mem_fact", draft }), change({ kind: "remove", id: "mem_fact" }), change({ kind: "write", entry: {} }), change({ kind: "put", entry: remembered("mem_x", "semantic", "T", "C", "user") }),
+	]) assert.deepEqual(await get(changes, invalid), { status: 400, data: { error: "Invalid memory change" } }, JSON.stringify(invalid).slice(0, 120));
+	assert.deepEqual(await get(changes, { ...change({ kind: "add", draft }), epoch: randomUUID() }), { status: 409, data: { error: "Gateway restarted; refresh, do not replay old actions" } });
+	assert.equal((await get(changes, change({ kind: "add", draft }), "")).status, 401);
+	assert.equal((await get(changes, change({ kind: "add", draft }), auth, "https://evil.invalid")).status, 403);
+	const elsewhereReceipt = await receiptOf(`/api/v1/projects/${ref(dir)}/memories/changes`, change({ kind: "add", draft }));
+	assert.deepEqual([elsewhereReceipt.state, elsewhereReceipt.error], ["failed", "Project no longer exists; refresh"], "only a listed project's memory is changed");
+	assert.equal(readFileSync(unlistedFile, "utf8"), unlistedSaved);
+	// The session open in the project holds its own copy and would save it over the change: nothing is written.
+	const refusedChange = await receiptOf(changes, change({ kind: "add", draft }));
+	assert.deepEqual([refusedChange.state, refusedChange.error], ["failed", overwriting]);
+	assert.equal((await memories(everyMemory)).data.readOnly, overwriting);
+	// Once its harness takes changes, each goes to the session, which keeps it; a replay is not a second change.
+	bridgeSocket!.write(encodeMessage({ type: "patch", changes: { memoryWriter: true } }));
+	await until(() => runtime.store.rows.get(String(process.pid))?.bridge?.memoryWriter);
+	assert.equal((await memories(everyMemory)).data.readOnly, null);
+	const fact = (await memories(everyMemory)).data.rows.find((row: { id: string }) => row.id === "mem_fact");
+	assert.equal(fact.clipped, false);
+	const update = change({ kind: "update", id: "mem_fact", updatedAt: fact.updatedAt, draft: { type: "semantic", title: "Pairing tokens", content: "A device token is bound to one gateway\x1b[2J and one device.", tags: ["note", "security", "note"], verification: "corroborated", confidence: 0.7 } });
+	await Promise.all([get(changes, update), get(changes, update)]);
+	assert.equal((await receiptOf(changes, update)).state, "accepted");
+	assert.equal((await get(changes, { ...update, change: { kind: "remove", id: "mem_fact", updatedAt: fact.updatedAt } })).status, 409, "a request id names one change");
+	assert.equal(memoryChanges.length, 1);
+	const put = memoryChanges[0] as Extract<MemoryStoreChange, { kind: "put" }>;
+	assert.deepEqual([put.kind, put.entry.id, put.entry.content, put.entry.tags, put.entry.verification, put.entry.confidence, put.entry.provenance, put.entry.createdAt], ["put", "mem_fact", "A device token is bound to one gateway and one device.", ["note", "security"], "corroborated", 0.7, { source: "user" }, fact.createdAt]);
+	assert.equal((await receiptOf(changes, change({ kind: "add", draft }))).state, "accepted");
+	assert.equal((await receiptOf(changes, change({ kind: "remove", id: "mem_turn", updatedAt: everything.rows.find((row: { id: string }) => row.id === "mem_turn").updatedAt }))).state, "accepted");
+	assert.deepEqual(memoryChanges.slice(1).map((sent) => sent.kind === "put" ? [sent.kind, sent.entry.title, /^mem_procedural_[0-9a-f]{8}$/.test(sent.entry.id as string)] : [sent.kind, sent.id]), [["put", "Release rule", true], ["remove", "mem_turn"]]);
+	// What the project's store refuses is the receipt's error, and reaches no session.
+	for (const [body, error] of [
+		[{ kind: "update", id: "mem_fact", updatedAt: fact.updatedAt - 1, draft }, "This memory changed after the list was read; read it again first"],
+		[{ kind: "remove", id: "mem_gone", updatedAt: 1 }, "This memory is no longer there: it was removed after the list was read"],
+		[{ kind: "add", draft: { ...draft, tags: ["two words"] } }, "A tag is one word of at most 200 characters: two words"],
+		[{ kind: "add", draft: { ...draft, type: "semantic", content: "a device token is  bound to one gateway." } }, 'The same text is already remembered as "Pairing tokens" (mem_fact)'],
+	] as const) {
+		const receipt = await receiptOf(changes, change(body));
+		assert.deepEqual([receipt.state, receipt.error], ["failed", error]);
+	}
+	assert.equal(memoryChanges.length, 3);
+	assert.equal(readFileSync(memoryFile, "utf8"), saved, "the session saves its copy; the gateway writes nothing beside it");
+	assert.equal(commands, 0);
+	assert.equal((await get("/api/v1/info")).data.capabilities.includes("memory-changes"), true);
 	assert.deepEqual((await get("/api/v1/usage")).data.ranges.map((r: { range: string }) => r.range), ["today", "7d", "30d"]);
 	const context = (await get("/api/v1/context")).data;
 	assert.deepEqual(context.scopes.map((s: { scope: string }) => s.scope), ["open", "today", "30d"]);
@@ -296,6 +401,33 @@ test("the gateway lists, drives and dismisses the sessions of remote hosts", asy
 	const { projects, unreachable } = await sessions.projects();
 	assert.deepEqual(projects, [{ id: ref(`box:${project}`), host: "box", label: "remote-project", path: project }]);
 	assert.deepEqual(unreachable.map((u) => u.host), ["gone"]);
+	// A remote project's memories are read by its host's relay.
+	mkdirSync(join(project, ".pi", "cognitive-automation"), { recursive: true });
+	writeFileSync(join(project, ".pi", "cognitive-automation", "cognitive-memory.json"), JSON.stringify({ version: 1, entries: [{
+		id: "mem_remote", type: "semantic", title: "Remote fact", content: "Kept on box.", kind: "memory", tags: [], symbols: [], paths: [], createdAt: 1, updatedAt: 1, lastAccessedAt: 1, expiresAt: null,
+		confidence: 0.9, verification: "verified", provenance: { source: "user" }, usageFrequency: 2, architectureWeight: 0.5, speculative: false,
+	}] }));
+	const remoteMemories = await sessions.memories(projects[0].id, { mode: "find", text: "", filters: {}, sort: "newest", offset: 0, limit: 50 });
+	assert.deepEqual(remoteMemories.rows.map((row) => [row.id, row.content, row.recalls, row.recalledAt, row.score]), [["mem_remote", "Kept on box.", 2, 1, null]]);
+	// The listing the phone chose from says which project it asks about: no host's projects are listed again for it.
+	const listing = sessions.projects.bind(sessions);
+	let listings = 0;
+	sessions.projects = () => { listings++; return listing(); };
+	await sessions.memories(projects[0].id, { mode: "find", text: "kept", filters: {}, sort: "used", offset: 0, limit: 1 });
+	assert.equal(listings, 0);
+	assert.equal((await sessions.memories(projects[0].id, { mode: "recall", text: "what is kept on box", scope: "turn" })).rows[0].score! > 0, true);
+	await assert.rejects(sessions.memories(ref("gone:/somewhere"), { mode: "find", text: "", filters: {}, sort: "newest", offset: 0, limit: 50 }), /Project no longer exists/);
+	assert.equal(listings, 1, "a project that was not listed is looked for once more");
+	// A remote project's memories are changed on its host, in the copy its session holds: refused while that session cannot take it.
+	assert.equal(remoteMemories.readOnly, "remote-project@box would overwrite the change: update its GatPi-Harness and /reload it, or close it");
+	await assert.rejects(sessions.changeMemory(projects[0].id, { kind: "remove", id: "mem_remote", updatedAt: 1 }), (error: ApiError) => error.status === 409 && error.message === "remote-project would overwrite the change: update its GatPi-Harness and /reload it, or close it");
+	bridgeSocket!.write(encodeMessage({ type: "patch", changes: { memoryWriter: true } }));
+	await until(() => runtime.store.rows.get(key)?.bridge?.memoryWriter);
+	assert.equal((await sessions.memories(projects[0].id, { mode: "find", text: "", filters: {}, sort: "newest", offset: 0, limit: 50 })).readOnly, null);
+	await sessions.changeMemory(projects[0].id, { kind: "remove", id: "mem_remote", updatedAt: 1 });
+	assert.deepEqual(received.splice(1).map((m) => m.command), [{ kind: "memory", change: { kind: "remove", id: "mem_remote", updatedAt: 1 } }]);
+	await assert.rejects(sessions.changeMemory(projects[0].id, { kind: "remove", id: "mem_remote", updatedAt: 2 }), (error: ApiError) => error.status === 409 && /changed after the list was read/.test(error.message));
+	await assert.rejects(sessions.changeMemory(ref("gone:/somewhere"), { kind: "remove", id: "mem_remote", updatedAt: 1 }), /Project no longer exists/);
 	// Resuming is checked against the sessions open on that host.
 	const [history] = await sessions.history(projects[0].id);
 	assert.equal(history.blocked, "That session is already open; select its running session instead");
@@ -495,7 +627,18 @@ test("mobile contract fixtures and projections keep missing metrics missing and 
 	assert.equal(fixture.version, 1);
 	assert.deepEqual(fixture.sessions[0], summary(row));
 	const schemas = JSON.parse(readFileSync(new URL("../api/requests.schema.json", import.meta.url), "utf8"));
-	assert.deepEqual(schemas, JSON.parse(JSON.stringify({ command: CommandRequestSchema, git: GitRequestSchema, launch: LaunchRequestSchema, subscribe: SubscriptionSchema })));
+	assert.deepEqual(schemas, JSON.parse(JSON.stringify({ command: CommandRequestSchema, git: GitRequestSchema, launch: LaunchRequestSchema, memories: MemoriesRequestSchema, memoryChange: MemoryChangeRequestSchema, subscribe: SubscriptionSchema })));
+});
+
+test("the phone gets a project's memories as the dashboard finds and recalls them", () => {
+	const pages = memoriesFixture();
+	const fixture = JSON.parse(readFileSync(new URL("../api/fixtures/memories.json", import.meta.url), "utf8"));
+	assert.deepEqual(fixture, JSON.parse(JSON.stringify(pages)), "regenerate with npm run api:generate");
+	assert.deepEqual([pages.find.total, pages.find.matched, pages.find.rows.map((row) => [row.title, row.recalls, row.score])], [34, 2, [["Relay protocol", 57, null], ["Temporary: release freeze", 0, null]]]);
+	assert.deepEqual(Object.keys(pages.find.facets), ["type", "verification", "source", "tag"]);
+	assert.deepEqual([pages.recall.matched, pages.recall.rows.length, pages.recall.rows[0].title], [14, 12, "Performance budget"]);
+	assert.ok(pages.recall.rows.every((row) => typeof row.score === "number" && row.factors !== null));
+	assert.ok(JSON.stringify(pages).length < 100_000, "a page stays far below what the phone accepts");
 });
 
 test("mobile projections keep live background work working without attention and drop it for an exited session", () => {

@@ -11,6 +11,9 @@ import { ContextWindows } from "../src/manager/context/windows.ts";
 import { HermesAdvisor, type HermesAdvisorClient, type HermesFeedbackEvent, type HermesSnapshot } from "../src/dashboard/hermes/advisor.ts";
 import { QuotaMonitor } from "../src/manager/collectors/quota.ts";
 import { WorkMonitor } from "../src/manager/jobs/monitor.ts";
+import { changeMemory } from "../src/manager/memory/change.ts";
+import { MemoryMonitor } from "../src/manager/memory/monitor.ts";
+import { SessionMemory } from "./fixtures/memory-service.ts";
 import { Series } from "../src/manager/model/series.ts";
 import { type SessionRow, Store } from "../src/manager/model/store.ts";
 import type { Network } from "../src/manager/network.ts";
@@ -125,6 +128,12 @@ function harness(sessionRoot: string, advisor?: HermesAdvisorClient, git: GitSer
 		quota: new QuotaMonitor("/nonexistent", "/nonexistent"),
 		gpu: new GpuMonitor(),
 		work: new WorkMonitor({ store, remotes }),
+		memories: new MemoryMonitor(remotes),
+		// As the runtime changes them: through the memory service of each session open in the project, for which a harness stand-in answers.
+		changeMemory: (target, change) => changeMemory(target.cwd, change, Date.now(), store.ordered(), async (_row, command) => {
+			if (command.kind !== "memory") throw new Error(`unexpected ${command.kind}`);
+			new SessionMemory(target.cwd).apply(command.change);
+		}),
 		advisor: advisorService,
 		git,
 		dismiss: async (row) => { store.dismiss(row.key); },
@@ -875,15 +884,15 @@ test("a click on a tab opens it, a click on a session row selects it, and [ ] wa
 	assert.match(ui.app.render(140).map(strip)[bravo], /^▌2 bravo/, "a click on a row selects its session");
 	assert.equal(ui.app.handleMouse(mouse("click", 139, 0)), undefined, "the clock is no tab");
 
-	const active = () => ["sessions", "detail", "jobs", "usage", "context", "roadmap"].find((tab) => new RegExp(`\\x1b\\[1m(\\x1b\\[[0-9;]*m)* ${tab}`).test(ui.app.render(140)[0]));
+	const active = () => ["sessions", "detail", "jobs", "usage", "context", "roadmap", "memories"].find((tab) => new RegExp(`\\x1b\\[1m(\\x1b\\[[0-9;]*m)* ${tab}`).test(ui.app.render(140)[0]));
 	const walked = [];
-	for (let step = 0; step < 6; step++) {
+	for (let step = 0; step < 7; step++) {
 		ui.press("]");
 		walked.push(active());
 	}
-	assert.deepEqual(walked, ["detail", "jobs", "usage", "context", "roadmap", "sessions"], "] goes to the next tab and wraps");
+	assert.deepEqual(walked, ["detail", "jobs", "usage", "context", "roadmap", "memories", "sessions"], "] goes to the next tab and wraps");
 	ui.press("[");
-	assert.equal(active(), "roadmap", "[ goes back");
+	assert.equal(active(), "memories", "[ goes back");
 });
 
 test("the mouse works in every page's list: the wheel moves the cursor and a click takes it", () => {
@@ -1134,7 +1143,7 @@ test("abort, said, resume and restart are offered by the session menu, not by th
 	const bar = strip(ui.app.render(400).at(-1) ?? "");
 	assert.match(bar, /1-9 select  Tab next ◆  ⏎ detail  p prompt  i ask  H Hermes  g git  m menu  v peek  a attach  n new  e interrupted  c close  h hosts  \? help  q quit/);
 	for (const tab of [/o roadmap/, /u usage/, /K context/, /J jobs/]) assert.doesNotMatch(bar, tab, "the tab bar names its tabs' keys");
-	assert.match(strip(ui.app.render(400)[0]), /detail ⏎ +jobs J +usage u +context K +roadmap o/);
+	assert.match(strip(ui.app.render(400)[0]), /detail ⏎ +jobs J +usage u +context K +roadmap o +memories y/);
 	for (const moved of [/x abort/, /s said/, /r resume/, /S restart/]) assert.doesNotMatch(bar, moved);
 
 	ui.press("m", "s");
@@ -1283,9 +1292,9 @@ test("? lists every page's keys and the legends, and scrolls when the terminal i
 	const help = new Help(() => { closed = true; }, () => 34);
 	const shown = () => strip(help.render(140).join("\n"));
 	assert.match(shown(), /NAVIGATE +1-9 +select a session, on every page/);
-	assert.match(shown(), /⏎ J u K o +open a tab: detail, jobs, usage, context, roadmap/);
+	assert.match(shown(), /⏎ J u K o y +open a tab: detail, jobs, usage, context, roadmap, memories/);
 	assert.match(shown(), /\[ \] +previous \/ next tab/);
-	for (const page of [/PAGES +detail +↑↓ tool run · ⏎ or → read its output/, /jobs +↑↓ job · ⏎ its log full screen · → its session · f filter/, /usage +t \/ w \/ m/, /context +↑↓ session · ⏎ its detail · f scope/, /roadmap +↑↓ item · ← → fold · z everything finished · \. current item · b next blocked · f filter/]) assert.match(shown(), page);
+	for (const page of [/PAGES +detail +↑↓ tool run · ⏎ or → read its output/, /jobs +↑↓ job · ⏎ its log full screen · → its session · f filter/, /usage +t \/ w \/ m/, /context +↑↓ session · ⏎ its detail · f scope/, /roadmap +↑↓ item · ← → fold · z everything finished · \. current item · b next blocked · f filter/, /memories +↑↓ memory of the session's project · ⏎ read it · \/ find text · f filter: type, verification, source, tag/, /t sort · l recall: what a pi session would recall for a prompt/]) assert.match(shown(), page);
 	assert.doesNotMatch(shown(), /JOBS +⠹ running/, "the legends are below");
 	help.handleInput("\x1b[6~");
 	help.handleInput("\x1b[6~");
@@ -1295,4 +1304,143 @@ test("? lists every page's keys and the legends, and scrolls when the terminal i
 	assert.match(shown(), /JOBS +⠹ running +✔ exit 0 +✖ failed +⚠ stopped/);
 	assert.equal(closed, false, "scrolling does not close it");
 	assert.match(strip(new Help(() => {}, () => 80).render(140).join("\n")), /any key closes/, "a tall terminal shows it whole");
+});
+
+test("y opens the memories of the selected session's project, with dialogs to find, filter and recall", (t) => {
+	const root = mkdtempSync(join(tmpdir(), "pi-dash-app-memory-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const now = Date.now();
+	const remembered = (id: string, type: string, title: string, content: string, source: string) => ({
+		id, type, title, content, kind: "memory", tags: [type === "strategic" ? "objective" : "note"], symbols: [], paths: [], createdAt: now - 60_000, updatedAt: now - 60_000, lastAccessedAt: now - 60_000, expiresAt: null,
+		confidence: 0.8, verification: "verified", provenance: { source }, usageFrequency: 0, architectureWeight: 0.5, speculative: false,
+	});
+	mkdirSync(join(root, ".pi", "cognitive-automation"), { recursive: true });
+	writeFileSync(join(root, ".pi", "cognitive-automation", "cognitive-memory.json"), JSON.stringify({ version: 1, entries: [
+		remembered("mem_goal", "strategic", "User objective", "Ship the gateway pairing flow.", "pi-input"),
+		remembered("mem_fact", "semantic", "Pairing tokens", "A device token is bound to one gateway.", "user"),
+		remembered("mem_turn", "episodic", "Assistant turn", "Explained how pairing works.", "pi-message"),
+	] }));
+	const ui = harness("/nonexistent");
+	ui.store.setState(101, session({ cwd: root }));
+	const page = () => strip(ui.app.render(140).join("\n"));
+	const listed = () => page().split("\n").filter((line) => /^[▌ ] +(\d+ +\d\.\d+ +)?(episodic|semantic|strategic) /.test(line)).map((line) => line.replace(/^[▌ ] +(\d+ +\d\.\d+ +)?\w+ +/, "").split(/ {2,}/)[0]);
+
+	ui.press("y");
+	assert.match(page(), /^ Memories +1 \S+ · \S+ +3 memories · saved \d+s ago /m);
+	assert.deepEqual(listed().sort(), ["Assistant turn", "Pairing tokens", "User objective"]);
+	assert.match(strip(ui.app.render(400).at(-1) ?? ""), /Esc back {2}↑↓ memory {2}⏎ read {2}\/ find {2}f filter {2}t sort {2}l recall {2}A add {2}E edit {2}D remove {2}1-9 session's project {2}\? help/);
+
+	ui.press("/");
+	assert.match(ui.dialog() ?? "", /Find in the memories[\s\S]*⏎ find {2}Esc cancel/);
+	ui.press(..."token", "\r");
+	assert.equal(ui.dialog(), undefined);
+	assert.deepEqual(listed(), ["Pairing tokens"]);
+	assert.match(page(), /^ FIND +token *$/m);
+	ui.press("/", "\x1b");
+	assert.deepEqual(listed(), ["Pairing tokens"], "Esc leaves the text as it was");
+	ui.press("/", "\x0b", "\r");
+	assert.equal(listed().length, 3, "an empty text lists every memory");
+
+	ui.press("f");
+	assert.match(ui.dialog() ?? "", /Filter the memories[\s\S]*type: episodic +1[\s\S]*source: pi-input +1[\s\S]*tag: note +2/);
+	ui.press(..."strategic", "\r");
+	assert.deepEqual(listed(), ["User objective"]);
+	assert.match(page(), /^ FILTER +type: strategic *$/m);
+	ui.press("f", "\r");
+	assert.equal(listed().length, 3, "the first choice clears the filters");
+
+	ui.press("l");
+	assert.match(ui.dialog() ?? "", /Recall as a pi session would: a prompt[\s\S]*⏎ recall {2}Esc cancel/);
+	ui.press(..."how does a device token pair with the gateway", "\r");
+	assert.match(page(), /^ RECALL how does a device token pair with the gateway /m);
+	assert.deepEqual(listed(), ["Pairing tokens", "User objective"], "a turn does not recall the session's own transcript");
+	ui.press("f");
+	assert.deepEqual(listed().sort(), ["Assistant turn", "Pairing tokens", "User objective"], "/cognitive-memory does");
+	ui.press("\r");
+	assert.match(ui.dialog() ?? "", /memory · Pairing tokens · mem_fact[\s\S]*recall score +0\.\d{3}[\s\S]*A device token is bound to one gateway\./);
+	ui.press("\x1b");
+	assert.equal(ui.dialog(), undefined);
+	ui.press("p");
+	assert.equal(ui.dialog(), undefined, "the cursor is on a memory: p does not prompt the session");
+	ui.press("\x1b");
+	assert.equal(listed().length, 3, "Esc leaves the recall");
+	ui.press("\x1b");
+	assert.doesNotMatch(page(), /^ Memories /m, "and then the page");
+	ui.press("y", "y");
+	assert.doesNotMatch(page(), /^ Memories /m, "the tab's key returns to the sessions");
+});
+
+test("A, E and D add, rewrite and remove a memory through the project's sessions, or say why they cannot", async (t) => {
+	const root = mkdtempSync(join(tmpdir(), "pi-dash-app-memory-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const now = Date.now();
+	const file = join(root, ".pi", "cognitive-automation", "cognitive-memory.json");
+	mkdirSync(join(root, ".pi", "cognitive-automation"), { recursive: true });
+	writeFileSync(file, JSON.stringify({ version: 1, entries: [{
+		id: "mem_fact", type: "semantic", title: "Pairing tokens", content: "A device token is bound to one gateway.", kind: "memory", tags: ["security"], symbols: [], paths: [], createdAt: now - 60_000, updatedAt: now - 60_000,
+		lastAccessedAt: now - 60_000, expiresAt: null, confidence: 0.8, verification: "inferred", provenance: { source: "pi-input" }, usageFrequency: 4, architectureWeight: 0.93, speculative: false,
+	}] }));
+	const stored = () => (JSON.parse(readFileSync(file, "utf8")) as { entries: Record<string, unknown>[] }).entries;
+	const ui = harness("/nonexistent");
+	ui.store.setState(101, session({ cwd: root, name: "proj" }));
+	const page = () => strip(ui.app.render(140).join("\n"));
+	const footer = () => strip(ui.app.render(140).at(-1) ?? "");
+	// A field being written marks where its cursor is; that is not part of what the dialog says.
+	const form = () => (ui.dialog() ?? "").replace(/\x1b_[^\x07]*\x07/g, "");
+	const titles = () => page().split("\n").filter((line) => /^[▌ ] +(episodic|semantic|procedural|strategic) /.test(line)).map((line) => line.replace(/^[▌ ] +\w+ +/, "").split(/ {2,}/)[0]);
+	ui.press("y");
+	assert.deepEqual(titles(), ["Pairing tokens"]);
+
+	// A session whose harness cannot take the change would write its own copy over it: the page says so and changes nothing.
+	assert.match(page(), /^ Memories .* 1 memory · saved \d+s ago · read-only /m);
+	for (const key of ["A", "E", "D"]) {
+		ui.press(key);
+		assert.equal(ui.dialog(), undefined, key);
+		assert.match(footer(), /✖ proj would overwrite the change: update its GatPi-Harness and \/reload it, or close it *$/);
+	}
+	ui.store.setState(101, session({ cwd: root, name: "proj", memoryWriter: true }));
+	assert.doesNotMatch(page(), /read-only/);
+
+	// Add: the form starts at the title; Tab walks its fields, arrows choose, Enter is a new line of the text.
+	ui.press("A");
+	assert.match(form(), /Add a memory · proj[\s\S]*KIND +episodic +semantic +procedural +strategic[\s\S]*TITLE[\s\S]*TEXT[\s\S]*TAGS[\s\S]*FOUNDED +verified +corroborated +inferred +speculative +stale[\s\S]*CONFIDENCE +› 0\.90[\s\S]*Tab next field {2}⏎ next field {2}Ctrl\+S save {2}Esc cancel/);
+	ui.press("\x13");
+	await eventually(() => assert.match(form(), /✖ Give the memory a title/), 2000);
+	ui.press(..."Release rule", "\t", ..."Tag only from main.", "\r", ..."Push the tag last.", "\t", ..."workflow, release", "\t", "\x1b[C", "\t", "\x0b", ..."0.75");
+	assert.match(form(), /TITLE +› Release rule[\s\S]*Tag only from main\.[\s\S]*Push the tag last\.[\s\S]*TAGS +› workflow, release[\s\S]*CONFIDENCE +› 0\.75/);
+	ui.press("\x1b[Z", "\x1b[Z", "\x1b[Z", "\x1b[Z", "\x1b[Z", "\x1b[C", "\x1b[C");
+	assert.match(form(), /←→ choose/, "back on the kind, which the arrows change");
+	ui.press("\x13");
+	await eventually(() => assert.equal(ui.dialog(), undefined, "the form closes once the memory is kept"), 2000);
+	assert.match(footer(), /✓ memory added to proj/);
+	assert.deepEqual(titles(), ["Release rule", "Pairing tokens"]);
+	assert.match(page(), /^▌ strategic +Release rule /m, "the cursor is on the memory that was added");
+	const added = stored().find((entry) => entry.title === "Release rule")!;
+	assert.deepEqual([added.type, added.content, added.tags, added.verification, added.confidence, added.provenance], ["strategic", "Tag only from main.\nPush the tag last.", ["workflow", "release"], "corroborated", 0.75, { source: "user" }]);
+	assert.match(String(added.id), /^mem_strategic_[0-9a-f]{8}$/);
+
+	// Edit: the memory under the cursor, at its text. What the store refuses stays in the form.
+	ui.press("j", "E");
+	assert.match(form(), /Edit memory · mem_fact[\s\S]*TITLE +› Pairing tokens[\s\S]*A device token is bound to one gateway\.[\s\S]*TAGS +› security[\s\S]*FOUNDED +verified +corroborated +inferred[\s\S]*CONFIDENCE +› 0\.80[\s\S]*⏎ new line/);
+	ui.press("\x13");
+	await eventually(() => assert.match(form(), /✖ Nothing was changed/), 2000);
+	ui.press(..." It is revoked with pi-dash-server revoke.", "\t", "\t", "\x1b[D", "\x1b[D", "\x13");
+	await eventually(() => assert.equal(ui.dialog(), undefined), 2000);
+	assert.match(footer(), /✓ memory saved in proj/);
+	const edited = stored().find((entry) => entry.id === "mem_fact")!;
+	assert.deepEqual([edited.content, edited.verification, edited.provenance, edited.usageFrequency, edited.createdAt], ["A device token is bound to one gateway. It is revoked with pi-dash-server revoke.", "verified", { source: "user" }, 4, now - 60_000]);
+	assert.ok((edited.updatedAt as number) >= now);
+	assert.match(page(), /^▌ semantic +Pairing tokens .* verified +A device token is bound[\s\S]*^ FROM +user · confidence 0\.80 /m, "the list shows it as saved, under the cursor");
+	ui.press("E", "\x1b");
+	assert.equal(ui.dialog(), undefined, "Esc leaves the form and the memory as they were");
+
+	// Remove asks first.
+	ui.press("D");
+	assert.match(form(), /Remove memory[\s\S]*Remove "Pairing tokens" \(mem_fact\) from what GatPi-Harness remembers about[\s│]+proj\? It is not kept anywhere else\./);
+	ui.press("n");
+	assert.equal(stored().length, 2);
+	ui.press("D", "y");
+	await eventually(() => assert.match(footer(), /✓ memory removed from proj/), 2000);
+	assert.deepEqual(stored().map((entry) => entry.title), ["Release rule"]);
+	assert.deepEqual(titles(), ["Release rule"]);
 });

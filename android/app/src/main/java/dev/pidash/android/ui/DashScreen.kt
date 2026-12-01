@@ -59,6 +59,7 @@ fun DashScreen(vm: DashViewModel = viewModel()) {
     val screen by vm.screen.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val confirmation by vm.confirmation.collectAsStateWithLifecycle()
+    val memories by vm.memories.collectAsStateWithLifecycle()
     val actionsEnabled = state.fresh && pending == null && !busy
     // Not observable itself; pairing, erasing and each connection attempt change the state above, so re-read it here.
     val host = vm.repository.host()
@@ -67,11 +68,12 @@ fun DashScreen(vm: DashViewModel = viewModel()) {
         topBar = {
             when (screen) {
                 Screen.Session -> SessionTopBar(state.detail?.session ?: state.sessions.firstOrNull { it.id == state.selected }, state.fresh, vm::back)
-                Screen.Jobs -> SimpleTopBar("Jobs", "Background work from running sessions", vm::back)
+                Screen.Jobs -> SimpleTopBar("Jobs", "Background work from running sessions", "Back to sessions", vm::back)
+                Screen.Memories -> SimpleTopBar("Memories", memories?.project?.location ?: "What the harness remembers about a project", "Back to projects", vm::back)
                 else -> DashTopBar(host, state.fresh)
             }
         },
-        bottomBar = { if (screen != Screen.Session && screen != Screen.Jobs) DashNavigation(screen, state.fresh, vm) },
+        bottomBar = { if (screen !in listOf(Screen.Session, Screen.Jobs, Screen.Memories)) DashNavigation(screen, state.fresh, vm) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             StatusLine(state.message, busy)
@@ -88,6 +90,7 @@ fun DashScreen(vm: DashViewModel = viewModel()) {
                     Screen.Session -> SessionScreen(vm, state, actionsEnabled)
                     Screen.Jobs -> JobsScreen(vm, state)
                     Screen.Projects -> ProjectsScreen(vm, actionsEnabled)
+                    Screen.Memories -> MemoriesScreen(vm, state.fresh)
                     Screen.Usage -> UsageScreen(vm, state.fresh)
                     Screen.Context -> ContextScreen(vm, state.fresh)
                     Screen.Glasses -> GlassesScreen(vm)
@@ -133,9 +136,9 @@ private fun SessionTopBar(session: Session?, fresh: Boolean, onBack: () -> Unit)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SimpleTopBar(title: String, subtitle: String, onBack: () -> Unit) {
+private fun SimpleTopBar(title: String, subtitle: String, back: String, onBack: () -> Unit) {
     TopAppBar(
-        navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to sessions") } },
+        navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, back) } },
         title = {
             Column {
                 Text(title, style = MaterialTheme.typography.titleLarge)

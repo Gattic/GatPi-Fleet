@@ -41,6 +41,7 @@ function main(): void {
 	};
 	const app = new App({
 		tui, ...runtime, dismiss: (row) => runtime.dismiss(row), restart: (row) => runtime.restart(row), advisor, git: new GitCli(), quit,
+		changeMemory: (target, change) => runtime.changeMemory(target, change),
 		interruptedSessions: () => runtime.interruptedSessions(),
 		resumeInterrupted: (entry) => runtime.resumeInterrupted(entry),
 		dismissInterrupted: (entry) => runtime.dismissInterrupted(entry),
