@@ -301,6 +301,18 @@ labelled, not guessed. Snapshots include the first 500 entries / 64 KiB, with ti
 500 characters and the latest three notes at 200 characters each. A snapshot-limit notice gives
 the displayed/total entries; this is a current-roadmap viewer, not an archive or editor.
 
+When a session's extension asks for a decision (for example GatPi-Harness's policy enforcer in `approval`
+mode), session detail shows an **Approvals** card under the header, above the tabs so it is reachable
+from every tab: the request's title, its bounded detail, and **Accept** / **Deny**. Accept lets the
+requested action continue; Deny stops it. Each answer applies to that one request by its opaque id, so
+it never becomes a standing grant. The desktop dialog runs at the same time, so the first answer from
+either surface wins; a request nobody answers expires, its card disappears and the action is blocked.
+The bridge offers a request to the phone only while a dashboard or phone is connected; otherwise it is
+asked at the desktop. A session waiting on a decision is listed as **needs you / approval**, so it is
+visible before opening it. Update the gateway, remote relays and bridges (protocol 9), then `/reload`
+existing sessions. Decisions are disabled while the connection is stale, a receipt is pending, or the
+host reports that no answer is available.
+
 Missing resource/context fields display as unknown rather than zero. Cost is
 pi's API-equivalent usage, not a provider subscription invoice.
 
@@ -336,12 +348,12 @@ is named with the reason). **Search projects** filters by project name, path or 
 ignoring case and surrounding spaces. Clear the field to restore the full list; offline
 host notices remain visible while searching.
 
-Phone actions: prompt, new prompt suggestion, explicit steer/follow-up when working, abort, compact,
-rename, model/thinking changes, reload, clear/new session, restart, graceful close, side question,
-launching a new session or resuming in any known project on any host, and dismissing an exited
-session. Dismissing removes it from the list on the phone and in pi-dash; `d` in pi-dash
-removes it from the phone too. Abort/compact/reload/new/restart/close/launch/resume require
-confirmation.
+Phone actions: prompt, new prompt suggestion, explicit steer/follow-up when working, accept or deny a
+pending approval, abort, compact, rename, model/thinking changes, reload, clear/new session, restart,
+graceful close, side question, launching a new session or resuming in any known project on any host,
+and dismissing an exited session. Dismissing removes it from the list on the phone and in pi-dash;
+`d` in pi-dash removes it from the phone too. Abort/compact/reload/new/restart/close/launch/resume
+require confirmation.
 **Manage → Run control → Reload** refreshes pi's extensions, skills, prompts,
 themes and context files without closing pi or clearing its conversation. **New session**
 starts a fresh conversation in the same project, like desktop `/new` or `/clear`; the

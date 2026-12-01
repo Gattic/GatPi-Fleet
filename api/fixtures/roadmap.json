@@ -38,7 +38,8 @@
     "new": null,
     "restart": "Restart requires a saved conversation",
     "suggest": null,
-    "dismiss": "Only exited sessions can be dismissed"
+    "dismiss": "Only exited sessions can be dismissed",
+    "approval": "No approval is pending"
   },
   "roadmap": {
     "title": "Ship the viewer 界 🧭",
@@ -117,5 +118,6 @@
   "models": [],
   "allModels": [],
   "tools": [],
-  "asks": []
+  "asks": [],
+  "approvals": []
 }

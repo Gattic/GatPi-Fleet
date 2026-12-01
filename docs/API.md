@@ -48,7 +48,9 @@ Unknown values are null, not invented zero measurements. `resources.background` 
 task, control-stripped and capped at 300 characters), `startedAt`, `cpu` and `memory`; an
 exited session has an empty list. `cpu` and `memory` cover the job's or subagent's process
 subtree, not just its supervisor. `detail` is the recorded intent, not live output. Status `stalled` remains
-a CPU/inactivity heuristic that also requires no live tool subprocess. Overview
+a CPU/inactivity heuristic that also requires no live tool subprocess. A session whose tool call waits on an
+approval reports status `needs-you` labelled `approval` (or `<n> approvals`), so it stands out in the list
+before the request expires. Overview
 deliberately omits prompts, replies, asks,
 raw errors, transcripts and tools.
 
@@ -119,6 +121,17 @@ selected-detail stream frames carry the same sanitized projection; no new endpoi
 is introduced. [`api/fixtures/roadmap.json`](../api/fixtures/roadmap.json) is generated through
 the real projection and decoded by Android JVM tests.
 
+Selected detail adds `approvals`: the decisions the session is waiting on, oldest first, at most 8, each
+`{id, title, detail, since, expiresAt}`. `title` is bounded to 200 characters, `detail` to 300 or null;
+`id` is an opaque request identifier preserved in full, and `expiresAt` is the host time the requester
+stops waiting for an answer. An empty array means no approval is pending, not that the session never
+asks. `commands.approval` is null exactly while one is pending. The bridge offers an approval only when
+a dashboard or phone is connected to answer it; otherwise the requesting extension uses its own local
+UI, so no request waits where nobody can see it. A requester that answered locally withdraws its request,
+and the phone's card disappears. Answer with the `approval` command: it applies to that one request,
+acceptance is not a standing grant, and an unknown or expired id is refused. The projection
+is generated into [`api/fixtures/approvals.json`](../api/fixtures/approvals.json).
+
 Selected detail adds a 200-character last-prompt preview, `prompts` (the session's
 earlier prompts to recall, oldest first), up to 32,000 characters of latest reply,
 Selected detail adds a 200-character last-prompt preview, `prompts` (the session's
@@ -185,7 +198,7 @@ and bounded socket/device counts. There is no credential-independent health data
 ```
 
 Typed commands: prompt (32k characters; `steer`/`followUp` required while working),
-ask (4k), rename (120), model (`provider`, `id`), thinking (`level`), abort,
+ask (4k), approval (`id`, `accept` or `deny`), rename (120), model (`provider`, `id`), thinking (`level`), abort,
 shutdown, compact, reload, new, restart, suggest (optionally shaped by a `direction`), dismiss. No unknown properties/commands are accepted. Dismiss is
 the only command for an exited session and does not reach a bridge: it removes the
 session from the overview and from the dashboard (`d` there does the same for the

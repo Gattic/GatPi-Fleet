@@ -21,6 +21,8 @@ export const CommandSchema = Type.Union([
 	object({ kind: Type.Literal("abort") }), object({ kind: Type.Literal("shutdown") }), object({ kind: Type.Literal("compact") }),
 	object({ kind: Type.Literal("reload") }), object({ kind: Type.Literal("new") }),
 	object({ kind: Type.Literal("suggest"), direction: Type.Optional(text(MAX_SUGGESTION_DIRECTION)) }),
+	// Answers one pending approval by the id the bridge published.
+	object({ kind: Type.Literal("approval"), id: text(80), decision: Type.Union([Type.Literal("accept"), Type.Literal("deny")]) }),
 	// The managers act on these, not the bridge.
 	object({ kind: Type.Literal("restart") }), object({ kind: Type.Literal("dismiss") }),
 ]);

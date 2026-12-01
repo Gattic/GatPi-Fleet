@@ -7,11 +7,11 @@ import { isAlert } from "../manager/model/status.ts";
 import { launchSession, resumeBlocked } from "../manager/actions/launch.ts";
 import { listProjects, listSessions, type Project, type SessionSummary } from "../manager/actions/sessions.ts";
 import type { ManagerRuntime } from "../manager/runtime.ts";
-import { MAX_PROMPTS, MAX_SLASH_COMMANDS, SLASH_COMMAND_TEXT_LIMIT, type ContextBreakdown, type SessionState } from "../protocol/index.ts";
+import { MAX_APPROVALS, MAX_PROMPTS, MAX_SLASH_COMMANDS, SLASH_COMMAND_TEXT_LIMIT, type ContextBreakdown, type SessionState } from "../protocol/index.ts";
 import { ApiError, type CommandRequest, type LaunchRequest, MAX_PROMPT } from "./contract.ts";
 
 type CommandKind = CommandRequest["command"]["kind"];
-const COMMANDS = ["prompt", "ask", "abort", "shutdown", "compact", "rename", "model", "thinking", "reload", "new", "restart", "suggest", "dismiss"] as const satisfies readonly CommandKind[];
+const COMMANDS = ["prompt", "ask", "abort", "shutdown", "compact", "rename", "model", "thinking", "reload", "new", "restart", "suggest", "dismiss", "approval"] as const satisfies readonly CommandKind[];
 
 /** A directory to start or resume pi in, on this machine (host null) or a remote host. */
 export interface ProjectChoice {
@@ -41,6 +41,7 @@ export function disabled(row: SessionRow, kind: CommandKind): string | null {
 	if (kind === "restart" && !row.bridge.sessionFile) return "Restart requires a saved conversation";
 	if (kind === "compact" && row.bridge.phase !== "idle") return "Compact only while idle";
 	if (kind === "ask" && row.bridge.asks.some((ask) => ask.status === "answering")) return "A side question is still answering";
+	if (kind === "approval" && !row.bridge.approvals?.length) return "No approval is pending";
 	return null;
 }
 
@@ -144,6 +145,10 @@ export class Sessions {
 			allModels: b?.allModels?.slice(0, 1000) ?? [],
 			tools: b?.tools.slice(-20).map((t) => ({ name: clean(t.name, 100), detail: clean(t.detail, 100), arguments: clean(t.arguments, 4000), result: clean(t.result, 4000), startedAt: t.startedAt, endedAt: t.endedAt ?? null, isError: t.isError ?? false })) ?? [],
 			asks: b?.asks.slice(-10).map((a) => ({ id: a.id, askedAt: a.askedAt, status: a.status, question: clean(a.question, 4000), answer: clean(a.answer, 32_000), error: clean(a.error), cost: a.usage?.cost ?? null })) ?? [],
+			// Answers go back by id; ids identify one request and must not be shortened.
+			approvals: b?.approvals?.slice(-MAX_APPROVALS).map((a) => ({
+				id: clean(a.id, a.id.length), title: clean(a.title, 200), detail: clean(a.detail, 300), since: a.since, expiresAt: a.expiresAt,
+			})) ?? [],
 		};
 	}
 	async command(id: string, input: CommandRequest): Promise<void> {

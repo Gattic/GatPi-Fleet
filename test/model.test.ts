@@ -41,6 +41,8 @@ test("deriveStatus distinguishes the states the board shows", () => {
 		deriveStatus({ bridge: bridge(state), connected: extra.connected ?? true, cpu: extra.cpu ?? 0, childProcesses: extra.childProcesses ?? 0, exitedAt: extra.exitedAt }, NOW).kind;
 	assert.equal(status({}), "ready", "fresh session that never ran");
 	assert.equal(status({ lastSettledAt: NOW - 5000 }), "needs-you");
+	assert.deepEqual(deriveStatus({ bridge: bridge({ phase: "working", approvals: [{ id: "a", title: "Policy approval required", since: NOW - 4000, expiresAt: NOW + 60_000 }] }), connected: true, cpu: 0, childProcesses: 0 }, NOW), { kind: "needs-you", label: "approval", since: NOW - 4000 }, "a blocked tool call points at the session that waits for a decision");
+	assert.equal(status({ phase: "working", approvals: [{ id: "a", title: "x", since: NOW, expiresAt: NOW + 1 }, { id: "b", title: "y", since: NOW + 1, expiresAt: NOW + 2 }] }), "needs-you");
 	assert.equal(status({ phase: "working", activity: { kind: "tool", tool: "bash", since: NOW } }), "working");
 	assert.equal(status({ phase: "working", lastEventAt: NOW - STALL_MS - 1, activity: { kind: "tool", tool: "bash", since: NOW - STALL_MS - 1 } }), "stalled", "a quiet tool with no CPU may need attention");
 	assert.equal(status({ phase: "working", lastEventAt: NOW - STALL_MS - 1, activity: { kind: "tool", tool: "bash", since: NOW - STALL_MS - 1 } }, { cpu: 2 }), "working", "long tool runs that use CPU are not stalls");

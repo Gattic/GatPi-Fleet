@@ -39,7 +39,8 @@
         "new": null,
         "restart": "Restart requires a saved conversation",
         "suggest": null,
-        "dismiss": "Only exited sessions can be dismissed"
+        "dismiss": "Only exited sessions can be dismissed",
+        "approval": "No approval is pending"
       }
     }
   ]

@@ -8,6 +8,11 @@ import type { Api, AssistantMessage, AssistantMessageEventStream, Context, Model
 import { buildSessionContext, type ExtensionAPI, type ExtensionContext, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import {
 	type Activity,
+	type ApprovalDecision,
+	type ApprovalRequestData,
+	APPROVAL_REQUEST_EVENT,
+	type ApprovalSettleData,
+	APPROVAL_SETTLE_EVENT,
 	type AskRun,
 	addUsage,
 	type BridgeMessage,
@@ -15,9 +20,11 @@ import {
 	emptyUsage,
 	encodeMessage,
 	LineDecoder,
+	MAX_APPROVALS,
 	MAX_ASKS,
 	MAX_PROMPTS,
 	MAX_SUGGESTION_DIRECTION,
+	type PendingApproval,
 	type PiUsage,
 	type PlanSnapshot,
 	PROMPT_SUGGESTION_CHANGED_EVENT,
@@ -56,6 +63,12 @@ const SAID_LIMIT = 32_000;
 const SUGGESTION_LIMIT = 2000;
 /** Characters of prompt history: a few pasted logs must not make every session update large. */
 const PROMPTS_LIMIT = 100_000;
+/** An approval's title, detail and id are bounded here so a requester cannot make every session update large. */
+const APPROVAL_TITLE_LIMIT = 200;
+const APPROVAL_DETAIL_LIMIT = 300;
+const APPROVAL_ID_LIMIT = 80;
+/** The longest a requester may wait for a remote decision; a longer request falls back to the requester's own UI. */
+const APPROVAL_WAIT_MS = 10 * 60_000;
 
 function clip(text: string, limit: number): string {
 	const line = text.replace(/\s+/g, " ").trim();
@@ -389,6 +402,8 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 	/** When the streaming message's own context was last published. */
 	let liveContextAt = 0;
 	let asking: AbortController | undefined;
+	/** Approvals an extension is waiting on, by id, with the requester's callback and expiry timer. */
+	const approvals = new Map<string, { approval: PendingApproval; respond: (decision: ApprovalDecision) => void; timer: NodeJS.Timeout }>();
 
 	function broadcast(message: BridgeMessage): void {
 		const line = encodeMessage(message);
@@ -587,6 +602,69 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 	function updateAsk(id: number, changes: Partial<AskRun>): void {
 		if (!state?.asks.some((run) => run.id === id)) return;
 		set({ asks: state.asks.map((run) => (run.id === id ? { ...run, ...changes } : run)) });
+	}
+
+	/** Publishes the approvals still waiting, oldest first; absent when none are pending. */
+	function publishApprovals(): void {
+		const list = [...approvals.values()].map((entry) => entry.approval).sort((a, b) => a.since - b.since);
+		set({ approvals: list.length ? list : undefined });
+	}
+
+	/** Drops an approval from the session's pending list, after the requester was told. */
+	function settleApproval(id: string): void {
+		const entry = approvals.get(id);
+		if (!entry) return;
+		clearTimeout(entry.timer);
+		approvals.delete(id);
+		publishApprovals();
+	}
+
+	/**
+	 * An extension that needs a human decision publishes it here. The request is taken only when a dashboard
+	 * or phone is connected to answer it; otherwise `handled` stays false and the requester asks locally.
+	 */
+	pi.events.on(APPROVAL_REQUEST_EVENT, (data) => {
+		if (!state || !clients.size) return;
+		const payload = data as ApprovalRequestData | undefined;
+		const request = payload?.request;
+		if (!payload || typeof payload.respond !== "function" || !request) return;
+		if (typeof request.id !== "string" || !request.id || request.id.length > APPROVAL_ID_LIMIT) return;
+		if (typeof request.title !== "string" || !request.title.trim()) return;
+		const timeoutMs = request.timeoutMs;
+		if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > APPROVAL_WAIT_MS) return;
+		if (approvals.size >= MAX_APPROVALS || approvals.has(request.id)) return;
+		const now = Date.now();
+		const approval: PendingApproval = {
+			id: request.id,
+			title: clip(request.title, APPROVAL_TITLE_LIMIT),
+			detail: request.detail ? bound(request.detail, APPROVAL_DETAIL_LIMIT) : undefined,
+			since: now,
+			expiresAt: now + timeoutMs,
+		};
+		const entry = { approval, respond: payload.respond, timer: setTimeout(() => expireApproval(approval.id), timeoutMs) };
+		approvals.set(approval.id, entry);
+		payload.handled = true;
+		publishApprovals();
+	});
+
+	/** A requester that answered some other way withdraws its request, so no stale card is left to press. */
+	pi.events.on(APPROVAL_SETTLE_EVENT, (data) => {
+		const id = (data as ApprovalSettleData | undefined)?.id;
+		if (typeof id === "string") settleApproval(id);
+	});
+
+	/** Stops waiting for a remote answer at the requester's deadline and tells it so. */
+	function expireApproval(id: string): void {
+		const entry = approvals.get(id);
+		if (!entry) return;
+		try {
+			entry.respond("timeout");
+		} catch (error) {
+			// The requester's callback is its own code; a failure there must not take the session down.
+			set({ lastError: { message: clip(`approval requester failed: ${error instanceof Error ? error.message : String(error)}`, TEXT_LIMIT), at: Date.now() } });
+		} finally {
+			settleApproval(id);
+		}
 	}
 
 	/** The session's tools as its requests declare them: the active ones, in their order. */
@@ -806,6 +884,15 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 			case "ask":
 				await startAsk(command.question);
 				return;
+			case "approval": {
+				if (command.decision !== "accept" && command.decision !== "deny") throw new Error(`unknown decision ${String(command.decision)}`);
+				const entry = approvals.get(command.id);
+				if (!entry) throw new Error("approval is no longer pending");
+				// Tell the requester first: if its callback fails, the approval stays pending for another try.
+				entry.respond(command.decision);
+				settleApproval(command.id);
+				return;
+			}
 			default:
 				throw new Error(`unknown command ${(command as { kind?: unknown }).kind}`);
 		}
@@ -874,6 +961,8 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 		serverPath = undefined;
 		asking?.abort();
 		asking = undefined;
+		for (const entry of approvals.values()) clearTimeout(entry.timer);
+		approvals.clear();
 		state = undefined;
 		ctx = undefined;
 		runningTools.clear();

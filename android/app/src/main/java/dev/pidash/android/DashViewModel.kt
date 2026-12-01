@@ -105,6 +105,8 @@ class DashViewModel @JvmOverloads constructor(
         run { repository.command(session, command) }
     }
     fun ask(session: Session) { run { repository.command(session, JSONObject().put("kind", "ask").put("question", ask.value)) } }
+    /** Answers one pending approval by the id the host published; accept lets the request continue, deny stops it. */
+    fun approve(session: Session, id: String, decision: String) { run { repository.command(session, JSONObject().put("kind", "approval").put("id", id).put("decision", decision)) } }
     fun suggest(session: Session, direction: String = "") { run { repository.command(session, suggestionCommand(direction)) } }
     /** Removes an exited session from the list, here and in pi-dash, then returns to the list. */
     fun dismiss(session: Session) { run { repository.command(session, JSONObject().put("kind", "dismiss")); back() } }

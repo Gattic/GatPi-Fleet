@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -64,13 +65,17 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pidash.android.Ask
+import dev.pidash.android.Approval
 import dev.pidash.android.Dashboard
 import dev.pidash.android.DashViewModel
 import dev.pidash.android.Detail
@@ -107,6 +112,13 @@ internal fun SessionScreen(vm: DashViewModel, state: Dashboard, enabled: Boolean
     val tabs = rememberSaveableStateHolder()
     Column(Modifier.fillMaxSize()) {
         SessionHeader(session, can("dismiss")) { vm.dismiss(session) }
+        // Only a pending decision takes space here: an empty card would still shrink every tab.
+        if (detail.approvals.isNotEmpty()) {
+            // Answered from any tab; the list is capped and scrolls, so it cannot push the tabs off the screen.
+            Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                ApprovalsCard(detail.approvals, can("approval") && !state.detailStale) { approval, decision -> vm.approve(session, approval.id, decision) }
+            }
+        }
         PrimaryTabRow(selectedTabIndex = tab.ordinal) {
             SessionTab.entries.forEach { entry ->
                 Tab(selected = tab == entry, onClick = { tab = entry }, text = { Text(entry.label, maxLines = 1) },
@@ -198,6 +210,37 @@ private fun ResourcesCard(session: Session) {
 }
 
 internal fun mib(bytes: Double) = "%.0f MiB".format(bytes / 1048576)
+
+/** The decisions this session is waiting on, newest last; each is answered by the id the host published. */
+@Composable
+internal fun ApprovalsCard(approvals: List<Approval>, enabled: Boolean, onDecision: (Approval, String) -> Unit) {
+    if (approvals.isEmpty()) return
+    SectionCard("Approvals") {
+        Hint("The session is waiting for a decision. Accept lets the requested action continue; Deny stops it. An answer applies to that request only, and the request expires on its own.")
+        approvals.forEach { approval ->
+            Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(approval.title, style = MaterialTheme.typography.titleSmall)
+                    approval.detail?.let { detail ->
+                        SelectionContainer { Text(detail, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { onDecision(approval, "accept") }, enabled = enabled,
+                            modifier = Modifier.semantics { contentDescription = "Accept ${approval.title}" },
+                        ) { Text("Accept") }
+                        OutlinedButton(
+                            onClick = { onDecision(approval, "deny") }, enabled = enabled,
+                            modifier = Modifier.semantics { contentDescription = "Deny ${approval.title}" },
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Pi.Error),
+                            border = BorderStroke(1.dp, Pi.Error.copy(alpha = 0.6f)),
+                        ) { Text("Deny") }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
