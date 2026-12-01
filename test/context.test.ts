@@ -38,6 +38,12 @@ function assistant(text: string, tokens = 0): AgentMessage {
 	};
 }
 
+/** A response of a provider that runs its own loop: an occupancy of its own beside a billing total. */
+function providerAssistant(text: string, contextTokens: number | null, billing: number): AgentMessage {
+	const message = assistant(text, billing) as Extract<AgentMessage, { role: "assistant" }>;
+	return { ...message, usage: { ...message.usage, contextTokens } } as AgentMessage;
+}
+
 function toolResult(text: string): AgentMessage {
 	return { role: "toolResult", toolCallId: "call", toolName: "bash", content: [{ type: "text", text }], isError: false, timestamp: at };
 }
@@ -88,6 +94,40 @@ test("unattributed is the measured total minus the estimates and may be negative
 	});
 	assert.equal(breakdown.totalBasis, "measured");
 	assert.ok(breakdown.unattributed !== null && breakdown.unattributed < 0);
+});
+
+test("a provider-owned request keeps its prompt out of the parts and names the residual", () => {
+	const prompt = system("You are a careful assistant.", ["bash", "read"]);
+	const messages = [user("hello"), providerAssistant("hi", 66_298, 367_149)];
+	const measured = { tokens: 66_298, window: 1_048_576, percent: 6.3 };
+	const owned = computeContextBreakdown({ system: prompt, messages, usage: measured, providerOwned: true, now: at });
+	assert.equal(owned.parts.system, 0, "pi's prompt is not what the provider's request carried");
+	assert.equal(owned.parts.tools, 0, "the provider declares its own tools");
+	assert.equal(owned.parts.user, estimateTokens(messages[0]));
+	assert.equal(owned.parts.assistant, estimateTokens(messages[1]));
+	assert.equal(owned.providerOwned, true);
+	assert.equal(owned.unattributed, 66_298 - owned.parts.user - owned.parts.assistant, "the provider's own prompt is the residual");
+
+	const pi = computeContextBreakdown({ system: prompt, messages, usage: measured, now: at });
+	assert.ok(pi.parts.system > 0, "a request pi builds carries its prompt");
+	assert.equal(pi.providerOwned, false);
+	assert.equal(breakdownProjection(owned).providerOwned, true, "the phone is told which kind of request it is");
+	assert.equal(breakdownProjection(pi).providerOwned, undefined, "an ordinary request adds no field to the wire");
+});
+
+test("a system message inside the projection is left out when the provider owns the request", () => {
+	const messages = [{ ...system("injected prompt"), timestamp: at } as AgentMessage, user("hello")];
+	assert.ok(computeContextBreakdown({ messages, now: at }).parts.system > 0);
+	assert.equal(computeContextBreakdown({ messages, providerOwned: true, now: at }).parts.system, 0);
+});
+
+test("context history reads a provider's own occupancy, not its billing total", () => {
+	const entries = [
+		messageEntry(providerAssistant("x", 65_906, 331_947)),
+		messageEntry(providerAssistant("y", null, 12_000)),
+		messageEntry(assistant("z", 20_000)),
+	];
+	assert.deepEqual(contextHistory(entries), [65_906, 20_000], "a null occupancy is no measurement, never the billing sum");
 });
 
 test("an unknown total stays unknown instead of becoming zero", () => {

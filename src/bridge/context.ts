@@ -1,7 +1,7 @@
 // Composition of a session's model context. The total stays pi's measurement;
 // every part is pi's own chars/4 estimate, so the residual is shown, never hidden.
-import { calculateContextTokens, DEFAULT_COMPACTION_SETTINGS, estimateTokens, type SessionEntry } from "@earendil-works/pi-coding-agent";
-import { CONTEXT_DETAIL_LARGEST, CONTEXT_DETAIL_OTHER, CONTEXT_DETAIL_SOURCES, CONTEXT_DETAIL_TOOLS, type ContextBreakdown, type ContextDetail, type ContextParts } from "../protocol/index.ts";
+import { DEFAULT_COMPACTION_SETTINGS, estimateTokens, type SessionEntry } from "@earendil-works/pi-coding-agent";
+import { CONTEXT_DETAIL_LARGEST, CONTEXT_DETAIL_OTHER, CONTEXT_DETAIL_SOURCES, CONTEXT_DETAIL_TOOLS, contextTokensOf, type ContextBreakdown, type ContextDetail, type ContextParts, type PiUsage } from "../protocol/index.ts";
 
 /**
  * pi's estimator shape. `AgentMessage` lives in pi-agent-core, which is nested inside
@@ -24,6 +24,12 @@ export interface BreakdownInput {
 	usage?: { tokens: number | null; window: number; percent: number | null };
 	/** From `pi.getSettings().compaction`. */
 	compaction?: { enabled?: boolean; reserveTokens?: number };
+	/**
+	 * True when the provider ran the request inside its own loop (an ACP server, for example). Pi's
+	 * system message and tool declarations are then not what the request carried, so they are left
+	 * out of the parts and fall into `unattributed` with the provider's own prompt and schemas.
+	 */
+	providerOwned?: boolean;
 	/** Context tokens of past requests, oldest first. */
 	history?: readonly number[];
 	now: number;
@@ -34,7 +40,7 @@ export function contextHistory(entries: readonly SessionEntry[]): number[] {
 	const history: number[] = [];
 	for (const entry of entries) {
 		if (entry.type !== "message" || entry.message.role !== "assistant") continue;
-		const tokens = calculateContextTokens(entry.message.usage);
+		const tokens = contextTokensOf(entry.message.usage as PiUsage | undefined);
 		if (tokens > 0) history.push(tokens);
 	}
 	return history.slice(-HISTORY_LIMIT);
@@ -147,7 +153,7 @@ function contextDetail(input: BreakdownInput, parts: ContextParts): ContextDetai
 				break;
 		}
 	}
-	const tools = (input.system?.toolsAdded ?? []) as { name?: unknown }[];
+	const tools = (input.providerOwned ? [] : (input.system?.toolsAdded ?? [])) as { name?: unknown }[];
 	const schemaShares = apportion(parts.tools, tools.map((tool) => JSON.stringify(tool).length));
 	const [text, thinking, toolCalls] = apportion(parts.assistant, assistant);
 	const recency = { recent: 0, middle: 0, older: 0 };
@@ -171,7 +177,7 @@ export function computeContextBreakdown(input: BreakdownInput): ContextBreakdown
 	const counts = { user: 0, assistant: 0, toolResults: 0, injected: 0, imageBlocks: 0 };
 	let imageTokens = 0;
 
-	if (input.system) {
+	if (input.system && !input.providerOwned) {
 		const [text, tools] = systemParts(input.system);
 		parts.system = text;
 		parts.tools = tools;
@@ -181,7 +187,8 @@ export function computeContextBreakdown(input: BreakdownInput): ContextBreakdown
 		const tokens = estimateTokens(message);
 		switch (message.role) {
 			case "system":
-				parts.system += tokens;
+				// A provider that owns its loop never receives Pi's prompt, so it does not fill the request.
+				if (!input.providerOwned) parts.system += tokens;
 				break;
 			case "custom":
 				parts.injected += tokens;
@@ -225,6 +232,7 @@ export function computeContextBreakdown(input: BreakdownInput): ContextBreakdown
 		compactAt: input.usage && enabled ? Math.max(0, input.usage.window - reserve) : null,
 		history: [...(input.history ?? [])].slice(-HISTORY_LIMIT),
 		detail: contextDetail(input, parts),
+		providerOwned: input.providerOwned === true,
 		at: input.now,
 	};
 }
