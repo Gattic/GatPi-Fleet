@@ -8,7 +8,7 @@ import type { GpuSummary } from "../../../relay/protocol.ts";
 import { gauge, sparkline } from "../charts.ts";
 import { fit, fitRight, fmtBytes, fmtCost, fmtDuration, oneLine } from "../format.ts";
 import { flow } from "../layout.ts";
-import { levelColor, theme } from "../theme.ts";
+import { levelColor, type Paint, theme } from "../theme.ts";
 import { FIELD_WIDTH, field, type ViewContext } from "./shared.ts";
 
 const INDENT = " ".repeat(FIELD_WIDTH);
@@ -16,6 +16,10 @@ const INDENT = " ".repeat(FIELD_WIDTH);
 const TREND_SAMPLES = 75;
 const TREND_WIDTH = 5;
 const GAUGE_WIDTH = 6;
+/** A gauge under its name in a grid without figures: as wide as beside a figure while the grid has the room, widest first. */
+const NAMED_GAUGE_WIDTHS = [GAUGE_WIDTH, 5, 4] as const;
+/** A gauge under its initial. */
+const INITIAL_GAUGE_WIDTH = 3;
 
 /** A remote host's link for pickers: online (and which machine), connecting, or offline and why. */
 export function hostStatusText(remote: RemoteHost, now: number): string {
@@ -98,14 +102,11 @@ function share(used: number, total: number): number {
 	return total > 0 ? used / total : 0;
 }
 
-/** A figure that turns amber and red as it fills, and stays plain below that. */
-function pressure(fraction: number, text: string): string {
-	return fraction >= 0.6 ? levelColor(fraction)(text) : theme.text(text);
-}
-
 /**
- * How much a cell says. Memory is in every tier, and so are GPU use and GPU memory for a machine with a GPU:
- * 1 has trends and gauges, 2 gauges, 3 the figures alone, 4 only how full memory is (`m`), how busy the GPU (`g`) and how full its memory (`v`).
+ * How much a cell says. Memory is in every tier, and so are GPU use and GPU memory for a machine with a GPU.
+ * Only 1 has figures, beside its trends and gauges: among more machines than it has room for, figures bury the names, and the hosts table has them all.
+ * 2 is a gauge each for CPU, memory, GPU use and GPU memory (`vram`), 3 the same without CPU, 4 those three shorter and under their initials (`m`, `g`, `v`).
+ * How busy is drawn in the accent and how full in the color of its level, so that what stands out is what is running out.
  */
 type Tier = 1 | 2 | 3 | 4;
 
@@ -118,13 +119,14 @@ interface Part {
 
 interface Cell {
 	head: string;
-	/** An online machine's figures, aligned with those of the cells above and below. */
+	/** An online machine's gauges and figures, aligned with those of the cells above and below. */
 	parts: Part[];
 	/** Any other machine: its link in the `room` the column leaves after the name. */
 	note?: (room: number) => string;
 }
 
-function cell(machine: Machine, now: number, tier: Tier): Cell {
+/** `gaugeWidth` is that of a gauge under its name. */
+function cell(machine: Machine, now: number, tier: Tier, gaugeWidth: number = GAUGE_WIDTH): Cell {
 	if (machine.link === "connecting") return { head: `${theme.dim("…")} ${theme.muted(machine.name)}`, parts: [], note: () => theme.dim("connecting") };
 	if (machine.link === "offline") {
 		const short = `offline ${fmtDuration(now - (machine.since ?? now))}`;
@@ -137,22 +139,18 @@ function cell(machine: Machine, now: number, tier: Tier): Cell {
 	const mem = share(host.memUsed, host.memTotal);
 	const gpu = machine.gpu;
 	const gpuMem = gpu ? share(gpu.memUsed, gpu.memTotal) : 0;
-	const cpu = theme.muted(percent(host.cpu));
 	const parts: Part[] = [];
 	if (tier === 1) {
 		const wide = 2;
-		parts.push({ text: `${theme.muted("cpu")} ${sparkline(machine.cpuTrend, TREND_WIDTH, 1)}`, gap: wide }, { text: cpu, gap: 1, right: true });
-		parts.push({ text: `${theme.muted("mem")} ${gauge(mem, GAUGE_WIDTH)}`, gap: wide }, { text: sizePair(host.memUsed, host.memTotal), gap: 1, right: true });
+		parts.push({ text: `${theme.muted("cpu")} ${sparkline(machine.cpuTrend, TREND_WIDTH, 1)}`, gap: wide }, { text: theme.muted(percent(host.cpu)), gap: 1, right: true });
+		parts.push({ text: `${theme.muted("mem")} ${gauge(mem, gaugeWidth)}`, gap: wide }, { text: sizePair(host.memUsed, host.memTotal), gap: 1, right: true });
 		if (gpu) parts.push({ text: `${theme.muted("gpu")} ${sparkline(machine.gpuTrend, TREND_WIDTH, 1)}`, gap: wide }, { text: theme.text(percent(gpu.utilization)), gap: 1, right: true }, { text: sizePair(gpu.memUsed, gpu.memTotal), gap: 1, right: true });
-	} else if (tier === 2) {
-		parts.push({ text: cpu, gap: 1, right: true }, { text: gauge(mem, GAUGE_WIDTH), gap: 1 }, { text: sizePair(host.memUsed, host.memTotal), gap: 1, right: true });
-		if (gpu) parts.push({ text: `${theme.muted("gpu")} ${theme.text(percent(gpu.utilization))}`, gap: 1, right: true }, { text: sizePair(gpu.memUsed, gpu.memTotal), gap: 1, right: true });
-	} else if (tier === 3) {
-		parts.push({ text: cpu, gap: 1, right: true }, { text: fullness(host.memUsed, host.memTotal), gap: 1, right: true });
-		if (gpu) parts.push({ text: `${theme.muted("g")}${theme.text(percent(gpu.utilization))}`, gap: 1, right: true }, { text: fullness(gpu.memUsed, gpu.memTotal), gap: 1, right: true });
 	} else {
-		parts.push({ text: `${theme.muted("m")}${pressure(mem, percent(mem))}`, gap: 1, right: true });
-		if (gpu) parts.push({ text: `${theme.muted("g")}${theme.text(percent(gpu.utilization))}`, gap: 1, right: true }, { text: `${theme.muted("v")}${pressure(gpuMem, percent(gpuMem))}`, gap: 1, right: true });
+		const meter = (name: string, fraction: number, paint?: Paint): Part =>
+			tier === 4 ? { text: `${theme.muted(name[0])}${gauge(fraction, INITIAL_GAUGE_WIDTH, paint)}`, gap: 1 } : { text: `${theme.muted(name)} ${gauge(fraction, gaugeWidth, paint)}`, gap: 2 };
+		if (tier === 2) parts.push(meter("cpu", host.cpu, theme.accent));
+		parts.push(meter("mem", mem));
+		if (gpu) parts.push(meter("gpu", gpu.utilization, theme.accent), meter("vram", gpuMem));
 	}
 	return { head, parts };
 }
@@ -206,8 +204,14 @@ function gridWithin(cells: readonly Cell[], width: number, gap: number, maxRows:
 	return undefined;
 }
 
-/** Richest first: two rows for anything, and a third before the sizes go. */
-const GRID_STEPS: readonly (readonly [tier: Tier, rows: number])[] = [[1, 2], [2, 2], [3, 2], [3, 3], [4, 3]];
+/** Richest first: two rows for anything. Gauges shorten before CPU goes, and take a third row before they lose their names. */
+const GRID_STEPS: readonly (readonly [tier: Tier, rows: number, gaugeWidth?: number])[] = [
+	[1, 2],
+	...NAMED_GAUGE_WIDTHS.map((width) => [2, 2, width] as const),
+	...NAMED_GAUGE_WIDTHS.map((width) => [3, 2, width] as const),
+	...NAMED_GAUGE_WIDTHS.map((width) => [3, 3, width] as const),
+	[4, 3],
+];
 /** Spaces between two cells of a row. */
 const GRID_GAP: Record<Tier, number> = { 1: 4, 2: 3, 3: 3, 4: 2 };
 
@@ -220,8 +224,8 @@ function loose(entry: Cell): string {
 let drawn: { inputs: unknown[]; lines: string[] } | undefined;
 
 /**
- * One cell per machine. Space takes trends, gauges and sizes in that order, then the alignment of the cells;
- * it never takes a machine's memory figure, so many machines on a narrow terminal take the rows they need.
+ * One cell per machine. Space takes figures and trends, then CPU, then the gauges' names and length, then the alignment of the cells;
+ * it never takes a machine's memory gauge, so many machines on a narrow terminal take the rows they need.
  */
 export function hostGrid(ctx: ViewContext, width: number): string[] {
 	// A sample replaces the objects it changes; an offline host's time shows seconds.
@@ -231,8 +235,8 @@ export function hostGrid(ctx: ViewContext, width: number): string[] {
 	const all = machines(ctx);
 	const room = Math.max(1, width - FIELD_WIDTH);
 	let grid: string[] | undefined;
-	for (const [tier, rows] of GRID_STEPS) {
-		grid = gridWithin(all.map((machine) => cell(machine, ctx.now, tier)), room, GRID_GAP[tier], rows);
+	for (const [tier, rows, gaugeWidth] of GRID_STEPS) {
+		grid = gridWithin(all.map((machine) => cell(machine, ctx.now, tier, gaugeWidth)), room, GRID_GAP[tier], rows);
 		if (grid) break;
 	}
 	grid ??= flow(all.map((machine) => loose(cell(machine, ctx.now, 4))), room, GRID_GAP[4]);
@@ -249,7 +253,7 @@ function count(value: number, paint: (text: string) => string, glyph: string): s
 /** Width from which the hosts table has all of its columns. */
 const TABLE_FULL_WIDTH = 96;
 
-/** Every machine with everything known about it: where the sizes are read when the grid is tight. A narrow table keeps link, CPU, memory, GPU and sessions. */
+/** Every machine with everything known about it: where the figures are read when the grid has only gauges. A narrow table keeps link, CPU, memory, GPU and sessions. */
 export function hostsTable(ctx: ViewContext, width: number): string[] {
 	const all = machines(ctx);
 	const full = width >= TABLE_FULL_WIDTH;
