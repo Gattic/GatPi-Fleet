@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { sessionDirName } from "../src/manager/actions/sessions.ts";
 import { dismissalName } from "../src/manager/dismissals.ts";
 import { WorkMonitor } from "../src/manager/jobs/monitor.ts";
+import { MemoryMonitor } from "../src/manager/memory/monitor.ts";
 import { Store } from "../src/manager/model/store.ts";
 import { UncertainCommandError } from "../src/manager/collectors/bridges.ts";
 import { type HostStatus, RemoteHost, type RemoteEvents } from "../src/manager/remote/host.ts";
@@ -131,6 +132,38 @@ test("a remote host's bridges, samples, listings and commands go through the rel
 	await until(() => monitor.recordsOf("box", project).length === 1 && monitor.log(target).text);
 	assert.deepEqual(monitor.recordsOf("box", project).map((record) => [record.name, record.exitCode]), [["remote-build", 2]]);
 	assert.equal(monitor.log(target).text, "compiling\nerror: boom\n");
+
+	// The host's memories of a project: found and recalled there like this machine's, and of no directory pi has not run in.
+	const remembered = (id: string, type: string, title: string, content: string) => ({
+		id, type, title, content, kind: "memory", tags: [], symbols: [], paths: [], createdAt: Date.now() - 60_000, updatedAt: Date.now() - 60_000, lastAccessedAt: Date.now() - 60_000, expiresAt: null,
+		confidence: 0.8, verification: "verified", provenance: { source: "user" }, usageFrequency: 0, architectureWeight: 0.5, speculative: false,
+	});
+	const memoryFile = { version: 1, entries: [remembered("mem_1", "semantic", "Relay protocol", "A change to the relay\x1b[2J messages bumps its version."), remembered("mem_2", "episodic", "Debugging attempt", "The gateway refused an old device token.")] };
+	for (const directory of [project, root]) {
+		mkdirSync(join(directory, ".pi", "cognitive-automation"), { recursive: true });
+		writeFileSync(join(directory, ".pi", "cognitive-automation", "cognitive-memory.json"), JSON.stringify(memoryFile));
+	}
+	const finding = { mode: "find", text: "relay", filters: {}, sort: "newest", offset: 0, limit: 10 } as const;
+	const found = await remote.request("memories", { cwd: project, query: finding });
+	assert.deepEqual([found.total, found.matched, found.rows.map((row) => [row.title, row.content])], [2, 1, [["Relay protocol", "A change to the relay messages bumps its version."]]]);
+	assert.deepEqual(found.facets.type, [{ value: "semantic", count: 1 }]);
+	const recalled = await remote.request("memories", { cwd: project, query: { mode: "recall", text: "why did the gateway refuse the token", scope: "command" } });
+	assert.deepEqual(recalled.rows.map((row) => [row.title, row.factors!.semantic > 0]), [["Relay protocol", false], ["Debugging attempt", true]], "scored by the host as its sessions score them: a verified note outranks a turn that shares the prompt's words");
+	assert.ok(recalled.rows[0].score! > recalled.rows[1].score! && recalled.rows[1].score! > 0);
+	await assert.rejects(remote.request("memories", { cwd: root, query: finding }), /pi has not run in this project on this host/, "a relay is not a way to read other directories");
+	await assert.rejects(remote.request("memories", { cwd: "project", query: finding }), /pi has not run in this project on this host/);
+	const memories = new MemoryMonitor(new Map([["box", remote]]));
+	const remoteProject = { host: "box", cwd: project };
+	memories.poll(Date.now(), remoteProject, finding);
+	assert.deepEqual(memories.view(remoteProject), { page: undefined, pending: true, error: undefined }, "the answer is on its way");
+	assert.deepEqual((await until(() => memories.view(remoteProject).page)).rows.map((row) => row.id), ["mem_1"]);
+	assert.equal(memories.view(remoteProject).pending, false);
+	// Another list keeps the rows in view until the host answers; a recall does not pass a list off as recalled.
+	memories.poll(Date.now(), remoteProject, { ...finding, text: "gateway" });
+	assert.deepEqual([memories.view(remoteProject).page?.rows.map((row) => row.id), memories.view(remoteProject).pending], [["mem_1"], true]);
+	memories.poll(Date.now(), remoteProject, { mode: "recall", text: "relay", scope: "command" });
+	assert.deepEqual(memories.view(remoteProject), { page: undefined, pending: true, error: undefined });
+	assert.deepEqual((await until(() => memories.view(remoteProject).page)).rows.map((row) => typeof row.score), ["number", "number"]);
 
 	const journal = new RecoveryJournal(agent, () => "old-boot:1");
 	journal.track({ ...state, instanceId: "crashed-before-update" });

@@ -1,0 +1,3548 @@
+{
+	"harness": "6815937",
+	"now": 1768490580000,
+	"memory": {
+		"version": 1,
+		"savedAt": 1768490580000,
+		"lastConsolidatedAt": 0,
+		"entries": [
+			{
+				"id": "mem_strategic_d503bd1",
+				"type": "strategic",
+				"title": "User objective",
+				"content": "Add a Memories page to the dashboard: search, filter and sort the memories of a project, and recall them as a session would.",
+				"kind": "memory",
+				"tags": [
+					"objective"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768489380000,
+				"updatedAt": 1768489380000,
+				"lastAccessedAt": 1768489440000,
+				"expiresAt": null,
+				"confidence": 0.58,
+				"verification": "inferred",
+				"provenance": {
+					"source": "pi-input"
+				},
+				"usageFrequency": 1,
+				"architectureWeight": 0.37,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_strategic_76ebb2bc",
+				"type": "strategic",
+				"title": "User objective",
+				"content": "Update the relay on every host without restarting the sessions that are running there.",
+				"kind": "memory",
+				"tags": [
+					"objective"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768479780000,
+				"updatedAt": 1768479780000,
+				"lastAccessedAt": 1768483380000,
+				"expiresAt": null,
+				"confidence": 0.58,
+				"verification": "inferred",
+				"provenance": {
+					"source": "pi-input"
+				},
+				"usageFrequency": 6,
+				"architectureWeight": 0.37,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_strategic_ed3764f0",
+				"type": "strategic",
+				"title": "User objective",
+				"content": "Build the Android app and install it on the connected phone.",
+				"kind": "memory",
+				"tags": [
+					"objective"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768472580000,
+				"updatedAt": 1768472580000,
+				"lastAccessedAt": 1768476180000,
+				"expiresAt": null,
+				"confidence": 0.58,
+				"verification": "inferred",
+				"provenance": {
+					"source": "pi-input"
+				},
+				"usageFrequency": 3,
+				"architectureWeight": 0.37,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_strategic_d45926c1",
+				"type": "strategic",
+				"title": "Performance budget",
+				"content": "The dashboard must stay under two percent of a core and 150 MB. Measure before and after every change to the render loop.",
+				"kind": "memory",
+				"tags": [
+					"performance",
+					"maintainability"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1765898580000,
+				"updatedAt": 1765898580000,
+				"lastAccessedAt": 1768317780000,
+				"expiresAt": null,
+				"confidence": 0.9,
+				"verification": "verified",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 41,
+				"architectureWeight": 1,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_semantic_49dd897f",
+				"type": "semantic",
+				"title": "Relay protocol",
+				"content": "The dashboard talks to a remote host through pi-dash-relay over ssh stdio. Any change to its messages bumps RELAY_VERSION, and a host on another version is refused until pi-dash-host add updates it.",
+				"kind": "memory",
+				"tags": [
+					"architecture",
+					"api",
+					"contract"
+				],
+				"symbols": [
+					"RELAY_VERSION"
+				],
+				"paths": [
+					"src/relay/protocol.ts",
+					"src/relay/main.ts"
+				],
+				"createdAt": 1767453780000,
+				"updatedAt": 1767453780000,
+				"lastAccessedAt": 1768479780000,
+				"expiresAt": null,
+				"confidence": 0.92,
+				"verification": "verified",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 57,
+				"architectureWeight": 0.9299999999999999,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_semantic_88925aaa",
+				"type": "semantic",
+				"title": "Gateway security invariant",
+				"content": "Every gateway route requires a paired device token over TLS. There is no shell endpoint and no unauthenticated route; project paths supplied by a client are never executed.",
+				"kind": "memory",
+				"tags": [
+					"security",
+					"invariant"
+				],
+				"symbols": [],
+				"paths": [
+					"src/server/gateway.ts"
+				],
+				"createdAt": 1764602580000,
+				"updatedAt": 1764602580000,
+				"lastAccessedAt": 1767972180000,
+				"expiresAt": null,
+				"confidence": 0.95,
+				"verification": "verified",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 22,
+				"architectureWeight": 0.9299999999999999,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_semantic_12e880f0",
+				"type": "semantic",
+				"title": "Reasoning runtime architecture",
+				"content": "Model-side reasoning via src/reasoning-runtime.js is canonical. Obsolete internal role-orchestration error records should not be used as context.",
+				"kind": "memory",
+				"tags": [
+					"architecture",
+					"reasoning-runtime"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1763306580000,
+				"updatedAt": 1763306580000,
+				"lastAccessedAt": 1768489380000,
+				"expiresAt": null,
+				"confidence": 0.95,
+				"verification": "verified",
+				"provenance": {
+					"source": "reasoning-cleanup"
+				},
+				"usageFrequency": 572,
+				"architectureWeight": 0.9299999999999999,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_semantic_b454cb9",
+				"type": "semantic",
+				"title": "Planned: memory search index",
+				"content": "A full text index of the project memories might replace the linear scan once a project holds tens of thousands of entries.",
+				"kind": "memory",
+				"tags": [
+					"architecture"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768317780000,
+				"updatedAt": 1768317780000,
+				"lastAccessedAt": 1768317780000,
+				"expiresAt": null,
+				"confidence": 0.4,
+				"verification": "speculative",
+				"provenance": {
+					"source": "pi-input"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 0.9299999999999999,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": true,
+				"metadata": {}
+			},
+			{
+				"id": "mem_semantic_6051af8b",
+				"type": "semantic",
+				"title": "Session table layout",
+				"content": "The session table is pinned by test/pins.test.ts and may not change without regenerating its frames.",
+				"kind": "memory",
+				"tags": [
+					"convention"
+				],
+				"symbols": [],
+				"paths": [
+					"test/pins.test.ts"
+				],
+				"createdAt": 1751210580000,
+				"updatedAt": 1751210580000,
+				"lastAccessedAt": 1755530580000,
+				"expiresAt": null,
+				"confidence": 0.7,
+				"verification": "stale",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 2,
+				"architectureWeight": 0.9299999999999999,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_semantic_fccb7f5a",
+				"type": "semantic",
+				"title": "Screenshot fonts",
+				"content": "The README screenshots need the Source Code Pro font; another font moves the pixels.",
+				"kind": "memory",
+				"tags": [
+					"convention"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1766762580000,
+				"updatedAt": 1766762580000,
+				"lastAccessedAt": 1766762580000,
+				"expiresAt": null,
+				"confidence": 0.8,
+				"verification": "reviewed",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 0.9299999999999999,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_semantic_b63a70b",
+				"type": "semantic",
+				"title": "Temporary: gateway address",
+				"content": "The phone gateway answers on 192.168.2.81 while the VPN is down.",
+				"kind": "memory",
+				"tags": [
+					"dependency"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1767712980000,
+				"updatedAt": 1767712980000,
+				"lastAccessedAt": 1767799380000,
+				"expiresAt": 1768317780000,
+				"confidence": 0.8,
+				"verification": "corroborated",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 4,
+				"architectureWeight": 0.9299999999999999,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_semantic_fd15935c",
+				"type": "semantic",
+				"title": "Temporary: release freeze",
+				"content": "No relay version bump until the fleet migration is finished.",
+				"kind": "memory",
+				"tags": [
+					"contract"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768404180000,
+				"updatedAt": 1768404180000,
+				"lastAccessedAt": 1768404180000,
+				"expiresAt": 1768922580000,
+				"confidence": 0.8,
+				"verification": "corroborated",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 0.9299999999999999,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_procedural_8377532a",
+				"type": "procedural",
+				"title": "Release checklist",
+				"content": "Run npm run check and npm test, then npm run check:android. Merge the feature branch with --no-ff, push main, and update every host with pi-dash-host add.",
+				"kind": "memory",
+				"tags": [
+					"workflow"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1767799380000,
+				"updatedAt": 1767799380000,
+				"lastAccessedAt": 1768404180000,
+				"expiresAt": null,
+				"confidence": 0.85,
+				"verification": "corroborated",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 11,
+				"architectureWeight": 0.25,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_procedural_509be858",
+				"type": "procedural",
+				"title": "Android install",
+				"content": "cd android && ./gradlew assembleDebug, then adb install -r app/build/outputs/apk/debug/app-debug.apk on the connected phone. The pairing survives an in-place update.",
+				"kind": "memory",
+				"tags": [
+					"workflow"
+				],
+				"symbols": [],
+				"paths": [
+					"android/app/build.gradle.kts"
+				],
+				"createdAt": 1768476180000,
+				"updatedAt": 1768476180000,
+				"lastAccessedAt": 1768476180000,
+				"expiresAt": null,
+				"confidence": 0.8,
+				"verification": "verified",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 2,
+				"architectureWeight": 0.25,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_procedural_ec793ed2",
+				"type": "procedural",
+				"title": "Automatic verification completed",
+				"content": "npm run check and npm test passed after the host header gauges change: 334 tests, 0 failures.",
+				"kind": "memory",
+				"tags": [
+					"verification"
+				],
+				"symbols": [],
+				"paths": [
+					"src/dashboard/ui/views/hosts.ts"
+				],
+				"createdAt": 1768468980000,
+				"updatedAt": 1768468980000,
+				"lastAccessedAt": 1768472580000,
+				"expiresAt": null,
+				"confidence": 0.8,
+				"verification": "verified",
+				"provenance": {
+					"source": "verification-adapter"
+				},
+				"usageFrequency": 1,
+				"architectureWeight": 0.25,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_procedural_23387ca8",
+				"type": "procedural",
+				"title": "Automatic verification failed",
+				"content": "npm test failed: the relay test timed out waiting for the hello of a relay on another version.",
+				"kind": "memory",
+				"tags": [
+					"verification"
+				],
+				"symbols": [],
+				"paths": [
+					"test/relay.test.ts"
+				],
+				"createdAt": 1768317780000,
+				"updatedAt": 1768317780000,
+				"lastAccessedAt": 1768317780000,
+				"expiresAt": null,
+				"confidence": 0.7,
+				"verification": "corroborated",
+				"provenance": {
+					"source": "verification-adapter"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 0.25,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_episodic_882d07ad",
+				"type": "episodic",
+				"title": "File changed: src/relay/protocol.ts",
+				"content": "src/relay/protocol.ts changed: the memories request was added and RELAY_VERSION went from 8 to 9.",
+				"kind": "memory",
+				"tags": [
+					"file-change"
+				],
+				"symbols": [],
+				"paths": [
+					"src/relay/protocol.ts"
+				],
+				"createdAt": 1768488780000,
+				"updatedAt": 1768488780000,
+				"lastAccessedAt": 1768488780000,
+				"expiresAt": null,
+				"confidence": 0.62,
+				"verification": "corroborated",
+				"provenance": {
+					"source": "anchoring-adapter"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 0.25,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_episodic_d3446226",
+				"type": "episodic",
+				"title": "File changed: src/dashboard/ui/app.ts",
+				"content": "src/dashboard/ui/app.ts changed: a seventh page and its tab key.",
+				"kind": "memory",
+				"tags": [
+					"file-change"
+				],
+				"symbols": [],
+				"paths": [
+					"src/dashboard/ui/app.ts"
+				],
+				"createdAt": 1768489080000,
+				"updatedAt": 1768489080000,
+				"lastAccessedAt": 1768489080000,
+				"expiresAt": null,
+				"confidence": 0.62,
+				"verification": "corroborated",
+				"provenance": {
+					"source": "anchoring-adapter"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 0.25,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_episodic_ffb7530",
+				"type": "episodic",
+				"title": "Debugging attempt",
+				"content": "The memories page showed nothing for a remote project because its relay refused a directory without a session; listing the project first fixed it.",
+				"kind": "memory",
+				"tags": [
+					"debugging"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768483380000,
+				"updatedAt": 1768483380000,
+				"lastAccessedAt": 1768486980000,
+				"expiresAt": null,
+				"confidence": 0.6,
+				"verification": "inferred",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 1,
+				"architectureWeight": 0.25,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_episodic_239884bf",
+				"type": "episodic",
+				"title": "Debugging attempt",
+				"content": "A recall of the same prompt ranked two objectives equally; the newer one comes first.",
+				"kind": "memory",
+				"tags": [
+					"debugging"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1767712980000,
+				"updatedAt": 1767712980000,
+				"lastAccessedAt": 1767712980000,
+				"expiresAt": null,
+				"confidence": 0.6,
+				"verification": "inferred",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 0.25,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_episodic_e764b448",
+				"type": "episodic",
+				"title": "Assistant turn",
+				"content": "Assistant response metadata; sha256=fa9b34634d39f24810bf9aeaddd76d2b04e65b6b871b3bf1f3e4a48bf9478af1; chars=78; lines=1; bytes=78",
+				"kind": "memory",
+				"tags": [
+					"assistant-turn"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768490160000,
+				"updatedAt": 1768490160000,
+				"lastAccessedAt": 1768490220000,
+				"expiresAt": null,
+				"confidence": 0.45,
+				"verification": "inferred",
+				"provenance": {
+					"source": "pi-message"
+				},
+				"usageFrequency": 1,
+				"architectureWeight": 0.25,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_episodic_e552bfc2",
+				"type": "episodic",
+				"title": "Assistant turn",
+				"content": "Assistant response metadata; sha256=47490114eba796a1bbf5ad6e862229bfbaa2645946f4d61651df1278989c02b9; chars=78; lines=1; bytes=78",
+				"kind": "memory",
+				"tags": [
+					"assistant-turn"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768489740000,
+				"updatedAt": 1768489740000,
+				"lastAccessedAt": 1768489740000,
+				"expiresAt": null,
+				"confidence": 0.45,
+				"verification": "inferred",
+				"provenance": {
+					"source": "pi-message"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 0.25,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_episodic_933945a9",
+				"type": "episodic",
+				"title": "Assistant turn",
+				"content": "Assistant response metadata; sha256=b112c2468f5b4d4ce469f311714702969381559718b287b41ebe55dd2397af8f; chars=78; lines=1; bytes=78",
+				"kind": "memory",
+				"tags": [
+					"assistant-turn"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768489320000,
+				"updatedAt": 1768489320000,
+				"lastAccessedAt": 1768489320000,
+				"expiresAt": null,
+				"confidence": 0.45,
+				"verification": "inferred",
+				"provenance": {
+					"source": "pi-message"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 0.25,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_episodic_bc5b431c",
+				"type": "episodic",
+				"title": "Assistant turn",
+				"content": "Assistant response metadata; sha256=a7811f9d2339488ade3d86d65050ce454e97e7a2daa87e619953d7c4d8f912b9; chars=78; lines=1; bytes=78",
+				"kind": "memory",
+				"tags": [
+					"assistant-turn"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768488900000,
+				"updatedAt": 1768488900000,
+				"lastAccessedAt": 1768489140000,
+				"expiresAt": null,
+				"confidence": 0.45,
+				"verification": "inferred",
+				"provenance": {
+					"source": "pi-message"
+				},
+				"usageFrequency": 1,
+				"architectureWeight": 0.25,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_episodic_9ca2bd7b",
+				"type": "episodic",
+				"title": "Assistant turn",
+				"content": "Assistant response metadata; sha256=83217f9ff9054ee98d01bffe12f2b56a179f720a58e3fc3d83c58b3a5a9263ad; chars=78; lines=1; bytes=78",
+				"kind": "memory",
+				"tags": [
+					"assistant-turn"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768488480000,
+				"updatedAt": 1768488480000,
+				"lastAccessedAt": 1768488480000,
+				"expiresAt": null,
+				"confidence": 0.45,
+				"verification": "inferred",
+				"provenance": {
+					"source": "pi-message"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 0.25,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_episodic_fb1875d9",
+				"type": "episodic",
+				"title": "Assistant turn",
+				"content": "Assistant response metadata; sha256=49ac895838a9028bb8391f312eaff110b4c8e5260e7f8e9603d16198b3a99e92; chars=78; lines=1; bytes=78",
+				"kind": "memory",
+				"tags": [
+					"assistant-turn"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768488060000,
+				"updatedAt": 1768488060000,
+				"lastAccessedAt": 1768488060000,
+				"expiresAt": null,
+				"confidence": 0.45,
+				"verification": "inferred",
+				"provenance": {
+					"source": "pi-message"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 0.25,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_episodic_e3dc3a54",
+				"type": "episodic",
+				"title": "Assistant turn",
+				"content": "Assistant response metadata; sha256=9051a3c2e5f4190f66994c463d53c33f8a41703721256ec9a3e10ec48f74a454; chars=78; lines=1; bytes=78",
+				"kind": "memory",
+				"tags": [
+					"assistant-turn"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768487640000,
+				"updatedAt": 1768487640000,
+				"lastAccessedAt": 1768488060000,
+				"expiresAt": null,
+				"confidence": 0.45,
+				"verification": "inferred",
+				"provenance": {
+					"source": "pi-message"
+				},
+				"usageFrequency": 1,
+				"architectureWeight": 0.25,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_episodic_1e7a9d3b",
+				"type": "episodic",
+				"title": "Assistant turn",
+				"content": "Assistant response metadata; sha256=ae1c0a2a91501da8cf31c77ff95955ea3f00feec6ab37a17bbdcaa00ef93a58a; chars=78; lines=1; bytes=78",
+				"kind": "memory",
+				"tags": [
+					"assistant-turn"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768487220000,
+				"updatedAt": 1768487220000,
+				"lastAccessedAt": 1768487220000,
+				"expiresAt": null,
+				"confidence": 0.45,
+				"verification": "inferred",
+				"provenance": {
+					"source": "pi-message"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 0.25,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_episodic_73886bef",
+				"type": "episodic",
+				"title": "Assistant turn",
+				"content": "Assistant response metadata; sha256=cdf3a2b7b0ce824bcec38d7cf3ce723716d7550ddab2cb39a8b5e010d03044c2; chars=78; lines=1; bytes=78",
+				"kind": "memory",
+				"tags": [
+					"assistant-turn"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768486800000,
+				"updatedAt": 1768486800000,
+				"lastAccessedAt": 1768486800000,
+				"expiresAt": null,
+				"confidence": 0.45,
+				"verification": "inferred",
+				"provenance": {
+					"source": "pi-message"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 0.25,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_episodic_427b1a22",
+				"type": "episodic",
+				"title": "Assistant turn",
+				"content": "Assistant response metadata; sha256=4909576607f4e39ca57930bbbcea9cb92d9c0a2e33cee80f5530c3d927e8469d; chars=80; lines=1; bytes=80",
+				"kind": "memory",
+				"tags": [
+					"assistant-turn"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768486380000,
+				"updatedAt": 1768486380000,
+				"lastAccessedAt": 1768486980000,
+				"expiresAt": null,
+				"confidence": 0.45,
+				"verification": "inferred",
+				"provenance": {
+					"source": "pi-message"
+				},
+				"usageFrequency": 1,
+				"architectureWeight": 0.25,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_episodic_788d9448",
+				"type": "episodic",
+				"title": "Assistant turn",
+				"content": "Assistant response metadata; sha256=13cd161eaea4196dbd58d5fd9ecf36c69ec36d5f5edef2a58133dbfc5d7b61d6; chars=80; lines=1; bytes=80",
+				"kind": "memory",
+				"tags": [
+					"assistant-turn"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768485960000,
+				"updatedAt": 1768485960000,
+				"lastAccessedAt": 1768485960000,
+				"expiresAt": null,
+				"confidence": 0.45,
+				"verification": "inferred",
+				"provenance": {
+					"source": "pi-message"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 0.25,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_episodic_afbcb967",
+				"type": "episodic",
+				"title": "Assistant turn",
+				"content": "Assistant response metadata; sha256=eccb262a5ab7847a083803c53936b799075185f27d4b71129b47f53991b316b6; chars=80; lines=1; bytes=80",
+				"kind": "memory",
+				"tags": [
+					"assistant-turn"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768485540000,
+				"updatedAt": 1768485540000,
+				"lastAccessedAt": 1768485540000,
+				"expiresAt": null,
+				"confidence": 0.45,
+				"verification": "inferred",
+				"provenance": {
+					"source": "pi-message"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 0.25,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_episodic_bbef8d75",
+				"type": "episodic",
+				"title": "Assistant turn",
+				"content": "Assistant response metadata; sha256=424c447126237e97c8d5bd0fbf65d6233ac2e5884801423e8def8cb3c1ff0f8c; chars=80; lines=1; bytes=80",
+				"kind": "memory",
+				"tags": [
+					"assistant-turn"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768485120000,
+				"updatedAt": 1768485120000,
+				"lastAccessedAt": 1768485900000,
+				"expiresAt": null,
+				"confidence": 0.45,
+				"verification": "inferred",
+				"provenance": {
+					"source": "pi-message"
+				},
+				"usageFrequency": 1,
+				"architectureWeight": 0.25,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			},
+			{
+				"id": "mem_episodic_d9aea9a9",
+				"type": "episodic",
+				"title": "Assistant turn",
+				"content": "Assistant response metadata; sha256=d3dd4980e6025e54f7268f53a3099d3cd41056c22976b6087c5ff838273d9b06; chars=80; lines=1; bytes=80",
+				"kind": "memory",
+				"tags": [
+					"assistant-turn"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768484700000,
+				"updatedAt": 1768484700000,
+				"lastAccessedAt": 1768484700000,
+				"expiresAt": null,
+				"confidence": 0.45,
+				"verification": "inferred",
+				"provenance": {
+					"source": "pi-message"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 0.25,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			}
+		],
+		"audit": []
+	},
+	"cases": [
+		{
+			"scope": "turn",
+			"query": "Add a way to recall the memories of a project the same way a pi session would",
+			"candidates": 14,
+			"recalled": [
+				{
+					"id": "mem_strategic_d45926c1",
+					"score": 0.7104775494662574,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.8824969025845955,
+						"accessRecency": 0.991701292638876,
+						"confidence": 0.9,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.85,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_49dd897f",
+					"score": 0.6113254778206912,
+					"factors": {
+						"semantic": 0.06085806194501846,
+						"symbolic": 0.25,
+						"recency": 0.9048374180359595,
+						"accessRecency": 0.9989588756797245,
+						"confidence": 0.92,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_88925aaa",
+					"score": 0.6019540539351288,
+					"factors": {
+						"semantic": 0.06950480468569159,
+						"symbolic": 0.25,
+						"recency": 0.6872892787909721,
+						"accessRecency": 0.951229424500714,
+						"confidence": 0.95,
+						"verification": 1,
+						"usage": 0.9218795218514612,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_12e880f0",
+					"score": 0.5846111247889265,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.6065306597126334,
+						"accessRecency": 0.9998842659569603,
+						"confidence": 0.95,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_d503bd1",
+					"score": 0.5071952069002573,
+					"factors": {
+						"semantic": 0.44543540318737396,
+						"symbolic": 0.25,
+						"recency": 0.9999421313040873,
+						"accessRecency": 0.9999450246593475,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.20379504709050617,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_fd15935c",
+					"score": 0.48922499168399897,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.991701292638876,
+						"accessRecency": 0.991701292638876,
+						"confidence": 0.8,
+						"verification": 0.86,
+						"usage": 0,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_8377532a",
+					"score": 0.47971176644550356,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.8371284313607636,
+						"accessRecency": 0.9780228724846005,
+						"confidence": 0.85,
+						"verification": 0.86,
+						"usage": 0.7305976016521668,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_509be858",
+					"score": 0.44817235355690793,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9963031465471494,
+						"accessRecency": 0.9963031465471494,
+						"confidence": 0.8,
+						"verification": 1,
+						"usage": 0.3230075074711544,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_76ebb2bc",
+					"score": 0.44039890248644703,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9994793022768028,
+						"accessRecency": 0.9996528380524371,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.5721250285404937,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_ed3764f0",
+					"score": 0.4256371397348338,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9991323210956756,
+						"accessRecency": 0.9993057966262922,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.40759009418101233,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_fccb7f5a",
+					"score": 0.41447002103054914,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.846481724890614,
+						"accessRecency": 0.846481724890614,
+						"confidence": 0.8,
+						"verification": 0.5,
+						"usage": 0,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_6051af8b",
+					"score": 0.3403422096408253,
+					"factors": {
+						"semantic": 0.09245003270420485,
+						"symbolic": 0.25,
+						"recency": 0.18887560283756183,
+						"accessRecency": 0.2865047968601901,
+						"confidence": 0.7,
+						"verification": 0.18,
+						"usage": 0.3230075074711544,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				}
+			]
+		},
+		{
+			"scope": "turn",
+			"query": "Why is a host refused after a relay protocol change? Check RELAY_VERSION in src/relay/protocol.ts",
+			"candidates": 14,
+			"recalled": [
+				{
+					"id": "mem_strategic_d45926c1",
+					"score": 0.7438694979302543,
+					"factors": {
+						"semantic": 0.14907119849998599,
+						"symbolic": 0.25,
+						"recency": 0.8824969025845955,
+						"accessRecency": 0.991701292638876,
+						"confidence": 0.9,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.85,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_49dd897f",
+					"score": 0.7151355048705776,
+					"factors": {
+						"semantic": 0.404145188432738,
+						"symbolic": 0.25,
+						"recency": 0.9048374180359595,
+						"accessRecency": 0.9989588756797245,
+						"confidence": 0.92,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_12e880f0",
+					"score": 0.5846111247889265,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.6065306597126334,
+						"accessRecency": 0.9998842659569603,
+						"confidence": 0.95,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_88925aaa",
+					"score": 0.5809358009981755,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.6872892787909721,
+						"accessRecency": 0.951229424500714,
+						"confidence": 0.95,
+						"verification": 1,
+						"usage": 0.9218795218514612,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_fd15935c",
+					"score": 0.5168302085822594,
+					"factors": {
+						"semantic": 0.09128709291752768,
+						"symbolic": 0.25,
+						"recency": 0.991701292638876,
+						"accessRecency": 0.991701292638876,
+						"confidence": 0.8,
+						"verification": 0.86,
+						"usage": 0,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_8377532a",
+					"score": 0.5108244648177116,
+					"factors": {
+						"semantic": 0.1414213562373095,
+						"symbolic": 0.25,
+						"recency": 0.8371284313607636,
+						"accessRecency": 0.9780228724846005,
+						"confidence": 0.85,
+						"verification": 0.86,
+						"usage": 0.7305976016521668,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_76ebb2bc",
+					"score": 0.4831140264846495,
+					"factors": {
+						"semantic": 0.19069251784911848,
+						"symbolic": 0.25,
+						"recency": 0.9994793022768028,
+						"accessRecency": 0.9996528380524371,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.5721250285404937,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_509be858",
+					"score": 0.44817235355690793,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9963031465471494,
+						"accessRecency": 0.9963031465471494,
+						"confidence": 0.8,
+						"verification": 1,
+						"usage": 0.3230075074711544,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_ed3764f0",
+					"score": 0.4256371397348338,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9991323210956756,
+						"accessRecency": 0.9993057966262922,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.40759009418101233,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_fccb7f5a",
+					"score": 0.41447002103054914,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.846481724890614,
+						"accessRecency": 0.846481724890614,
+						"confidence": 0.8,
+						"verification": 0.5,
+						"usage": 0,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_d503bd1",
+					"score": 0.4074176765862856,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9999421313040873,
+						"accessRecency": 0.9999450246593475,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.20379504709050617,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_6051af8b",
+					"score": 0.3389075542549183,
+					"factors": {
+						"semantic": 0.08770580193070293,
+						"symbolic": 0.25,
+						"recency": 0.18887560283756183,
+						"accessRecency": 0.2865047968601901,
+						"confidence": 0.7,
+						"verification": 0.18,
+						"usage": 0.3230075074711544,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				}
+			]
+		},
+		{
+			"scope": "turn",
+			"query": "Review the security and performance of the gateway API",
+			"candidates": 14,
+			"recalled": [
+				{
+					"id": "mem_strategic_d45926c1",
+					"score": 0.7626492226621813,
+					"factors": {
+						"semantic": 0.10540925533894598,
+						"symbolic": 0.25,
+						"recency": 0.8824969025845955,
+						"accessRecency": 0.991701292638876,
+						"confidence": 0.9,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 1,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_88925aaa",
+					"score": 0.6599596918005498,
+					"factors": {
+						"semantic": 0.18650096164806276,
+						"symbolic": 0.25,
+						"recency": 0.6872892787909721,
+						"accessRecency": 0.951229424500714,
+						"confidence": 0.95,
+						"verification": 1,
+						"usage": 0.9218795218514612,
+						"architecture": 1,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_49dd897f",
+					"score": 0.6402388564957721,
+					"factors": {
+						"semantic": 0.08164965809277261,
+						"symbolic": 0.25,
+						"recency": 0.9048374180359595,
+						"accessRecency": 0.9989588756797245,
+						"confidence": 0.92,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 1,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_12e880f0",
+					"score": 0.6072371247889266,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.6065306597126334,
+						"accessRecency": 0.9998842659569603,
+						"confidence": 0.95,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 1,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_fd15935c",
+					"score": 0.511850991683999,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.991701292638876,
+						"accessRecency": 0.991701292638876,
+						"confidence": 0.8,
+						"verification": 0.86,
+						"usage": 0,
+						"architecture": 1,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_8377532a",
+					"score": 0.48533676644550355,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.8371284313607636,
+						"accessRecency": 0.9780228724846005,
+						"confidence": 0.85,
+						"verification": 0.86,
+						"usage": 0.7305976016521668,
+						"architecture": 0.325,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_76ebb2bc",
+					"score": 0.472100502486447,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9994793022768028,
+						"accessRecency": 0.9996528380524371,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.5721250285404937,
+						"architecture": 0.481,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_ed3764f0",
+					"score": 0.45733873973483385,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9991323210956756,
+						"accessRecency": 0.9993057966262922,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.40759009418101233,
+						"architecture": 0.481,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_509be858",
+					"score": 0.4537973535569079,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9963031465471494,
+						"accessRecency": 0.9963031465471494,
+						"confidence": 0.8,
+						"verification": 1,
+						"usage": 0.3230075074711544,
+						"architecture": 0.325,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_d503bd1",
+					"score": 0.4391192765862856,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9999421313040873,
+						"accessRecency": 0.9999450246593475,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.20379504709050617,
+						"architecture": 0.481,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_fccb7f5a",
+					"score": 0.43709602103054906,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.846481724890614,
+						"accessRecency": 0.846481724890614,
+						"confidence": 0.8,
+						"verification": 0.5,
+						"usage": 0,
+						"architecture": 1,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_6051af8b",
+					"score": 0.33501131975107373,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.18887560283756183,
+						"accessRecency": 0.2865047968601901,
+						"confidence": 0.7,
+						"verification": 0.18,
+						"usage": 0.3230075074711544,
+						"architecture": 1,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				}
+			]
+		},
+		{
+			"scope": "turn",
+			"query": "Build the Android app and install it on the connected phone",
+			"candidates": 14,
+			"recalled": [
+				{
+					"id": "mem_strategic_d45926c1",
+					"score": 0.7104775494662574,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.8824969025845955,
+						"accessRecency": 0.991701292638876,
+						"confidence": 0.9,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.85,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_49dd897f",
+					"score": 0.5929219998885176,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9048374180359595,
+						"accessRecency": 0.9989588756797245,
+						"confidence": 0.92,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_ed3764f0",
+					"score": 0.5872952151079291,
+					"factors": {
+						"semantic": 0.7216878364870323,
+						"symbolic": 0.25,
+						"recency": 0.9991323210956756,
+						"accessRecency": 0.9993057966262922,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.40759009418101233,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_12e880f0",
+					"score": 0.5846111247889265,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.6065306597126334,
+						"accessRecency": 0.9998842659569603,
+						"confidence": 0.95,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_88925aaa",
+					"score": 0.5809358009981755,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.6872892787909721,
+						"accessRecency": 0.951229424500714,
+						"confidence": 0.95,
+						"verification": 1,
+						"usage": 0.9218795218514612,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_509be858",
+					"score": 0.5135220913933686,
+					"factors": {
+						"semantic": 0.2970442628930023,
+						"symbolic": 0.25,
+						"recency": 0.9963031465471494,
+						"accessRecency": 0.9963031465471494,
+						"confidence": 0.8,
+						"verification": 1,
+						"usage": 0.3230075074711544,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_fd15935c",
+					"score": 0.48922499168399897,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.991701292638876,
+						"accessRecency": 0.991701292638876,
+						"confidence": 0.8,
+						"verification": 0.86,
+						"usage": 0,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_8377532a",
+					"score": 0.47971176644550356,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.8371284313607636,
+						"accessRecency": 0.9780228724846005,
+						"confidence": 0.85,
+						"verification": 0.86,
+						"usage": 0.7305976016521668,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_76ebb2bc",
+					"score": 0.44039890248644703,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9994793022768028,
+						"accessRecency": 0.9996528380524371,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.5721250285404937,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_fccb7f5a",
+					"score": 0.41447002103054914,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.846481724890614,
+						"accessRecency": 0.846481724890614,
+						"confidence": 0.8,
+						"verification": 0.5,
+						"usage": 0,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_d503bd1",
+					"score": 0.4074176765862856,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9999421313040873,
+						"accessRecency": 0.9999450246593475,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.20379504709050617,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_6051af8b",
+					"score": 0.3123853197510737,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.18887560283756183,
+						"accessRecency": 0.2865047968601901,
+						"confidence": 0.7,
+						"verification": 0.18,
+						"usage": 0.3230075074711544,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				}
+			]
+		},
+		{
+			"scope": "turn",
+			"query": "the and of to",
+			"candidates": 14,
+			"recalled": [
+				{
+					"id": "mem_strategic_d45926c1",
+					"score": 0.7104775494662574,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.8824969025845955,
+						"accessRecency": 0.991701292638876,
+						"confidence": 0.9,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.85,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_49dd897f",
+					"score": 0.5929219998885176,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9048374180359595,
+						"accessRecency": 0.9989588756797245,
+						"confidence": 0.92,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_12e880f0",
+					"score": 0.5846111247889265,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.6065306597126334,
+						"accessRecency": 0.9998842659569603,
+						"confidence": 0.95,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_88925aaa",
+					"score": 0.5809358009981755,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.6872892787909721,
+						"accessRecency": 0.951229424500714,
+						"confidence": 0.95,
+						"verification": 1,
+						"usage": 0.9218795218514612,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_fd15935c",
+					"score": 0.48922499168399897,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.991701292638876,
+						"accessRecency": 0.991701292638876,
+						"confidence": 0.8,
+						"verification": 0.86,
+						"usage": 0,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_8377532a",
+					"score": 0.47971176644550356,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.8371284313607636,
+						"accessRecency": 0.9780228724846005,
+						"confidence": 0.85,
+						"verification": 0.86,
+						"usage": 0.7305976016521668,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_509be858",
+					"score": 0.44817235355690793,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9963031465471494,
+						"accessRecency": 0.9963031465471494,
+						"confidence": 0.8,
+						"verification": 1,
+						"usage": 0.3230075074711544,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_76ebb2bc",
+					"score": 0.44039890248644703,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9994793022768028,
+						"accessRecency": 0.9996528380524371,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.5721250285404937,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_ed3764f0",
+					"score": 0.4256371397348338,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9991323210956756,
+						"accessRecency": 0.9993057966262922,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.40759009418101233,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_fccb7f5a",
+					"score": 0.41447002103054914,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.846481724890614,
+						"accessRecency": 0.846481724890614,
+						"confidence": 0.8,
+						"verification": 0.5,
+						"usage": 0,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_d503bd1",
+					"score": 0.4074176765862856,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9999421313040873,
+						"accessRecency": 0.9999450246593475,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.20379504709050617,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_6051af8b",
+					"score": 0.3123853197510737,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.18887560283756183,
+						"accessRecency": 0.2865047968601901,
+						"confidence": 0.7,
+						"verification": 0.18,
+						"usage": 0.3230075074711544,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				}
+			]
+		},
+		{
+			"scope": "turn",
+			"query": "???",
+			"candidates": 14,
+			"recalled": [
+				{
+					"id": "mem_strategic_d45926c1",
+					"score": 0.7104775494662574,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.8824969025845955,
+						"accessRecency": 0.991701292638876,
+						"confidence": 0.9,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.85,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_49dd897f",
+					"score": 0.5929219998885176,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9048374180359595,
+						"accessRecency": 0.9989588756797245,
+						"confidence": 0.92,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_12e880f0",
+					"score": 0.5846111247889265,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.6065306597126334,
+						"accessRecency": 0.9998842659569603,
+						"confidence": 0.95,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_88925aaa",
+					"score": 0.5809358009981755,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.6872892787909721,
+						"accessRecency": 0.951229424500714,
+						"confidence": 0.95,
+						"verification": 1,
+						"usage": 0.9218795218514612,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_fd15935c",
+					"score": 0.48922499168399897,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.991701292638876,
+						"accessRecency": 0.991701292638876,
+						"confidence": 0.8,
+						"verification": 0.86,
+						"usage": 0,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_8377532a",
+					"score": 0.47971176644550356,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.8371284313607636,
+						"accessRecency": 0.9780228724846005,
+						"confidence": 0.85,
+						"verification": 0.86,
+						"usage": 0.7305976016521668,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_509be858",
+					"score": 0.44817235355690793,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9963031465471494,
+						"accessRecency": 0.9963031465471494,
+						"confidence": 0.8,
+						"verification": 1,
+						"usage": 0.3230075074711544,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_76ebb2bc",
+					"score": 0.44039890248644703,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9994793022768028,
+						"accessRecency": 0.9996528380524371,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.5721250285404937,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_ed3764f0",
+					"score": 0.4256371397348338,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9991323210956756,
+						"accessRecency": 0.9993057966262922,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.40759009418101233,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_fccb7f5a",
+					"score": 0.41447002103054914,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.846481724890614,
+						"accessRecency": 0.846481724890614,
+						"confidence": 0.8,
+						"verification": 0.5,
+						"usage": 0,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_d503bd1",
+					"score": 0.4074176765862856,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9999421313040873,
+						"accessRecency": 0.9999450246593475,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.20379504709050617,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_6051af8b",
+					"score": 0.3123853197510737,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.18887560283756183,
+						"accessRecency": 0.2865047968601901,
+						"confidence": 0.7,
+						"verification": 0.18,
+						"usage": 0.3230075074711544,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				}
+			]
+		},
+		{
+			"scope": "command",
+			"query": "Add a way to recall the memories of a project the same way a pi session would",
+			"candidates": 34,
+			"recalled": [
+				{
+					"id": "mem_strategic_d45926c1",
+					"score": 0.7104775494662574,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.8824969025845955,
+						"accessRecency": 0.991701292638876,
+						"confidence": 0.9,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.85,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_49dd897f",
+					"score": 0.6113254778206912,
+					"factors": {
+						"semantic": 0.06085806194501846,
+						"symbolic": 0.25,
+						"recency": 0.9048374180359595,
+						"accessRecency": 0.9989588756797245,
+						"confidence": 0.92,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_88925aaa",
+					"score": 0.6019540539351288,
+					"factors": {
+						"semantic": 0.06950480468569159,
+						"symbolic": 0.25,
+						"recency": 0.6872892787909721,
+						"accessRecency": 0.951229424500714,
+						"confidence": 0.95,
+						"verification": 1,
+						"usage": 0.9218795218514612,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_12e880f0",
+					"score": 0.5846111247889265,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.6065306597126334,
+						"accessRecency": 0.9998842659569603,
+						"confidence": 0.95,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_d503bd1",
+					"score": 0.5071952069002573,
+					"factors": {
+						"semantic": 0.44543540318737396,
+						"symbolic": 0.25,
+						"recency": 0.9999421313040873,
+						"accessRecency": 0.9999450246593475,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.20379504709050617,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_fd15935c",
+					"score": 0.48922499168399897,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.991701292638876,
+						"accessRecency": 0.991701292638876,
+						"confidence": 0.8,
+						"verification": 0.86,
+						"usage": 0,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_8377532a",
+					"score": 0.47971176644550356,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.8371284313607636,
+						"accessRecency": 0.9780228724846005,
+						"confidence": 0.85,
+						"verification": 0.86,
+						"usage": 0.7305976016521668,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_509be858",
+					"score": 0.44817235355690793,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9963031465471494,
+						"accessRecency": 0.9963031465471494,
+						"confidence": 0.8,
+						"verification": 1,
+						"usage": 0.3230075074711544,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_76ebb2bc",
+					"score": 0.44039890248644703,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9994793022768028,
+						"accessRecency": 0.9996528380524371,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.5721250285404937,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_ec793ed2",
+					"score": 0.4325088112372541,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9944598480048967,
+						"accessRecency": 0.9953810705865761,
+						"confidence": 0.8,
+						"verification": 1,
+						"usage": 0.20379504709050617,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_ed3764f0",
+					"score": 0.4256371397348338,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9991323210956756,
+						"accessRecency": 0.9993057966262922,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.40759009418101233,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_episodic_ffb7530",
+					"score": 0.42335379755967617,
+					"factors": {
+						"semantic": 0.22941573387056177,
+						"symbolic": 0.25,
+						"recency": 0.9726044771163483,
+						"accessRecency": 0.9862071167439163,
+						"confidence": 0.6,
+						"verification": 0.62,
+						"usage": 0.20379504709050617,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				}
+			]
+		},
+		{
+			"scope": "command",
+			"query": "Why is a host refused after a relay protocol change? Check RELAY_VERSION in src/relay/protocol.ts",
+			"candidates": 34,
+			"recalled": [
+				{
+					"id": "mem_strategic_d45926c1",
+					"score": 0.7438694979302543,
+					"factors": {
+						"semantic": 0.14907119849998599,
+						"symbolic": 0.25,
+						"recency": 0.8824969025845955,
+						"accessRecency": 0.991701292638876,
+						"confidence": 0.9,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.85,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_49dd897f",
+					"score": 0.7151355048705776,
+					"factors": {
+						"semantic": 0.404145188432738,
+						"symbolic": 0.25,
+						"recency": 0.9048374180359595,
+						"accessRecency": 0.9989588756797245,
+						"confidence": 0.92,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_12e880f0",
+					"score": 0.5846111247889265,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.6065306597126334,
+						"accessRecency": 0.9998842659569603,
+						"confidence": 0.95,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_88925aaa",
+					"score": 0.5809358009981755,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.6872892787909721,
+						"accessRecency": 0.951229424500714,
+						"confidence": 0.95,
+						"verification": 1,
+						"usage": 0.9218795218514612,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_fd15935c",
+					"score": 0.5168302085822594,
+					"factors": {
+						"semantic": 0.09128709291752768,
+						"symbolic": 0.25,
+						"recency": 0.991701292638876,
+						"accessRecency": 0.991701292638876,
+						"confidence": 0.8,
+						"verification": 0.86,
+						"usage": 0,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_8377532a",
+					"score": 0.5108244648177116,
+					"factors": {
+						"semantic": 0.1414213562373095,
+						"symbolic": 0.25,
+						"recency": 0.8371284313607636,
+						"accessRecency": 0.9780228724846005,
+						"confidence": 0.85,
+						"verification": 0.86,
+						"usage": 0.7305976016521668,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_76ebb2bc",
+					"score": 0.4831140264846495,
+					"factors": {
+						"semantic": 0.19069251784911848,
+						"symbolic": 0.25,
+						"recency": 0.9994793022768028,
+						"accessRecency": 0.9996528380524371,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.5721250285404937,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_ec793ed2",
+					"score": 0.4817023067422495,
+					"factors": {
+						"semantic": 0.22360679774997896,
+						"symbolic": 0.25,
+						"recency": 0.9944598480048967,
+						"accessRecency": 0.9953810705865761,
+						"confidence": 0.8,
+						"verification": 1,
+						"usage": 0.20379504709050617,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_509be858",
+					"score": 0.44817235355690793,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9963031465471494,
+						"accessRecency": 0.9963031465471494,
+						"confidence": 0.8,
+						"verification": 1,
+						"usage": 0.3230075074711544,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_ed3764f0",
+					"score": 0.4256371397348338,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9991323210956756,
+						"accessRecency": 0.9993057966262922,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.40759009418101233,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_episodic_882d07ad",
+					"score": 0.42278387218532415,
+					"factors": {
+						"semantic": 0.19069251784911848,
+						"symbolic": 0.25,
+						"recency": 0.9930796124903161,
+						"accessRecency": 0.9930796124903161,
+						"confidence": 0.62,
+						"verification": 0.86,
+						"usage": 0,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_fccb7f5a",
+					"score": 0.41447002103054914,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.846481724890614,
+						"accessRecency": 0.846481724890614,
+						"confidence": 0.8,
+						"verification": 0.5,
+						"usage": 0,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				}
+			]
+		},
+		{
+			"scope": "command",
+			"query": "Review the security and performance of the gateway API",
+			"candidates": 34,
+			"recalled": [
+				{
+					"id": "mem_strategic_d45926c1",
+					"score": 0.7626492226621813,
+					"factors": {
+						"semantic": 0.10540925533894598,
+						"symbolic": 0.25,
+						"recency": 0.8824969025845955,
+						"accessRecency": 0.991701292638876,
+						"confidence": 0.9,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 1,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_88925aaa",
+					"score": 0.6599596918005498,
+					"factors": {
+						"semantic": 0.18650096164806276,
+						"symbolic": 0.25,
+						"recency": 0.6872892787909721,
+						"accessRecency": 0.951229424500714,
+						"confidence": 0.95,
+						"verification": 1,
+						"usage": 0.9218795218514612,
+						"architecture": 1,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_49dd897f",
+					"score": 0.6402388564957721,
+					"factors": {
+						"semantic": 0.08164965809277261,
+						"symbolic": 0.25,
+						"recency": 0.9048374180359595,
+						"accessRecency": 0.9989588756797245,
+						"confidence": 0.92,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 1,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_12e880f0",
+					"score": 0.6072371247889266,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.6065306597126334,
+						"accessRecency": 0.9998842659569603,
+						"confidence": 0.95,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 1,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_fd15935c",
+					"score": 0.511850991683999,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.991701292638876,
+						"accessRecency": 0.991701292638876,
+						"confidence": 0.8,
+						"verification": 0.86,
+						"usage": 0,
+						"architecture": 1,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_8377532a",
+					"score": 0.48533676644550355,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.8371284313607636,
+						"accessRecency": 0.9780228724846005,
+						"confidence": 0.85,
+						"verification": 0.86,
+						"usage": 0.7305976016521668,
+						"architecture": 0.325,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_76ebb2bc",
+					"score": 0.472100502486447,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9994793022768028,
+						"accessRecency": 0.9996528380524371,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.5721250285404937,
+						"architecture": 0.481,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_ed3764f0",
+					"score": 0.45733873973483385,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9991323210956756,
+						"accessRecency": 0.9993057966262922,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.40759009418101233,
+						"architecture": 0.481,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_509be858",
+					"score": 0.4537973535569079,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9963031465471494,
+						"accessRecency": 0.9963031465471494,
+						"confidence": 0.8,
+						"verification": 1,
+						"usage": 0.3230075074711544,
+						"architecture": 0.325,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_d503bd1",
+					"score": 0.4391192765862856,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9999421313040873,
+						"accessRecency": 0.9999450246593475,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.20379504709050617,
+						"architecture": 0.481,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_ec793ed2",
+					"score": 0.4381338112372541,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9944598480048967,
+						"accessRecency": 0.9953810705865761,
+						"confidence": 0.8,
+						"verification": 1,
+						"usage": 0.20379504709050617,
+						"architecture": 0.325,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_fccb7f5a",
+					"score": 0.43709602103054906,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.846481724890614,
+						"accessRecency": 0.846481724890614,
+						"confidence": 0.8,
+						"verification": 0.5,
+						"usage": 0,
+						"architecture": 1,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				}
+			]
+		},
+		{
+			"scope": "command",
+			"query": "Build the Android app and install it on the connected phone",
+			"candidates": 34,
+			"recalled": [
+				{
+					"id": "mem_strategic_d45926c1",
+					"score": 0.7104775494662574,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.8824969025845955,
+						"accessRecency": 0.991701292638876,
+						"confidence": 0.9,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.85,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_49dd897f",
+					"score": 0.5929219998885176,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9048374180359595,
+						"accessRecency": 0.9989588756797245,
+						"confidence": 0.92,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_ed3764f0",
+					"score": 0.5872952151079291,
+					"factors": {
+						"semantic": 0.7216878364870323,
+						"symbolic": 0.25,
+						"recency": 0.9991323210956756,
+						"accessRecency": 0.9993057966262922,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.40759009418101233,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_12e880f0",
+					"score": 0.5846111247889265,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.6065306597126334,
+						"accessRecency": 0.9998842659569603,
+						"confidence": 0.95,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_88925aaa",
+					"score": 0.5809358009981755,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.6872892787909721,
+						"accessRecency": 0.951229424500714,
+						"confidence": 0.95,
+						"verification": 1,
+						"usage": 0.9218795218514612,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_509be858",
+					"score": 0.5135220913933686,
+					"factors": {
+						"semantic": 0.2970442628930023,
+						"symbolic": 0.25,
+						"recency": 0.9963031465471494,
+						"accessRecency": 0.9963031465471494,
+						"confidence": 0.8,
+						"verification": 1,
+						"usage": 0.3230075074711544,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_fd15935c",
+					"score": 0.48922499168399897,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.991701292638876,
+						"accessRecency": 0.991701292638876,
+						"confidence": 0.8,
+						"verification": 0.86,
+						"usage": 0,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_8377532a",
+					"score": 0.47971176644550356,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.8371284313607636,
+						"accessRecency": 0.9780228724846005,
+						"confidence": 0.85,
+						"verification": 0.86,
+						"usage": 0.7305976016521668,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_76ebb2bc",
+					"score": 0.44039890248644703,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9994793022768028,
+						"accessRecency": 0.9996528380524371,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.5721250285404937,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_ec793ed2",
+					"score": 0.4325088112372541,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9944598480048967,
+						"accessRecency": 0.9953810705865761,
+						"confidence": 0.8,
+						"verification": 1,
+						"usage": 0.20379504709050617,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_fccb7f5a",
+					"score": 0.41447002103054914,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.846481724890614,
+						"accessRecency": 0.846481724890614,
+						"confidence": 0.8,
+						"verification": 0.5,
+						"usage": 0,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_d503bd1",
+					"score": 0.4074176765862856,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9999421313040873,
+						"accessRecency": 0.9999450246593475,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.20379504709050617,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				}
+			]
+		},
+		{
+			"scope": "command",
+			"query": "the and of to",
+			"candidates": 34,
+			"recalled": [
+				{
+					"id": "mem_strategic_d45926c1",
+					"score": 0.7104775494662574,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.8824969025845955,
+						"accessRecency": 0.991701292638876,
+						"confidence": 0.9,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.85,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_49dd897f",
+					"score": 0.5929219998885176,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9048374180359595,
+						"accessRecency": 0.9989588756797245,
+						"confidence": 0.92,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_12e880f0",
+					"score": 0.5846111247889265,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.6065306597126334,
+						"accessRecency": 0.9998842659569603,
+						"confidence": 0.95,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_88925aaa",
+					"score": 0.5809358009981755,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.6872892787909721,
+						"accessRecency": 0.951229424500714,
+						"confidence": 0.95,
+						"verification": 1,
+						"usage": 0.9218795218514612,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_fd15935c",
+					"score": 0.48922499168399897,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.991701292638876,
+						"accessRecency": 0.991701292638876,
+						"confidence": 0.8,
+						"verification": 0.86,
+						"usage": 0,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_8377532a",
+					"score": 0.47971176644550356,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.8371284313607636,
+						"accessRecency": 0.9780228724846005,
+						"confidence": 0.85,
+						"verification": 0.86,
+						"usage": 0.7305976016521668,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_509be858",
+					"score": 0.44817235355690793,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9963031465471494,
+						"accessRecency": 0.9963031465471494,
+						"confidence": 0.8,
+						"verification": 1,
+						"usage": 0.3230075074711544,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_76ebb2bc",
+					"score": 0.44039890248644703,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9994793022768028,
+						"accessRecency": 0.9996528380524371,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.5721250285404937,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_ec793ed2",
+					"score": 0.4325088112372541,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9944598480048967,
+						"accessRecency": 0.9953810705865761,
+						"confidence": 0.8,
+						"verification": 1,
+						"usage": 0.20379504709050617,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_ed3764f0",
+					"score": 0.4256371397348338,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9991323210956756,
+						"accessRecency": 0.9993057966262922,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.40759009418101233,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_fccb7f5a",
+					"score": 0.41447002103054914,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.846481724890614,
+						"accessRecency": 0.846481724890614,
+						"confidence": 0.8,
+						"verification": 0.5,
+						"usage": 0,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_d503bd1",
+					"score": 0.4074176765862856,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9999421313040873,
+						"accessRecency": 0.9999450246593475,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.20379504709050617,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				}
+			]
+		},
+		{
+			"scope": "command",
+			"query": "???",
+			"candidates": 34,
+			"recalled": [
+				{
+					"id": "mem_strategic_d45926c1",
+					"score": 0.7104775494662574,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.8824969025845955,
+						"accessRecency": 0.991701292638876,
+						"confidence": 0.9,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.85,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_49dd897f",
+					"score": 0.5929219998885176,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9048374180359595,
+						"accessRecency": 0.9989588756797245,
+						"confidence": 0.92,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_12e880f0",
+					"score": 0.5846111247889265,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.6065306597126334,
+						"accessRecency": 0.9998842659569603,
+						"confidence": 0.95,
+						"verification": 1,
+						"usage": 1,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_88925aaa",
+					"score": 0.5809358009981755,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.6872892787909721,
+						"accessRecency": 0.951229424500714,
+						"confidence": 0.95,
+						"verification": 1,
+						"usage": 0.9218795218514612,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_fd15935c",
+					"score": 0.48922499168399897,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.991701292638876,
+						"accessRecency": 0.991701292638876,
+						"confidence": 0.8,
+						"verification": 0.86,
+						"usage": 0,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_8377532a",
+					"score": 0.47971176644550356,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.8371284313607636,
+						"accessRecency": 0.9780228724846005,
+						"confidence": 0.85,
+						"verification": 0.86,
+						"usage": 0.7305976016521668,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_509be858",
+					"score": 0.44817235355690793,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9963031465471494,
+						"accessRecency": 0.9963031465471494,
+						"confidence": 0.8,
+						"verification": 1,
+						"usage": 0.3230075074711544,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_76ebb2bc",
+					"score": 0.44039890248644703,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9994793022768028,
+						"accessRecency": 0.9996528380524371,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.5721250285404937,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_procedural_ec793ed2",
+					"score": 0.4325088112372541,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9944598480048967,
+						"accessRecency": 0.9953810705865761,
+						"confidence": 0.8,
+						"verification": 1,
+						"usage": 0.20379504709050617,
+						"architecture": 0.2125,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_ed3764f0",
+					"score": 0.4256371397348338,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9991323210956756,
+						"accessRecency": 0.9993057966262922,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.40759009418101233,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_semantic_fccb7f5a",
+					"score": 0.41447002103054914,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.846481724890614,
+						"accessRecency": 0.846481724890614,
+						"confidence": 0.8,
+						"verification": 0.5,
+						"usage": 0,
+						"architecture": 0.7905,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				},
+				{
+					"id": "mem_strategic_d503bd1",
+					"score": 0.4074176765862856,
+					"factors": {
+						"semantic": 0,
+						"symbolic": 0.25,
+						"recency": 0.9999421313040873,
+						"accessRecency": 0.9999450246593475,
+						"confidence": 0.58,
+						"verification": 0.62,
+						"usage": 0.20379504709050617,
+						"architecture": 0.3145,
+						"speculativePenalty": 1,
+						"stalePenalty": 1
+					}
+				}
+			]
+		}
+	]
+}

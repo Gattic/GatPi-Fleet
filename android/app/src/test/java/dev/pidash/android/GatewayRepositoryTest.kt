@@ -137,6 +137,28 @@ class GatewayRepositoryTest {
         assertNull("the launch receipt came back", app.pending())
     }
 
+    @Test fun aProjectsMemoriesAreAskedForWithAQuestionAndLeaveNoReceipt() {
+        val gateway = Gateway()
+        val app = App(gateway.url).open()
+        waitFor(10.0, "online") { app.onlineThrough(gateway) }
+        val project = app.projects().projects.single()
+        val page = app.memories(project, MemoryQuery(text = " relay ", filters = mapOf("type" to "semantic"), sort = MemorySort.Used), 0)
+        assertEquals(listOf("Relay protocol", "Temporary: release freeze"), page.rows.map { it.title })
+        assertEquals(listOf("POST /api/v1/projects/p/memories"), gateway.requests.filter { "memories" in it })
+        val question = gateway.memoryPosts.single()
+        assertEquals(listOf("find", "relay", "used", 0, 50), listOf(question.getString("mode"), question.getString("text"), question.getString("sort"), question.getInt("offset"), question.getInt("limit")))
+        assertEquals("semantic", question.getJSONObject("filters").getString("type"))
+        assertTrue("a question is not a command: it has no request id or epoch", !question.has("requestId") && !question.has("epoch"))
+        assertNull("and it leaves no receipt to reconcile", app.pending())
+        assertEquals(12, app.memories(project, MemoryQuery(text = "why is a host refused", recall = RecallScope.Turn), 0).rows.size)
+        assertEquals("recall", gateway.memoryPosts.last().getString("mode"))
+
+        // A gateway that predates the page refuses the route; the app says so instead of showing an empty list.
+        gateway.serveMemories = false
+        val refused = assertThrows(GatewayFailure::class.java) { app.memories(project, MemoryQuery(), 0) }
+        assertEquals(listOf(404, "Unknown endpoint"), listOf(refused.status, refused.message))
+    }
+
     @Test fun contextIncludesScopesAndEstimatedParts() {
         val gateway = Gateway().apply { context = javaClass.classLoader!!.getResource("context.json")!!.readText() }
         val app = App(gateway.url).open()
@@ -240,6 +262,7 @@ class GatewayRepositoryTest {
         fun projects() = onMain { repository.projects() }
         fun usage() = onMain { repository.usage() }
         fun context() = onMain { repository.context() }
+        fun memories(project: Project, query: MemoryQuery, offset: Int) = onMain { repository.memories(project, query, offset) }
         fun launch(project: Project) = onMain { repository.launch(project, null) }
         fun pending() = repository.pending.value
         fun session() = repository.state.value.sessions.single()
@@ -268,6 +291,10 @@ class GatewayRepositoryTest {
         /** Method and path of every request, in order. */
         val requests = CopyOnWriteArrayList<String>()
         val gitPosts = CopyOnWriteArrayList<JSONObject>()
+        /** The questions posted about a project's memories. */
+        val memoryPosts = CopyOnWriteArrayList<JSONObject>()
+        /** False for a gateway that predates the memories route. */
+        var serveMemories = true
         var loseGitReply = false
         /** What `GET /api/v1/usage` returns. */
         var usage = "{}"
@@ -300,6 +327,12 @@ class GatewayRepositoryTest {
                     if (path.endsWith("/git/branches")) return MockResponse().setBody("""{"branches":[{"name":"feature","current":false,"upstream":null}]}""")
                     if (path.endsWith("/git/status")) return MockResponse().setBody("""{"text":"On branch main"}""")
                     if (path.startsWith("/api/v1/commands/")) return MockResponse().setBody("""{"state":"unknown"}""")
+                    if (path.endsWith("/memories") && serveMemories) {
+                        val question = JSONObject(request.body.readUtf8()); memoryPosts += question
+                        val pages = JSONObject(javaClass.classLoader!!.getResource("memories.json")!!.readText())
+                        return MockResponse().setBody(pages.getJSONObject(question.getString("mode")).toString())
+                    }
+                    if (path.endsWith("/memories")) return MockResponse().setResponseCode(404).setBody("""{"error":"Unknown endpoint"}""")
                     return when (request.path) {
                         "/api/v1/events" -> MockResponse().withWebSocketUpgrade(stream)
                         "/api/v1/info" -> MockResponse().setBody("""{"version":1}""")

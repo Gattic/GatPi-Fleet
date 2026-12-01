@@ -6,9 +6,10 @@ import { hostRows, openCwds, rowCwd, rowIncarnation, rowLabel, type SessionRow }
 import { isAlert } from "../manager/model/status.ts";
 import { launchSession, resumeBlocked } from "../manager/actions/launch.ts";
 import { listProjects, listSessions, type Project, type SessionSummary } from "../manager/actions/sessions.ts";
+import { type MemoryPage, queryMemories } from "../manager/memory/query.ts";
 import type { ManagerRuntime } from "../manager/runtime.ts";
 import { MAX_APPROVALS, MAX_PROMPTS, MAX_SLASH_COMMANDS, SLASH_COMMAND_TEXT_LIMIT, type ContextBreakdown, type SessionState } from "../protocol/index.ts";
-import { ApiError, type CommandRequest, type LaunchRequest, MAX_PROMPT } from "./contract.ts";
+import { ApiError, type CommandRequest, type LaunchRequest, MAX_PROMPT, type MemoriesRequest } from "./contract.ts";
 
 type CommandKind = CommandRequest["command"]["kind"];
 const COMMANDS = ["prompt", "ask", "abort", "shutdown", "compact", "rename", "model", "thinking", "reload", "new", "restart", "suggest", "dismiss", "approval"] as const satisfies readonly CommandKind[];
@@ -103,12 +104,27 @@ export function summary(row: SessionRow, gpuAvailable = false) {
 	};
 }
 
+/** A page of a project's memories for the phone. The manager already bounded and control-stripped its text; what is unknown is null. */
+export function memoriesProjection(page: MemoryPage) {
+	return {
+		savedAt: page.savedAt ?? null, error: page.error ?? null, total: page.total, skipped: page.skipped, matched: page.matched, facets: page.facets, offset: page.offset,
+		rows: page.rows.map((row) => ({
+			id: row.id, type: row.type, title: row.title, content: row.content, tags: row.tags, paths: row.paths, symbols: row.symbols,
+			createdAt: row.createdAt, updatedAt: row.updatedAt, recalledAt: row.recalledAt ?? null, recalls: row.recalls,
+			confidence: row.confidence, verification: row.verification, source: row.source, architectureWeight: row.architectureWeight, speculative: row.speculative,
+			expiresAt: row.expiresAt ?? null, score: row.score ?? null, factors: row.factors ?? null,
+		})),
+	};
+}
+
 function choices(host: string | undefined, projects: readonly Project[]): ProjectChoice[] {
 	return projects.slice(0, 200).map(({ cwd }) => ({ id: ref(host === undefined ? cwd : `${host}:${cwd}`), host: host ?? null, label: basename(cwd), path: cwd }));
 }
 
 export class Sessions {
 	readonly runtime: ManagerRuntime;
+	/** The choices last listed, by id. */
+	private listed = new Map<string, ProjectChoice>();
 	constructor(runtime: ManagerRuntime) { this.runtime = runtime; }
 	overview() { return this.runtime.store.ordered().map((r) => summary(r, Boolean(this.runtime.gpu.latest))); }
 	find(id: string): SessionRow {
@@ -174,6 +190,7 @@ export class Sessions {
 			if (result.status === "fulfilled") projects.push(...choices(host, result.value));
 			else unreachable.push({ host, error: clean(result.reason instanceof Error ? result.reason.message : String(result.reason)) ?? "" });
 		});
+		this.listed = new Map(projects.map((project) => [project.id, project]));
 		return { projects, unreachable };
 	}
 	private async project(id: string): Promise<ProjectChoice> {
@@ -194,6 +211,18 @@ export class Sessions {
 			id: ref(s.path), title: clean(s.title, 200), lastActive: s.lastActive,
 			blocked: resumeBlocked(rows, project.path, s.path) ?? null,
 		}));
+	}
+	/** What `query` finds or recalls among the memories of a listed project, read on the project's host; never of a client-supplied path. */
+	async memories(id: string, query: MemoriesRequest) {
+		// A client lists the projects before it asks about one, and then asks often (as its user types, a page at a time):
+		// the listing it chose from answers which project this is, without reading every host's session directories again.
+		const project = this.listed.get(id) ?? await this.project(id);
+		if (project.host === null) return memoriesProjection(queryMemories(project.path, query, Date.now()));
+		try {
+			return memoriesProjection(await this.runtime.network.remote(project.host).request("memories", { cwd: project.path, query }));
+		} catch (error) {
+			throw new ApiError(503, clean(`${project.host}: ${error instanceof Error ? error.message : "did not answer"}`)!);
+		}
 	}
 	async launch(input: LaunchRequest): Promise<{ screen: string }> {
 		const project = await this.project(input.projectId);

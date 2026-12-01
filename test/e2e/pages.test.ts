@@ -52,6 +52,8 @@ function tmux(...args: string[]) {
 
 /** One key at a time: keys sent together can reach the TUI as a single chunk (Esc then q is Alt+q). */
 const press = (key: string) => void tmux("send-keys", "-t", "s", key);
+/** Text as typed into a dialog's input. */
+const type = (text: string) => void tmux("send-keys", "-t", "s", "-l", text);
 const screen = () => tmux("capture-pane", "-p", "-t", "s").stdout;
 
 /** The text inside the dialog's frame as one line, without the dimmed view around it. */
@@ -123,6 +125,17 @@ before(async () => {
 	writeFileSync(join(jobs, `${jobId}.guard.json`), JSON.stringify({ phase: "finished", rssLimitBytes: 6 * 1024 ** 3, peakRssBytes: 3 * 1024 ** 3, currentRssBytes: 0, terminationReason: null, finishedAt: new Date(Date.now() - 60_000).toISOString() }));
 	writeFileSync(join(jobs, `${jobId}.exit`), "3\n");
 	writeFileSync(join(jobs, `${jobId}.log`), `${Array.from({ length: 40 }, (_, index) => `check ${index + 1} ok`).join("\n")}\ncheck 41 FAILED: boom\n`);
+	// What GatPi-Harness remembers about the project, as it saves it.
+	const remembered = (id: string, type: string, title: string, content: string, source: string, minutes: number) => ({
+		id, type, title, content, kind: "memory", tags: [], symbols: [], paths: [], createdAt: Date.now() - minutes * 60_000, updatedAt: Date.now() - minutes * 60_000, lastAccessedAt: Date.now() - minutes * 60_000, expiresAt: null,
+		confidence: 0.8, verification: "verified", provenance: { source }, usageFrequency: 0, architectureWeight: 0.5, links: { episodic: [], semantic: [], procedural: [], strategic: [] }, supersedes: [], contradicts: [], speculative: false, metadata: {},
+	});
+	mkdirSync(join(project, ".pi", "cognitive-automation"));
+	writeFileSync(join(project, ".pi", "cognitive-automation", "cognitive-memory.json"), JSON.stringify({ version: 1, lastConsolidatedAt: 0, audit: [], entries: [
+		remembered("mem_goal", "strategic", "User objective", "Keep the nightly check green.", "pi-input", 5),
+		remembered("mem_procedure", "procedural", "Nightly check procedure", "Run make check; retry a flaky check once before reporting it.", "user", 60),
+		remembered("mem_turn", "episodic", "Assistant turn", "Explained why check 41 fails.", "pi-message", 90),
+	] }));
 	writeFileSync(join(agent, "settings.json"), JSON.stringify({
 		extensions: [join(repo, "src/bridge/index.ts"), join(repo, "test/fixtures/scripted-provider.ts"), join(repo, "test/fixtures/roadmap-tree-publisher.ts")],
 		defaultProvider: "dash-test",
@@ -149,7 +162,7 @@ after(cleanup);
 
 test("the sessions page shows quotas and hosts in a few rows, and the selected session in the dock", async () => {
 	const page = await shows("the dock of the selected session", [SESSIONS, /^ QUOTA +no logins/m, /^ HOST +● \S+ +cpu .*mem /m, new RegExp(`── \\d ${label} `), /^ SAID +tool finished/m, /ACTIVITY/, /✔ bash +echo hello-from-the-tool/]);
-	assert.match(page.split("\n")[0], /pi-dash +sessions +detail ⏎ +jobs J +usage u +context K +roadmap o/, "the title bar names each tab's key");
+	assert.match(page.split("\n")[0], /pi-dash +sessions +detail ⏎ +jobs J +usage u +context K +roadmap o +memories y/, "the title bar names each tab's key");
 	assert.match(page, /ROADMAP 1\/4 · ⚠ 1 blocked/, "the roadmap around the current item is among the cards");
 	assert.doesNotMatch(page, /COOLDOWN/);
 });
@@ -211,13 +224,42 @@ test("the jobs page lists the job the harness left in the project with its exit 
 	await shows("the sessions", [SESSIONS]);
 });
 
+test("the memories page lists what the harness remembers about the project, finds it by text and recalls it for a prompt", async () => {
+	press("y");
+	const page = await shows("the project's memories, newest first", [new RegExp(`^ Memories +\\d ${label} · \\S+ +3 memories · saved `, "m"), /^▌ strategic +User objective +5m\d\ds 0\.80 +— verified +pi-input +Keep the nightly check green\./m, /^  episodic +Assistant turn /m], [SESSIONS]);
+	assert.match(page, /── User objective · mem_goal · strategic · verified ─/);
+	assert.match(page, /^ TEXT +Keep the nightly check green\. *$/m, "the memory under the cursor in full");
+	press("/");
+	await dialogShows("the find dialog", /Find in the memories/);
+	type("flaky retry");
+	press("Enter");
+	await shows("the one memory with both words", [/ 3 memories · 1 match /, /^ FIND +flaky retry *$/m, /^▌ procedural +Nightly check procedure /m], [/User objective/]);
+	press("l");
+	await dialogShows("the recall dialog", /Recall as a pi session would: a prompt/);
+	type("why does the nightly check fail");
+	press("Enter");
+	const recalled = await shows("what a turn would recall for the prompt", [/^ RECALL why does the nightly check fail /m, / 2 recalled of the 2 scored · 3 memories /, /^▌ +1 0\.\d{3} \w+ /m, /^ SCORE +0\.\d{3} +semantic 0\.\d\d /m]);
+	assert.doesNotMatch(recalled, /Assistant turn/, "a turn does not recall the session's own transcript");
+	press("f");
+	await shows("what /cognitive-memory recalls for it", [/ 3 recalled of the 3 scored /, /^ +\d 0\.\d{3} episodic +Assistant turn /m]);
+	press("Enter");
+	await dialogShows("the memory under the cursor full screen", /memory · .* · mem_/, /recall score +0\.\d{3}/);
+	press("Escape");
+	await dialogCloses();
+	press("Escape");
+	await shows("the list again, as it was found", [/^ FIND +flaky retry *$/m], [/^ RECALL /m]);
+	press("Escape");
+	await shows("the sessions", [SESSIONS]);
+	assert.equal(session().prompts.length, 1, "the memories were only read");
+});
+
 test("h opens the hosts table, ? the help of every page, and q leaves the dashboard", async () => {
 	press("h");
 	await dialogShows("the hosts table", /Hosts/, /HOST +LINK +CPU +LOAD +CORES +MEMORY/, /● \S+ +this machine +\d+%/);
 	press("Escape");
 	await dialogCloses();
 	press("?");
-	await dialogShows("the help", /pi-dash help/, /PAGES +detail .* jobs .* usage .* context .* roadmap/);
+	await dialogShows("the help", /pi-dash help/, /PAGES +detail .* jobs .* usage .* context .* roadmap .* memories/);
 	press("x");
 	await dialogCloses();
 	press("q");

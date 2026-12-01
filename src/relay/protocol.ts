@@ -7,11 +7,12 @@ import type { LaunchOptions } from "../manager/actions/launch.ts";
 import type { Project, SessionSummary } from "../manager/actions/sessions.ts";
 import type { HostSample, PiProcess, ResourceSample, SampleTarget } from "../manager/collectors/procs.ts";
 import type { WorkRecord } from "../manager/jobs/records.ts";
+import type { MemoryPage, MemoryQuery } from "../manager/memory/query.ts";
 import type { FileUsage, UsageDelta } from "../manager/usage/types.ts";
 import type { Command, SessionIdentity, SessionPatch, SessionState } from "../protocol/index.ts";
 
 /** Bumped on any change to these messages; the bridge protocol version is checked separately. */
-export const RELAY_VERSION = 8;
+export const RELAY_VERSION = 9;
 
 export interface GpuSummary {
 	utilization: number;
@@ -55,6 +56,8 @@ export interface RelayOps {
 	work: { params: { cwds: string[] }; result: WorkRecord[] };
 	/** The end of a job's log, at most `bytes` of it, in the project of one of this host's open sessions. */
 	workLog: { params: { cwd: string; id: string; bytes: number }; result: string };
+	/** What `query` finds or recalls among the memories of project `cwd`, which pi has run in on this host. */
+	memories: { params: { cwd: string; query: MemoryQuery }; result: MemoryPage };
 }
 
 export type RelayOp = keyof RelayOps;

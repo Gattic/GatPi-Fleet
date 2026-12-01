@@ -1,6 +1,8 @@
 // Authoritative API v1 input schemas. Exportable JSON Schema; shared fixtures test Android decoding.
 import Type, { type Static } from "typebox";
 import Schema from "typebox/schema";
+import { MEMORY_SORTS } from "../manager/memory/query.ts";
+import { RECALL_SCOPES } from "../manager/memory/recall.ts";
 import { MAX_SUGGESTION_DIRECTION, THINKING_LEVELS } from "../protocol/index.ts";
 
 export const API_VERSION = 1;
@@ -8,6 +10,10 @@ export const MAX_BODY = 128 * 1024;
 export const MAX_FRAME = 1024 * 1024;
 /** Characters in a prompt command. */
 export const MAX_PROMPT = 32_000;
+/** Characters in the text a memories request finds, or recalls for. */
+export const MAX_MEMORY_TEXT = 4000;
+/** Memories in one response: with their text, well under what the phone accepts. */
+export const MEMORIES_PAGE_MAX = 50;
 const text = (max: number) => Type.String({ minLength: 1, maxLength: max, pattern: "\\S" });
 const object = <P extends Type.TProperties>(properties: P) => Type.Object(properties, { additionalProperties: false });
 export const Reference = Type.String({ pattern: "^[a-f0-9]{32}$" });
@@ -34,6 +40,17 @@ export const GitRequestSchema = object({ requestId: RequestId, epoch: RequestId,
 ]) });
 export type GitRequest = Static<typeof GitRequestSchema>;
 export const gitRequest = Schema.Compile(GitRequestSchema);
+/** A question about a project's memories: what a text and filters find, a page at a time, or what a pi session would recall for a prompt. It reads, so it carries no request id or epoch. */
+export const MemoriesRequestSchema = Type.Union([
+	object({
+		mode: Type.Literal("find"), text: Type.String({ maxLength: MAX_MEMORY_TEXT }),
+		filters: object({ type: Type.Optional(text(200)), verification: Type.Optional(text(200)), source: Type.Optional(text(200)), tag: Type.Optional(text(200)) }),
+		sort: Type.Enum(MEMORY_SORTS), offset: Type.Integer({ minimum: 0, maximum: 1_000_000 }), limit: Type.Integer({ minimum: 1, maximum: MEMORIES_PAGE_MAX }),
+	}),
+	object({ mode: Type.Literal("recall"), text: text(MAX_MEMORY_TEXT), scope: Type.Enum(RECALL_SCOPES) }),
+]);
+export type MemoriesRequest = Static<typeof MemoriesRequestSchema>;
+export const memoriesRequest = Schema.Compile(MemoriesRequestSchema);
 export const SubscriptionSchema = object({ type: Type.Literal("subscribe"), sessionId: Type.Union([Reference, Type.Null()]) });
 export type CommandRequest = Static<typeof CommandRequestSchema>;
 export type LaunchRequest = Static<typeof LaunchRequestSchema>;

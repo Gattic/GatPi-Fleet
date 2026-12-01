@@ -1,0 +1,555 @@
+{
+  "find": {
+    "savedAt": 1768489320000,
+    "error": null,
+    "total": 34,
+    "skipped": 0,
+    "matched": 2,
+    "facets": {
+      "type": [
+        {
+          "value": "episodic",
+          "count": 2
+        },
+        {
+          "value": "semantic",
+          "count": 2
+        },
+        {
+          "value": "procedural",
+          "count": 1
+        },
+        {
+          "value": "strategic",
+          "count": 1
+        }
+      ],
+      "verification": [
+        {
+          "value": "corroborated",
+          "count": 1
+        },
+        {
+          "value": "verified",
+          "count": 1
+        }
+      ],
+      "source": [
+        {
+          "value": "user",
+          "count": 2
+        }
+      ],
+      "tag": [
+        {
+          "value": "contract",
+          "count": 2
+        },
+        {
+          "value": "api",
+          "count": 1
+        },
+        {
+          "value": "architecture",
+          "count": 1
+        }
+      ]
+    },
+    "offset": 0,
+    "rows": [
+      {
+        "id": "mem_semantic_49dd897f",
+        "type": "semantic",
+        "title": "Relay protocol",
+        "content": "The dashboard talks to a remote host through pi-dash-relay over ssh stdio. Any change to its messages bumps RELAY_VERSION, and a host on another version is refused until pi-dash-host add updates it.",
+        "tags": [
+          "architecture",
+          "api",
+          "contract"
+        ],
+        "paths": [
+          "src/relay/protocol.ts",
+          "src/relay/main.ts"
+        ],
+        "symbols": [
+          "RELAY_VERSION"
+        ],
+        "createdAt": 1767453780000,
+        "updatedAt": 1767453780000,
+        "recalledAt": 1768479780000,
+        "recalls": 57,
+        "confidence": 0.92,
+        "verification": "verified",
+        "source": "user",
+        "architectureWeight": 0.9299999999999999,
+        "speculative": false,
+        "expiresAt": null,
+        "score": null,
+        "factors": null
+      },
+      {
+        "id": "mem_semantic_fd15935c",
+        "type": "semantic",
+        "title": "Temporary: release freeze",
+        "content": "No relay version bump until the fleet migration is finished.",
+        "tags": [
+          "contract"
+        ],
+        "paths": [],
+        "symbols": [],
+        "createdAt": 1768404180000,
+        "updatedAt": 1768404180000,
+        "recalledAt": null,
+        "recalls": 0,
+        "confidence": 0.8,
+        "verification": "corroborated",
+        "source": "user",
+        "architectureWeight": 0.9299999999999999,
+        "speculative": false,
+        "expiresAt": 1768922580000,
+        "score": null,
+        "factors": null
+      }
+    ]
+  },
+  "recall": {
+    "savedAt": 1768489320000,
+    "error": null,
+    "total": 34,
+    "skipped": 0,
+    "matched": 14,
+    "facets": {
+      "type": [],
+      "verification": [],
+      "source": [],
+      "tag": []
+    },
+    "offset": 0,
+    "rows": [
+      {
+        "id": "mem_strategic_d45926c1",
+        "type": "strategic",
+        "title": "Performance budget",
+        "content": "The dashboard must stay under two percent of a core and 150 MB. Measure before and after every change to the render loop.",
+        "tags": [
+          "performance",
+          "maintainability"
+        ],
+        "paths": [],
+        "symbols": [],
+        "createdAt": 1765898580000,
+        "updatedAt": 1765898580000,
+        "recalledAt": 1768317780000,
+        "recalls": 41,
+        "confidence": 0.9,
+        "verification": "verified",
+        "source": "user",
+        "architectureWeight": 1,
+        "speculative": false,
+        "expiresAt": null,
+        "score": 0.7438694979302543,
+        "factors": {
+          "semantic": 0.14907119849998599,
+          "symbolic": 0.25,
+          "recency": 0.8824969025845955,
+          "accessRecency": 0.991701292638876,
+          "confidence": 0.9,
+          "verification": 1,
+          "usage": 1,
+          "architecture": 0.85,
+          "speculativePenalty": 1,
+          "stalePenalty": 1
+        }
+      },
+      {
+        "id": "mem_semantic_49dd897f",
+        "type": "semantic",
+        "title": "Relay protocol",
+        "content": "The dashboard talks to a remote host through pi-dash-relay over ssh stdio. Any change to its messages bumps RELAY_VERSION, and a host on another version is refused until pi-dash-host add updates it.",
+        "tags": [
+          "architecture",
+          "api",
+          "contract"
+        ],
+        "paths": [
+          "src/relay/protocol.ts",
+          "src/relay/main.ts"
+        ],
+        "symbols": [
+          "RELAY_VERSION"
+        ],
+        "createdAt": 1767453780000,
+        "updatedAt": 1767453780000,
+        "recalledAt": 1768479780000,
+        "recalls": 57,
+        "confidence": 0.92,
+        "verification": "verified",
+        "source": "user",
+        "architectureWeight": 0.9299999999999999,
+        "speculative": false,
+        "expiresAt": null,
+        "score": 0.7151355048705776,
+        "factors": {
+          "semantic": 0.404145188432738,
+          "symbolic": 0.25,
+          "recency": 0.9048374180359595,
+          "accessRecency": 0.9989588756797245,
+          "confidence": 0.92,
+          "verification": 1,
+          "usage": 1,
+          "architecture": 0.7905,
+          "speculativePenalty": 1,
+          "stalePenalty": 1
+        }
+      },
+      {
+        "id": "mem_semantic_12e880f0",
+        "type": "semantic",
+        "title": "Reasoning runtime architecture",
+        "content": "Model-side reasoning via src/reasoning-runtime.js is canonical. Obsolete internal role-orchestration error records should not be used as context.",
+        "tags": [
+          "architecture",
+          "reasoning-runtime"
+        ],
+        "paths": [],
+        "symbols": [],
+        "createdAt": 1763306580000,
+        "updatedAt": 1763306580000,
+        "recalledAt": 1768489380000,
+        "recalls": 572,
+        "confidence": 0.95,
+        "verification": "verified",
+        "source": "reasoning-cleanup",
+        "architectureWeight": 0.9299999999999999,
+        "speculative": false,
+        "expiresAt": null,
+        "score": 0.5846111247889265,
+        "factors": {
+          "semantic": 0,
+          "symbolic": 0.25,
+          "recency": 0.6065306597126334,
+          "accessRecency": 0.9998842659569603,
+          "confidence": 0.95,
+          "verification": 1,
+          "usage": 1,
+          "architecture": 0.7905,
+          "speculativePenalty": 1,
+          "stalePenalty": 1
+        }
+      },
+      {
+        "id": "mem_semantic_88925aaa",
+        "type": "semantic",
+        "title": "Gateway security invariant",
+        "content": "Every gateway route requires a paired device token over TLS. There is no shell endpoint and no unauthenticated route; project paths supplied by a client are never executed.",
+        "tags": [
+          "security",
+          "invariant"
+        ],
+        "paths": [
+          "src/server/gateway.ts"
+        ],
+        "symbols": [],
+        "createdAt": 1764602580000,
+        "updatedAt": 1764602580000,
+        "recalledAt": 1767972180000,
+        "recalls": 22,
+        "confidence": 0.95,
+        "verification": "verified",
+        "source": "user",
+        "architectureWeight": 0.9299999999999999,
+        "speculative": false,
+        "expiresAt": null,
+        "score": 0.5809358009981755,
+        "factors": {
+          "semantic": 0,
+          "symbolic": 0.25,
+          "recency": 0.6872892787909721,
+          "accessRecency": 0.951229424500714,
+          "confidence": 0.95,
+          "verification": 1,
+          "usage": 0.9218795218514612,
+          "architecture": 0.7905,
+          "speculativePenalty": 1,
+          "stalePenalty": 1
+        }
+      },
+      {
+        "id": "mem_semantic_fd15935c",
+        "type": "semantic",
+        "title": "Temporary: release freeze",
+        "content": "No relay version bump until the fleet migration is finished.",
+        "tags": [
+          "contract"
+        ],
+        "paths": [],
+        "symbols": [],
+        "createdAt": 1768404180000,
+        "updatedAt": 1768404180000,
+        "recalledAt": null,
+        "recalls": 0,
+        "confidence": 0.8,
+        "verification": "corroborated",
+        "source": "user",
+        "architectureWeight": 0.9299999999999999,
+        "speculative": false,
+        "expiresAt": 1768922580000,
+        "score": 0.5168302085822594,
+        "factors": {
+          "semantic": 0.09128709291752768,
+          "symbolic": 0.25,
+          "recency": 0.991701292638876,
+          "accessRecency": 0.991701292638876,
+          "confidence": 0.8,
+          "verification": 0.86,
+          "usage": 0,
+          "architecture": 0.7905,
+          "speculativePenalty": 1,
+          "stalePenalty": 1
+        }
+      },
+      {
+        "id": "mem_procedural_8377532a",
+        "type": "procedural",
+        "title": "Release checklist",
+        "content": "Run npm run check and npm test, then npm run check:android. Merge the feature branch with --no-ff, push main, and update every host with pi-dash-host add.",
+        "tags": [
+          "workflow"
+        ],
+        "paths": [],
+        "symbols": [],
+        "createdAt": 1767799380000,
+        "updatedAt": 1767799380000,
+        "recalledAt": 1768404180000,
+        "recalls": 11,
+        "confidence": 0.85,
+        "verification": "corroborated",
+        "source": "user",
+        "architectureWeight": 0.25,
+        "speculative": false,
+        "expiresAt": null,
+        "score": 0.5108244648177116,
+        "factors": {
+          "semantic": 0.1414213562373095,
+          "symbolic": 0.25,
+          "recency": 0.8371284313607636,
+          "accessRecency": 0.9780228724846005,
+          "confidence": 0.85,
+          "verification": 0.86,
+          "usage": 0.7305976016521668,
+          "architecture": 0.2125,
+          "speculativePenalty": 1,
+          "stalePenalty": 1
+        }
+      },
+      {
+        "id": "mem_strategic_76ebb2bc",
+        "type": "strategic",
+        "title": "User objective",
+        "content": "Update the relay on every host without restarting the sessions that are running there.",
+        "tags": [
+          "objective"
+        ],
+        "paths": [],
+        "symbols": [],
+        "createdAt": 1768479780000,
+        "updatedAt": 1768479780000,
+        "recalledAt": 1768483380000,
+        "recalls": 6,
+        "confidence": 0.58,
+        "verification": "inferred",
+        "source": "pi-input",
+        "architectureWeight": 0.37,
+        "speculative": false,
+        "expiresAt": null,
+        "score": 0.4831140264846495,
+        "factors": {
+          "semantic": 0.19069251784911848,
+          "symbolic": 0.25,
+          "recency": 0.9994793022768028,
+          "accessRecency": 0.9996528380524371,
+          "confidence": 0.58,
+          "verification": 0.62,
+          "usage": 0.5721250285404937,
+          "architecture": 0.3145,
+          "speculativePenalty": 1,
+          "stalePenalty": 1
+        }
+      },
+      {
+        "id": "mem_procedural_509be858",
+        "type": "procedural",
+        "title": "Android install",
+        "content": "cd android && ./gradlew assembleDebug, then adb install -r app/build/outputs/apk/debug/app-debug.apk on the connected phone. The pairing survives an in-place update.",
+        "tags": [
+          "workflow"
+        ],
+        "paths": [
+          "android/app/build.gradle.kts"
+        ],
+        "symbols": [],
+        "createdAt": 1768476180000,
+        "updatedAt": 1768476180000,
+        "recalledAt": 1768476180000,
+        "recalls": 2,
+        "confidence": 0.8,
+        "verification": "verified",
+        "source": "user",
+        "architectureWeight": 0.25,
+        "speculative": false,
+        "expiresAt": null,
+        "score": 0.44817235355690793,
+        "factors": {
+          "semantic": 0,
+          "symbolic": 0.25,
+          "recency": 0.9963031465471494,
+          "accessRecency": 0.9963031465471494,
+          "confidence": 0.8,
+          "verification": 1,
+          "usage": 0.3230075074711544,
+          "architecture": 0.2125,
+          "speculativePenalty": 1,
+          "stalePenalty": 1
+        }
+      },
+      {
+        "id": "mem_strategic_ed3764f0",
+        "type": "strategic",
+        "title": "User objective",
+        "content": "Build the Android app and install it on the connected phone.",
+        "tags": [
+          "objective"
+        ],
+        "paths": [],
+        "symbols": [],
+        "createdAt": 1768472580000,
+        "updatedAt": 1768472580000,
+        "recalledAt": 1768476180000,
+        "recalls": 3,
+        "confidence": 0.58,
+        "verification": "inferred",
+        "source": "pi-input",
+        "architectureWeight": 0.37,
+        "speculative": false,
+        "expiresAt": null,
+        "score": 0.4256371397348338,
+        "factors": {
+          "semantic": 0,
+          "symbolic": 0.25,
+          "recency": 0.9991323210956756,
+          "accessRecency": 0.9993057966262922,
+          "confidence": 0.58,
+          "verification": 0.62,
+          "usage": 0.40759009418101233,
+          "architecture": 0.3145,
+          "speculativePenalty": 1,
+          "stalePenalty": 1
+        }
+      },
+      {
+        "id": "mem_semantic_fccb7f5a",
+        "type": "semantic",
+        "title": "Screenshot fonts",
+        "content": "The README screenshots need the Source Code Pro font; another font moves the pixels.",
+        "tags": [
+          "convention"
+        ],
+        "paths": [],
+        "symbols": [],
+        "createdAt": 1766762580000,
+        "updatedAt": 1766762580000,
+        "recalledAt": null,
+        "recalls": 0,
+        "confidence": 0.8,
+        "verification": "reviewed",
+        "source": "user",
+        "architectureWeight": 0.9299999999999999,
+        "speculative": false,
+        "expiresAt": null,
+        "score": 0.41447002103054914,
+        "factors": {
+          "semantic": 0,
+          "symbolic": 0.25,
+          "recency": 0.846481724890614,
+          "accessRecency": 0.846481724890614,
+          "confidence": 0.8,
+          "verification": 0.5,
+          "usage": 0,
+          "architecture": 0.7905,
+          "speculativePenalty": 1,
+          "stalePenalty": 1
+        }
+      },
+      {
+        "id": "mem_strategic_d503bd1",
+        "type": "strategic",
+        "title": "User objective",
+        "content": "Add a Memories page to the dashboard: search, filter and sort the memories of a project, and recall them as a session would.",
+        "tags": [
+          "objective"
+        ],
+        "paths": [],
+        "symbols": [],
+        "createdAt": 1768489380000,
+        "updatedAt": 1768489380000,
+        "recalledAt": 1768489440000,
+        "recalls": 1,
+        "confidence": 0.58,
+        "verification": "inferred",
+        "source": "pi-input",
+        "architectureWeight": 0.37,
+        "speculative": false,
+        "expiresAt": null,
+        "score": 0.4074176765862856,
+        "factors": {
+          "semantic": 0,
+          "symbolic": 0.25,
+          "recency": 0.9999421313040873,
+          "accessRecency": 0.9999450246593475,
+          "confidence": 0.58,
+          "verification": 0.62,
+          "usage": 0.20379504709050617,
+          "architecture": 0.3145,
+          "speculativePenalty": 1,
+          "stalePenalty": 1
+        }
+      },
+      {
+        "id": "mem_semantic_6051af8b",
+        "type": "semantic",
+        "title": "Session table layout",
+        "content": "The session table is pinned by test/pins.test.ts and may not change without regenerating its frames.",
+        "tags": [
+          "convention"
+        ],
+        "paths": [
+          "test/pins.test.ts"
+        ],
+        "symbols": [],
+        "createdAt": 1751210580000,
+        "updatedAt": 1751210580000,
+        "recalledAt": 1755530580000,
+        "recalls": 2,
+        "confidence": 0.7,
+        "verification": "stale",
+        "source": "user",
+        "architectureWeight": 0.9299999999999999,
+        "speculative": false,
+        "expiresAt": null,
+        "score": 0.3389075542549183,
+        "factors": {
+          "semantic": 0.08770580193070293,
+          "symbolic": 0.25,
+          "recency": 0.18887560283756183,
+          "accessRecency": 0.2865047968601901,
+          "confidence": 0.7,
+          "verification": 0.18,
+          "usage": 0.3230075074711544,
+          "architecture": 0.7905,
+          "speculativePenalty": 1,
+          "stalePenalty": 1
+        }
+      }
+    ]
+  }
+}

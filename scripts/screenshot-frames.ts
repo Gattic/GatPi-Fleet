@@ -1,4 +1,4 @@
-// The six pages of the fleet fixture at 212×50 as ANSI frames, screenshot1.ansi to screenshot6.ansi in the
+// The seven pages of the fleet fixture at 212×50 as ANSI frames, screenshot1.ansi to screenshot7.ansi in the
 // README's order, for scripts/screenshots.sh.
 // usage: node scripts/screenshot-frames.ts <directory>
 import "../test/fixtures/pin-env.ts";
@@ -10,6 +10,7 @@ import { keyHints, theme } from "../src/dashboard/ui/theme.ts";
 import { ContextPage, contextState, renderContext } from "../src/dashboard/ui/views/context.ts";
 import { DetailPage, detailState, renderDetail } from "../src/dashboard/ui/views/detail.ts";
 import { JobsPage, renderJobs } from "../src/dashboard/ui/views/jobs.ts";
+import { MemoriesPage, memoriesState, renderMemories } from "../src/dashboard/ui/views/memories.ts";
 import { OverviewPage, renderOverview } from "../src/dashboard/ui/views/overview.ts";
 import { RoadmapPage, renderRoadmap, roadmapState } from "../src/dashboard/ui/views/roadmap.ts";
 import { background } from "../src/dashboard/ui/views/shared.ts";
@@ -46,6 +47,9 @@ ctx.store.setState(harness.pid, { ...harness.bridge!, context: { ...measured, br
 	largest: [{ part: "toolResults", tool: "bash", tokens: 3900, turnsAgo: 4 }, { part: "toolResults", tool: "read", tokens: 3600, turnsAgo: 1 }, { part: "assistant", tokens: 2800, turnsAgo: 0 }, { part: "toolResults", tool: "code_context", tokens: 2100, turnsAgo: 5 }, { part: "user", tokens: 1700, turnsAgo: 2 }],
 	recency: { recent: 38_000, middle: 51_000, older: 17_900 },
 } } } }, harness.host);
+// The memories page with the cursor a few memories down the list.
+const memories = memoriesState();
+memories.cursor.to(6);
 const pages: [string, string[], Page][] = [
 	["sessions", renderOverview(ctx, W, H), new OverviewPage()],
 	["detail", renderDetail(ctx, W, H, detail), new DetailPage()],
@@ -53,6 +57,7 @@ const pages: [string, string[], Page][] = [
 	["roadmap", renderRoadmap(ctx, W, H, roadmapState()), new RoadmapPage()],
 	["context", renderContext(ctx, W, H, contextState()), new ContextPage()],
 	["usage", renderUsage(ctx, W, H, "7d", "cost"), new UsagePage()],
+	["memories", renderMemories(ctx, W, H, memories), new MemoriesPage()],
 ];
 pages.forEach(([name, body, page], index) => {
 	if (body.length > H - 1) throw new Error(`${name}: ${body.length} rows`);

@@ -585,15 +585,17 @@ export class Confirm implements Component {
 	}
 }
 
-/** Single-line text input (rename). */
+/** Single-line text input: a session's name, a page's search text. `action` names what Enter does with it. */
 export class TextPrompt extends Container implements Focusable {
 	private readonly input: Input;
 	private readonly title: string;
+	private readonly action: string;
 	private _focused = false;
 
-	constructor(title: string, initial: string, onSubmit: (value: string) => void, onCancel: () => void) {
+	constructor(title: string, initial: string, action: string, onSubmit: (value: string) => void, onCancel: () => void) {
 		super();
 		this.title = title;
+		this.action = action;
 		this.input = new Input({ prompt: theme.accent("› ") });
 		this.input.setValue(initial);
 		this.input.onSubmit = onSubmit;
@@ -614,7 +616,7 @@ export class TextPrompt extends Container implements Focusable {
 	}
 
 	render(width: number): string[] {
-		return frame(this.title, this.input.render(frameInner(width)), width, keyHints([["⏎", "save"], ["Esc", "cancel"]]));
+		return frame(this.title, this.input.render(frameInner(width)), width, keyHints([["⏎", this.action], ["Esc", "cancel"]]));
 	}
 }
 
@@ -742,7 +744,7 @@ const HELP: [string, [string, string][]][] = [
 		[
 			["1-9", "select a session, on every page"],
 			["Tab", "next session that needs you (longest waiting first)"],
-			["⏎ J u K o", "open a tab: detail, jobs, usage, context, roadmap (its key or Esc returns)"],
+			["⏎ J u K o y", "open a tab: detail, jobs, usage, context, roadmap, memories (its key or Esc returns)"],
 			["[ ]", "previous / next tab"],
 			["↑↓ j k", "move in the page's list (PgUp PgDn by a page; the mouse wheel and a click work too)"],
 			["h", "hosts table: each machine's link, CPU, load, memory, GPU, sessions and spend"],
@@ -758,6 +760,8 @@ const HELP: [string, [string, string][]][] = [
 			["usage", "t / w / m: today, 7 days, 30 days · $: cost or tokens"],
 			["context", "↑↓ session · ⏎ its detail · f scope: open, today, 30d"],
 			["roadmap", "↑↓ item · ← → fold · z everything finished · . current item · b next blocked · f filter"],
+			["memories", "↑↓ memory of the session's project · ⏎ read it · / find text · f filter: type, verification, source, tag"],
+			["", "t sort · l recall: what a pi session would recall for a prompt (f: when a turn starts, or /cognitive-memory)"],
 		],
 	],
 	[

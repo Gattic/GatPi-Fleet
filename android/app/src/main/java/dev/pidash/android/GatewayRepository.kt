@@ -190,9 +190,10 @@ class GatewayRepository(private val scope: CoroutineScope, private val vault: Se
             delay(backoff); backoff = (backoff * 2).coerceAtMost(30_000)
         }
     }
-    private suspend fun read(path: String): JSONObject {
+    /** What the gateway answers at [path]; with [question], to that question. Reads only: nothing is submitted for a receipt. */
+    private suspend fun read(path: String, question: JSONObject? = null): JSONObject {
         val pair = pair ?: error("Pair with the host first")
-        return gatewayJson(client ?: error("No gateway client"), origin ?: error("No gateway origin"), pair.token, path)
+        return gatewayJson(client ?: error("No gateway client"), origin ?: error("No gateway origin"), pair.token, path, question)
     }
     suspend fun git(session: Session): GitMenu = GitMenu.parse(read("/api/v1/sessions/${session.id}/git"))
     suspend fun gitBranches(session: Session): List<GitBranch> = read("/api/v1/sessions/${session.id}/git/branches").getJSONArray("branches").objects()
@@ -205,6 +206,9 @@ class GatewayRepository(private val scope: CoroutineScope, private val vault: Se
     suspend fun projects(): Projects = Projects.parse(read("/api/v1/projects"))
     suspend fun usage(): UsageReport = UsageReport.parse(read("/api/v1/usage"))
     suspend fun context(): ContextReport = ContextReport.parse(read("/api/v1/context"))
+    /** The page of [project]'s memories that starts at [offset] of what [query] finds, or what a session would recall for it. */
+    suspend fun memories(project: Project, query: MemoryQuery, offset: Int = 0): MemoryPage =
+        MemoryPage.parse(read("/api/v1/projects/${project.id}/memories", query.request(offset)))
     suspend fun history(project: Project): List<History> = read("/api/v1/projects/${project.id}/sessions").getJSONArray("sessions").objects().map { History(it.getString("id"), it.getString("title"), it.text("blocked")) }
     suspend fun command(target: Session, command: JSONObject) {
         require(target.id == mutable.value.selected) { "Selection changed; review the action again" }

@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { CommandRequestSchema, GitRequestSchema, LaunchRequestSchema, SubscriptionSchema } from "../src/server/contract.ts";
+import { CommandRequestSchema, GitRequestSchema, LaunchRequestSchema, MemoriesRequestSchema, SubscriptionSchema } from "../src/server/contract.ts";
 import { ManagerRuntime } from "../src/manager/runtime.ts";
 import { Sessions, summary } from "../src/server/sessions.ts";
 import { usageFixture } from "./usage-fixture.ts";
@@ -7,9 +7,10 @@ import { contextFixture } from "./context-fixture.ts";
 import { gitFixture } from "./git-fixture.ts";
 import { roadmapFixture } from "./roadmap-fixture.ts";
 import { approvalsFixture, approvalsSessionState } from "./approvals-fixture.ts";
+import { memoriesFixture } from "./memories-fixture.ts";
 process.env.TZ = "UTC";
 mkdirSync("api/fixtures", { recursive: true });
-writeFileSync("api/requests.schema.json", JSON.stringify({ command: CommandRequestSchema, git: GitRequestSchema, launch: LaunchRequestSchema, subscribe: SubscriptionSchema }, null, 2) + "\n");
+writeFileSync("api/requests.schema.json", JSON.stringify({ command: CommandRequestSchema, git: GitRequestSchema, launch: LaunchRequestSchema, memories: MemoriesRequestSchema, subscribe: SubscriptionSchema }, null, 2) + "\n");
 const runtime = new ManagerRuntime();
 runtime.store.setState(11, approvalsSessionState());
 writeFileSync("api/fixtures/snapshot.json", JSON.stringify({ version: 1, epoch: "00000000-0000-4000-8000-000000000000", seq: 1, at: 1000, type: "snapshot", sessions: [summary(runtime.store.rows.get("11")!)] }, null, 2) + "\n");
@@ -21,3 +22,4 @@ writeFileSync("api/fixtures/approvals.json", JSON.stringify(sessions.detail(sess
 writeFileSync("api/fixtures/git.json", JSON.stringify(gitFixture(), null, 2) + "\n");
 writeFileSync("api/fixtures/usage.json", JSON.stringify(usageFixture(), null, 2) + "\n");
 writeFileSync("api/fixtures/context.json", JSON.stringify(contextFixture(), null, 2) + "\n");
+writeFileSync("api/fixtures/memories.json", JSON.stringify(memoriesFixture(), null, 2) + "\n");

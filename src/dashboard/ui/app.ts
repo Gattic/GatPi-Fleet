@@ -20,6 +20,7 @@ import type { InterruptedSession } from "../../manager/recovery.ts";
 import { RemoteGit } from "../../manager/remote/git.ts";
 import type { UsageIndex } from "../../manager/usage/usage-index.ts";
 import type { WorkMonitor } from "../../manager/jobs/monitor.ts";
+import type { MemoryMonitor } from "../../manager/memory/monitor.ts";
 import type { RelayOp, RelayOps } from "../../relay/protocol.ts";
 import { fit, fmtCost, fmtDuration, fmtTokens, shortPath } from "./format.ts";
 import { AskView, Composer, Confirm, Help, HermesAdviceView, Panel, Peek, Picker, Reader, TextPrompt } from "./overlays.ts";
@@ -31,6 +32,7 @@ import { ContextPage } from "./views/context.ts";
 import { DetailPage } from "./views/detail.ts";
 import { hostStatusText, hostsTable } from "./views/hosts.ts";
 import { JobsPage } from "./views/jobs.ts";
+import { MemoriesPage } from "./views/memories.ts";
 import { OverviewPage } from "./views/overview.ts";
 import { RoadmapPage } from "./views/roadmap.ts";
 import { background, SPINNER, statusCell, TABS, tabAt, type ViewContext, type ViewName } from "./views/shared.ts";
@@ -46,6 +48,7 @@ export interface Services {
 	quota: QuotaMonitor;
 	gpu: GpuMonitor;
 	work: WorkMonitor;
+	memories: MemoryMonitor;
 	advisor: HermesAdvisorClient;
 	git: GitService;
 	/** Removes an exited session's row, also from the gateway (and so the phone). */
@@ -79,7 +82,7 @@ export class App implements Component {
 	// A view's key hints at a width never change, and fitting them costs more than any other line of a frame.
 	private hints?: { view: ViewName; width: number; line: string };
 	private spinnerIndex = 0;
-	private readonly pages: Record<ViewName, Page> = { overview: new OverviewPage(), detail: new DetailPage(), jobs: new JobsPage(), usage: new UsagePage(), context: new ContextPage(), roadmap: new RoadmapPage() };
+	private readonly pages: Record<ViewName, Page> = { overview: new OverviewPage(), detail: new DetailPage(), jobs: new JobsPage(), usage: new UsagePage(), context: new ContextPage(), roadmap: new RoadmapPage(), memories: new MemoriesPage() };
 	/** Lines the frame put above the page (the interrupted-sessions banner), for the mouse. */
 	private bannerRows = 0;
 	private overlay?: OverlayHandle;
@@ -102,6 +105,25 @@ export class App implements Component {
 			select: (row) => this.select(row),
 			open: (view) => this.open(view),
 			read: (title, text, follow) => this.read(title, text, follow),
+			prompt: (title, initial, action, onSubmit) =>
+				this.show(
+					new TextPrompt(title, initial, action, (text) => {
+						this.closeOverlay();
+						onSubmit(text);
+					}, () => this.closeOverlay()),
+				),
+			pick: (title, items, onSelect) =>
+				this.show(
+					new Picker({
+						title,
+						items,
+						onSelect: (item) => {
+							this.closeOverlay();
+							onSelect(item);
+						},
+						onCancel: () => this.closeOverlay(),
+					}),
+				),
 			command: (key) => {
 				const row = this.selected();
 				if (row) this.rowAction(row, key);
@@ -166,6 +188,7 @@ export class App implements Component {
 			quota: this.services.quota,
 			gpu: this.services.gpu,
 			work: this.services.work,
+			memories: this.services.memories,
 			localName: LOCAL_NAME,
 			now,
 			spinner: SPINNER[this.spinnerIndex],
@@ -324,7 +347,7 @@ export class App implements Component {
 			case "R":
 				if (!this.requireBridge(row)) return;
 				return this.show(
-					new TextPrompt(`Rename ${label}`, row.bridge?.name ?? "", (name) => {
+					new TextPrompt(`Rename ${label}`, row.bridge?.name ?? "", "save", (name) => {
 						this.closeOverlay();
 						this.send(row, { kind: "rename", name }, `renamed to ${name}`);
 					}, () => this.closeOverlay()),

@@ -6,12 +6,17 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-enum class Screen { Sessions, Session, Jobs, Projects, Usage, Context, Glasses, Pairing }
+enum class Screen { Sessions, Session, Jobs, Projects, Memories, Usage, Context, Glasses, Pairing }
+
+/** How long typing rests before the memories are asked for again: no faster than the gateway answers one device's questions. */
+private const val MEMORY_TYPING_MS = 500L
 
 /** The suggest command; a direction shapes the next suggestion and is never sent as a prompt. */
 internal fun suggestionCommand(direction: String): JSONObject {
@@ -57,6 +62,9 @@ class DashViewModel @JvmOverloads constructor(
     val contextScope = MutableStateFlow(ContextReport.SCOPES.first())
     val git = MutableStateFlow<GitView?>(null)
     private var gitVisit = 0
+    /** The Memories page of the project it was opened for; null while it is closed. */
+    val memories = MutableStateFlow<MemoriesView?>(null)
+    private var memoriesRequest: Job? = null
     val busy = MutableStateFlow(false)
     init {
         try { drafts.restore() } catch (_: Exception) { repository.message("Saved drafts unavailable; credentials may need re-pairing") }
@@ -70,7 +78,8 @@ class DashViewModel @JvmOverloads constructor(
                 screen.value = Screen.Session
                 repository.select(selectedId)
             }
-            restored == Screen.Projects && paired -> openProjects()
+            // The Memories page belongs to a project chosen from the list, which is fetched again.
+            restored in listOf(Screen.Projects, Screen.Memories) && paired -> openProjects()
             restored == Screen.Usage && paired -> openUsage()
             restored == Screen.Context && paired -> openContext()
             restored in listOf(Screen.Sessions, Screen.Jobs, Screen.Glasses, Screen.Pairing) -> screen.value = restored
@@ -85,8 +94,11 @@ class DashViewModel @JvmOverloads constructor(
         }
     }
     fun select(session: Session) { closeGit(); repository.select(session.id); drafts.open(); ask.value = ""; screen.value = Screen.Session }
-    /** Leaves session detail (or any other screen) for the overview, ending the detail subscription. */
-    fun back() { closeGit(); screen.value = Screen.Sessions; repository.select(null) }
+    /** Leaves session detail (or any other screen) for the overview, ending the detail subscription. A project's memories lead back to the projects. */
+    fun back() {
+        if (screen.value == Screen.Memories) { closeMemories(); return }
+        closeGit(); screen.value = Screen.Sessions; repository.select(null)
+    }
     fun resetDrafts() { drafts.clear(); ask.value = "" }
     fun run(action: suspend () -> Unit) {
         if (busy.value) return
@@ -216,6 +228,52 @@ class DashViewModel @JvmOverloads constructor(
         refreshContext()
     }
     fun refreshContext() { run { context.value = repository.context() } }
+    /** Opens the Memories page of [p] with every memory, newest first. */
+    fun openMemories(p: Project) {
+        screen.value = Screen.Memories
+        memories.value = MemoriesView(p)
+        askMemories()
+    }
+    /** Back to the project list as it was. */
+    fun closeMemories() {
+        memoriesRequest?.cancel()
+        memories.value = null
+        screen.value = Screen.Projects
+    }
+    /** Asks another question about the open project's memories; [typing] waits for the text to rest first. */
+    fun memoryQuery(query: MemoryQuery, typing: Boolean = false) {
+        val view = memories.value ?: return
+        val next = query.copy(text = query.text.take(MEMORY_TEXT_MAX))
+        if (next == view.query) return
+        memories.value = view.asking(next)
+        askMemories(if (typing) MEMORY_TYPING_MS else 0)
+    }
+    /** Asks the same question again, from its first page. */
+    fun refreshMemories() = askMemories()
+    /** Asks for the next page of a list. */
+    fun moreMemories() { memories.value?.takeIf { !it.loading && it.remaining > 0 }?.let { askMemories(offset = it.nextOffset) } }
+    /** The latest question wins: an answer still on its way to an earlier one is dropped. */
+    private fun askMemories(delayMs: Long = 0, offset: Int = 0) {
+        val view = memories.value ?: return
+        memoriesRequest?.cancel()
+        if (!view.query.answerable) { memories.value = view.copy(page = null, rows = emptyList(), loading = false, error = null); return }
+        memories.value = view.copy(loading = true, error = null)
+        memoriesRequest = viewModelScope.launch {
+            delay(delayMs)
+            val answer = try { repository.memories(view.project, view.query, offset) } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                // A gateway that predates the page knows no such route.
+                val outdated = e is GatewayFailure && e.status == 404 && e.message == "Unknown endpoint"
+                memories.value = memories.value?.copy(loading = false, error = if (outdated) "Update the host: it does not list memories yet" else e.message ?: "The memories could not be loaded")
+                return@launch
+            }
+            memories.value = memories.value?.let { current ->
+                // A session may have recorded memories since the pages before: one that moved into this page is already listed.
+                val listed = current.rows.mapTo(HashSet()) { it.id }
+                current.copy(page = answer, rows = if (offset == 0) answer.rows else current.rows + answer.rows.filter { it.id !in listed }, loading = false)
+            }
+        }
+    }
     /** Expands one project's resumable history in place; selecting it again collapses it. */
     fun history(p: Project) {
         if (project.value == p) { project.value = null; return }

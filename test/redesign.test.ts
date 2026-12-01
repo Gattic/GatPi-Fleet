@@ -14,6 +14,7 @@ import { contextLines } from "../src/dashboard/ui/views/context-parts.ts";
 import { detailState, renderDetail, toolText } from "../src/dashboard/ui/views/detail.ts";
 import { hostGrid, hostsTable } from "../src/dashboard/ui/views/hosts.ts";
 import { jobsState, renderJobs } from "../src/dashboard/ui/views/jobs.ts";
+import { memoriesState, renderMemories } from "../src/dashboard/ui/views/memories.ts";
 import { overviewState, renderOverview } from "../src/dashboard/ui/views/overview.ts";
 import { quotaStrip } from "../src/dashboard/ui/views/quota.ts";
 import { renderRoadmap, roadmapState } from "../src/dashboard/ui/views/roadmap.ts";
@@ -52,11 +53,12 @@ test("every page fits every terminal size", () => {
 			["usage", renderUsage(ctx, width, height, "7d", "cost")],
 			["context", renderContext(ctx, width, height, contextState())],
 			["roadmap", renderRoadmap(ctx, width, height, roadmapState())],
+			["memories", renderMemories(ctx, width, height, memoriesState())],
 		];
 		for (const [name, lines] of pages) {
 			assert.ok(lines.length <= height - 1, `${name} at ${width}×${height} has ${lines.length} lines`);
 			for (const line of lines) assert.ok(visibleWidth(line) <= width, `${name} at ${width}×${height}: a line is ${visibleWidth(line)} wide: ${strip(line)}`);
-			assert.match(strip(lines[0]), /sessions +detail.* +jobs.* +usage.* +context.* +roadmap/, `${name}: six tabs`);
+			assert.match(strip(lines[0]), /sessions +detail.* +jobs.* +usage.* +context.* +roadmap.* +memories/, `${name}: seven tabs`);
 		}
 	}
 });

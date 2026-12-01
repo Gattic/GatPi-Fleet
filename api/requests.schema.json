@@ -416,6 +416,109 @@
     },
     "additionalProperties": false
   },
+  "memories": {
+    "anyOf": [
+      {
+        "type": "object",
+        "required": [
+          "mode",
+          "text",
+          "filters",
+          "sort",
+          "offset",
+          "limit"
+        ],
+        "properties": {
+          "mode": {
+            "type": "string",
+            "const": "find"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "filters": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "\\S"
+              },
+              "verification": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "\\S"
+              },
+              "source": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "\\S"
+              },
+              "tag": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "\\S"
+              }
+            },
+            "additionalProperties": false
+          },
+          "sort": {
+            "enum": [
+              "newest",
+              "oldest",
+              "recalled",
+              "used",
+              "confidence",
+              "title"
+            ]
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "required": [
+          "mode",
+          "text",
+          "scope"
+        ],
+        "properties": {
+          "mode": {
+            "type": "string",
+            "const": "recall"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "pattern": "\\S"
+          },
+          "scope": {
+            "enum": [
+              "turn",
+              "command"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    ]
+  },
   "subscribe": {
     "type": "object",
     "required": [

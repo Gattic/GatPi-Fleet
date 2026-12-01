@@ -3,7 +3,7 @@
 Source of truth: [`src/server/contract.ts`](../src/server/contract.ts) defines strict
 TypeBox request schemas, exported by `npm run api:generate` to
 [`api/requests.schema.json`](../api/requests.schema.json). Host tests compare the
-checked-in schemas and snapshot and usage fixtures with current projections; Android
+checked-in schemas and snapshot, usage and memories fixtures with current projections; Android
 JVM tests decode those same fixtures. Responses are projected in `sessions.ts` and
 `usage.ts`, not raw bridge objects. Any incompatible wire change must change the API
 version and both clients. The local bridge protocol is separately versioned (currently 9).
@@ -18,7 +18,7 @@ Errors use HTTP status plus `{ "error": "description" }`.
 
 | Method/path | Response |
 |---|---|
-| `GET /api/v1/info` | `version`, `epoch`, host `label`, `capabilities` (`sessions`, `commands`, `launch`, `usage`, `git`, `context`, `g1-display`) |
+| `GET /api/v1/info` | `version`, `epoch`, host `label`, `capabilities` (`sessions`, `commands`, `launch`, `usage`, `git`, `context`, `memories`, `g1-display`) |
 | `GET /api/v1/sessions` | `sessions` overview array (epoch is supplied by info/the stream) |
 | `GET /api/v1/sessions/:id` | Selected detail object |
 | `GET /api/v1/sessions/:id/git` | Git menu: `epoch`, `revision`, `location`, `head`, nullable `branch`/`upstream`/`pushRemote`, `ahead`/`behind`, `tree`, working-session `warning`, editable `commitPrompt`, and `actions` (`kind`, `label`, nullable `blocked`/`description`) |
@@ -26,6 +26,7 @@ Errors use HTTP status plus `{ "error": "description" }`.
 | `GET /api/v1/sessions/:id/git/status` | `text`: control-stripped `git status` output, capped at 32,000 characters |
 | `GET /api/v1/projects` | `projects`: opaque `id`, `host` (remote host name, or null for the gateway's machine), `label`, `path`; per host (the gateway's machine, then `hosts.json` order) open projects first, then most recently active. `unreachable`: `host`, `error` for each remote host that did not answer |
 | `GET /api/v1/projects/:id/sessions` | `sessions`: opaque `id`, title, lastActive, blocked reason or null |
+| `POST /api/v1/projects/:id/memories` | A page of the project's memories: what a text and filters find, or what a pi session would recall for a prompt (below). A question with a body, answered with `200`; it reads only |
 | `GET /api/v1/usage` | The dashboard's usage view as data (below) |
 | `GET /api/v1/context` | The dashboard's context view as data: `open`, `today` and `30d` scopes with per-session rows and cumulative totals (below) |
 | `GET /api/v1/commands/:requestId` | Receipt, or unknown if absent |
@@ -108,6 +109,51 @@ transcript or tool-output text is projected. The endpoint is additive; the `info
 
 Selected detail also carries `context`: `tokens`, `window`, `percent` and nullable `breakdown` for the session's measured context and estimated composition, or null when the bridge has no measurement.
 
+Memories are what GatPi-Harness remembers about a project: the entries of
+`.pi/cognitive-automation/cognitive-memory.json` in the project directory, which every pi session of
+the project loads and rewrites. `POST /api/v1/projects/:id/memories` asks about a listed project
+(the `id` of `GET /api/v1/projects`, never a client-supplied path); a project of a remote host is
+read by that host's relay. The body is one of two questions, with no unknown properties:
+
+```json
+{ "mode": "find", "text": "relay version", "filters": { "type": "semantic", "tag": "architecture" }, "sort": "newest", "offset": 0, "limit": 50 }
+{ "mode": "recall", "text": "Why is a host refused after a relay change?", "scope": "turn" }
+```
+
+`find` lists the entries in which every word of `text` occurs (any case; in the title, text, tags,
+paths, symbols, id or source; empty lists all) and which match each given filter: at most one value
+for `type` (`episodic`, `semantic`, `procedural`, `strategic`), `verification`, `source` and `tag`.
+`sort` is `newest` or `oldest` (by last update), `recalled` (last recalled by a session first, never
+recalled last), `used` (most recalled), `confidence` or `title`. `offset` and `limit` (1–50) page
+through the matches. `recall` ranks the project's memories for the prompt `text` (1–4,000
+characters) exactly as GatPi-Harness does for a session, and returns the twelve a session would
+recall: `scope` `turn` is what a prompt recalls when a turn starts (semantic, procedural and
+strategic entries, without the session's own transcript and the automatic file and verification
+records), `command` what the session's `/cognitive-memory` lists (every entry). The ranking and
+scores are the harness's own for the same file (a recall asked again within a minute is not
+recomputed; scores decay over days); unlike a session's recall, nothing is written, so asking does
+not count as a use of a memory.
+
+The response is `{ savedAt, error, total, skipped, matched, facets, offset, rows }`. `savedAt` is
+when the harness last wrote the file (host epoch ms), or null when the project has no memory;
+`error` says why a file that exists could not be read, else null. `total` counts the file's
+entries and `skipped` those among them without the fields the harness writes. `matched` is the
+number of entries the question matches (`find`) or that were scored (`recall`). `facets` has, for
+`type`, `verification`, `source` and `tag`, up to 50 `{ value, count }` most frequent first: what
+choosing that value would list, given the text and the other filters (empty for `recall`). Each
+row is `{ id, type, title, content, tags, paths, symbols, createdAt, updatedAt, recalledAt,
+recalls, confidence, verification, source, architectureWeight, speculative, expiresAt, score,
+factors }`: `content` is capped at 2,000 characters (a cut text ends in `…`), lists at 20 entries,
+`recalledAt` is null until a session recalls the entry, `expiresAt` is null unless it expires, and
+`score` (0–1) with `factors` (`semantic`, `symbolic`, `recency`, `accessRecency`, `confidence`,
+`verification`, `usage`, `architecture`, and the multipliers `speculativePenalty` and
+`stalePenalty`) is present for `recall` only. Text is control-stripped and must be rendered as plain
+text. Memory text is a session's own: it can quote prompts, replies and file contents, and is sent
+only in answer to this request, never in the overview or the stream. An unlisted project is `404`,
+a remote host that does not answer `503`. Requests are limited to 120 per device per minute. The
+`info` capability is `memories`; [`api/fixtures/memories.json`](../api/fixtures/memories.json) holds
+one page of each kind, generated through the real projection and decoded by Android JVM tests.
+
 Selected detail adds nullable `roadmap`: a display-only projection of the publisher's nested
 viewer snapshot (`id`, `title`, `lifecycle`, `updatedAt`, workflow `complete`/`total`/`blocked`,
 root `outcomes` with separate `complete`/`total`/`blocked`, `totalEntries`, and `entries`). Each
@@ -181,7 +227,7 @@ fail closed. Revocation closes sockets with code 4001.
 Updates coalesce for 250 ms, only changed projections are sent, and slow readers
 are disconnected rather than accumulating frames. Maximum body: 128 KiB;
 maximum frame/backpressure: 1 MiB. Limits: 240 HTTP/upgrade requests per source IP
-per minute, 60 mutation requests/device/minute, 120 subscriptions/device/minute,
+per minute, 60 mutation requests/device/minute, 120 memory questions/device/minute, 120 subscriptions/device/minute,
 and bounded socket/device counts. There is no credential-independent health data.
 
 ## Mutations and receipts

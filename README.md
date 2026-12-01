@@ -15,11 +15,12 @@ troubleshooting. This README remains the reference for current commands and beha
   even right after pi-dash starts.
 - **Crash recovery**: interrupted sessions survive dashboard restarts. Press `e` to find them across
   projects and connected hosts, then confirm a resume of the exact saved conversation.
-- **One screen, six tabs**: sessions, and the selected session's detail (`⏎`), jobs (`J`), usage (`u`),
-  context (`K`) and roadmap (`o`). The title bar names each tab's key, `[` `]` walk them, `1`–`9`
-  select a session on every page, and the tabs can be clicked. The sessions page keeps account quotas
-  and machines to a few rows at the top and gives the rest of a large terminal to the selected
-  session: its roadmap around the current item, context, usage, top processes and recent tool runs.
+- **One screen, seven tabs**: sessions, and the selected session's detail (`⏎`), jobs (`J`), usage (`u`),
+  context (`K`), roadmap (`o`) and its project's memories (`y`). The title bar names each tab's key,
+  `[` `]` walk them, `1`–`9` select a session on every page, and the tabs can be clicked. The
+  sessions page keeps account quotas and machines to a few rows at the top and gives the rest of a
+  large terminal to the selected session: its roadmap around the current item, context, usage, top
+  processes and recent tool runs.
 - **Plan progress**: the active roadmap step and a progress bar (from the GatPi-Harness roadmap), and
   how full each session's context window is (CTX). The read-only **roadmap page** (`o`, or
   **Activity → Open roadmap** in Android session detail) is a tree with a cursor, colored by status:
@@ -61,6 +62,13 @@ troubleshooting. This README remains the reference for current commands and beha
   compaction) stays unknown, never zero. Ended sessions show their last-known context and window;
   composition is live-only. Android's **Context** tab shows the same `open` / `today` / `30d`
   scopes and cumulative composition, with a per-session breakdown card in session detail's **Activity** tab.
+- **Memories**: what GatPi-Harness remembers about a project, as a list to read, search by text,
+  filter (by type, verification, source or tag) and sort (newest, oldest, last recalled, most
+  recalled, confidence, title), with each memory in full. **Recall** shows the memories a pi session
+  would bring back for a prompt, ranked and scored exactly as the session ranks them: either what a
+  prompt recalls when a turn starts, or what `/cognitive-memory` lists. The **memories page** (`y`)
+  shows the selected session's project; in Android, **Memories** on any project in Projects opens
+  the same page. Read-only: looking a memory up does not count as a use of it.
 - **Conversation**: the last prompt, the latest reply (previewed under the session list; whole, as
   Markdown, full screen), and the suggested next prompt from the GatPi-Harness prompt suggestions.
   The detail view's **tools** list has a cursor: the run under it shows its arguments and its output
@@ -84,10 +92,10 @@ troubleshooting. This README remains the reference for current commands and beha
 
 ## Screenshots
 
-**Linux TUI** — the six pages at 212×50, drawn from the test fleet of `scripts/fleet-fixture.ts`
+**Linux TUI** — the seven pages at 212×50, drawn from the test fleet of `scripts/fleet-fixture.ts`
 (9 sessions on 10 machines): sessions with the selected session's dock, detail with the tools
-workbench, jobs with a log, the roadmap tree, the context breakdown, and usage. Each shot links to
-the full-size capture.
+workbench, jobs with a log, the roadmap tree, the context breakdown, usage, and a project's
+memories. Each shot links to the full-size capture.
 
 <p align="center">
   <a href="screenshots/linux-tui/screenshot1.png"><img src="screenshots/linux-tui/screenshot1.png" width="49%" alt="Sessions page: quota chips, one cell per machine, the session table, and the selected session's roadmap, context, usage, top processes and recent tool runs"></a>
@@ -100,6 +108,9 @@ the full-size capture.
 <p align="center">
   <a href="screenshots/linux-tui/screenshot5.png"><img src="screenshots/linux-tui/screenshot5.png" width="49%" alt="Context page: per-session fill, headroom and growth, the cumulative composition, and one session's context by tool, schema, source and largest items"></a>
   <a href="screenshots/linux-tui/screenshot6.png"><img src="screenshots/linux-tui/screenshot6.png" width="49%" alt="Usage page: API-equivalent cost over 7 days by session, host and model, with account quotas"></a>
+</p>
+<p align="center">
+  <a href="screenshots/linux-tui/screenshot7.png"><img src="screenshots/linux-tui/screenshot7.png" width="49%" alt="Memories page: a project's memories with type, title, age, confidence, recalls, verification, source and text, the orders they can be listed in, and the memory under the cursor in full"></a>
 </p>
 
 **Android** — the same sessions on your phone: session list, usage and context, and the Chat, Ask
@@ -161,7 +172,7 @@ Run `pi-dash` in a plain terminal tab (not inside screen). Sessions are discover
 | Key | Action |
 |---|---|
 | `1`–`9` | select a session, on every page (slots stay stable) |
-| `↑↓`, `j k` | move in the page's list: sessions, tool runs, jobs, context rows, roadmap items. `PgUp` `PgDn` move by a page, and the mouse wheel and a click work too |
+| `↑↓`, `j k` | move in the page's list: sessions, tool runs, jobs, context rows, roadmap items, memories. `PgUp` `PgDn` move by a page, and the mouse wheel and a click work too |
 | `[` `]` | previous / next tab (the tabs in the title bar can be clicked) |
 | `Tab` | select the next session that needs you (needs you, error, stalled; longest waiting first) |
 | `⏎` / `Esc` | detail view / back to the sessions |
@@ -191,6 +202,7 @@ Run `pi-dash` in a plain terminal tab (not inside screen). Sessions are discover
 | `u` | usage view (`t` / `w` / `m`: today, 7 days, 30 days; `$`: cost or tokens) |
 | `K` | context view: per-session measured context, window, fill, headroom, growth and composition, and a closer look at the session under the cursor; `f` cycles `open` / `today` / `30d`, `↑↓` session, `⏎` opens its detail, `Esc` back |
 | `J` | jobs page, read-only: `bg_run` jobs and subagents of every session, running and ended, with age, CPU, memory against peak and limit, and exit code; `↑↓` job, `⏎` its log full screen, `→` its session, `1`–`9` a session's work, `f` filter (running, recent, failed, all), `Esc` back |
+| `y` | memories page, read-only: what GatPi-Harness remembers about the selected session's project (`1`–`9` change the session, and so the project). `↑↓` memory, with its text and details below the list; `⏎` reads it full screen; `/` finds by text (every word has to occur in its title, text, tags, paths, symbols, id or source; an empty text lists everything); `f` filters by type, verification, source or tag, each value with the number of memories it would list; `t` sorts: newest, oldest, last recalled, most recalled, confidence, title. `l` recalls: type a prompt to list the twelve memories a pi session would recall for it, with the session's score and what it weighed; `f` then switches between what a turn recalls and what `/cognitive-memory` lists, and `Esc` returns to the list |
 | `?` | help and legend |
 | `q` | quit (sessions keep running) |
 
@@ -342,8 +354,8 @@ many machines the gauges shorten, down to `m━━╸ g━╸━ v━━━` und
 is left out, and `h` opens the table with every figure, including why an offline host is offline.
 pi-dash reconnects on its own, backing off up to a minute. While a host is unreachable its bridged
 sessions show `… reconnecting`. The jobs page reads each host's job and subagent records through
-its relay (relay v8), so hosts installed before it need `pi-dash-host add HOST` once; that does not
-touch their running pi sessions.
+its relay, and the memories page a remote project's memories (relay v9), so hosts installed before
+it need `pi-dash-host add HOST` once; that does not touch their running pi sessions.
 
 A host's relay runs as you on that host, like its bridges. pi-dash still treats what it sends as
 another machine's: text is shown without terminal control sequences, and a relay that sends
@@ -398,7 +410,8 @@ remote host: bridges, /proc, screen, git ── pi-dash-relay ══ ssh stdio �
 - `src/relay/`: `pi-dash-relay`, which pi-dash starts on each remote host over ssh. It runs the same
   bridge hub, process sampler and actions there and speaks LF-delimited JSON on stdin/stdout:
   bridge states as a snapshot then patches, and typed requests (command, sample, peek, projects,
-  sessions, launch, git, and the job and subagent records of its projects with the end of a log). `bin/pi-dash-relay` takes PATH from a login shell and picks a Node that
+  sessions, launch, git, the job and subagent records of its projects with the end of a log, and a
+  project's memories). `bin/pi-dash-relay` takes PATH from a login shell and picks a Node that
   strips types. `src/manager/remote/` is pi-dash's side; `src/hosts/` is `pi-dash-host`.
 - `android/`: native Kotlin/Compose dashboard and optional direct G1 display; see the
   [setup, security and build guide](docs/ANDROID.md) and [acceptance status](docs/ANDROID-ACCEPTANCE.md).
@@ -416,6 +429,22 @@ remote host: bridges, /proc, screen, git ── pi-dash-relay ══ ssh stdio �
   model, thinking level and session id. The request therefore shares the provider's prompt cache
   with the session: answers typically read 99% of their input from cache (about $0.02 for a 75k
   token context on Claude). Answers live in the bridge's memory for the life of the pi process.
+- Memories are GatPi-Harness's cognitive memory of a project: the entries of
+  `.pi/cognitive-automation/cognitive-memory.json` in the project directory, which every pi session
+  there loads and rewrites. pi-dash only reads the file (`src/manager/memory/`), on the machine that
+  has it: a remote project's by its host's relay, and for the phone by the gateway, for projects it
+  lists and never for a path a client names. An entry without the fields the harness writes is
+  counted and left out. Recall reproduces the harness's ranking (`CognitiveMemory.retrieve`) in
+  pi-dash: the same candidates, factors, weights and order, with the options a session passes when a
+  turn starts (semantic, procedural and strategic memories, without its own transcript and the
+  automatic file and verification records; the harness's defaults, which
+  `PI_COGNITIVE_HOT_MEMORY_TYPES` can change for a session) or for `/cognitive-memory` (every
+  memory), and the session's limit of twelve. `test/fixtures/memory-recall.json` pins it to what the
+  harness itself returns, and `scripts/memory-recall-fixture.ts` regenerates that when the harness
+  changes its scoring. The page lists the recall itself; of it, the harness puts only a few entries
+  into a turn's context. A recall asked again within a minute is not recomputed; the scores decay
+  over days. Unlike a session's recall, nothing is written. The page asks again every five seconds
+  while it is open, and nothing is read while it is not.
 - Roadmap progress comes from the GatPi-Harness roadmap extension, which emits `roadmap:changed` on
   pi's extension event bus. Nested viewer detail is included only in the selected phone session,
   not every overview broadcast. It is bounded to the first 500 entries / 64 KiB (titles 500 characters,

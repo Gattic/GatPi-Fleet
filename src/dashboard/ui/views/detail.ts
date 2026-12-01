@@ -1,9 +1,8 @@
 // The detail page: where one session is inspected. A summary band (identity, plan focus, context,
 // usage and consumers), then the tools workbench: the runs in a list, and beside it the arguments
 // and the output of the run under the cursor.
-import { Key, matchesKey, type TuiMouseEvent, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { Key, matchesKey, type TuiMouseEvent, visibleWidth } from "@earendil-works/pi-tui";
 import { rowCwd, rowIncarnation, rowLabel, rowSty, type SessionRow } from "../../../manager/model/store.ts";
-import { safeText } from "../../../manager/text.ts";
 import { type PlanSnapshot, TOOL_TEXT_LIMIT, type ToolRun } from "../../../protocol/index.ts";
 import { consumersCard, newestRuns, replyLine, resourceTrends, toolNameWidth, toolRow, usageLines } from "../cards.ts";
 import { activityLane, gauge, planBar, stackedArea } from "../charts.ts";
@@ -14,7 +13,7 @@ import type { Page, PageHost } from "../page.ts";
 import { nextNodes, roadmapTree, statusMark, statusTitle } from "../roadmap-tree.ts";
 import { theme } from "../theme.ts";
 import { contextLines } from "./context-parts.ts";
-import { background, FIELD_WIDTH, field, laneLegend, MIN_CPU_SCALE, MIN_MEM_SCALE, rule, statusCell, titleBar, type ViewContext } from "./shared.ts";
+import { background, FIELD_WIDTH, field, laneLegend, MIN_CPU_SCALE, MIN_MEM_SCALE, plainLines, rule, statusCell, titleBar, type ViewContext } from "./shared.ts";
 
 /** 30 minutes of 2-second samples. */
 const CHART_SAMPLES = 900;
@@ -148,11 +147,6 @@ function planExtras(plan: PlanSnapshot | undefined): number {
 	if (!plan) return 0;
 	const tree = roadmapTree(plan);
 	return plan.viewer && (tree.blocked.length || nextNodes(tree, tree.current).length) ? 2 : 1;
-}
-
-/** A tool's text as lines of at most `width`: sanitized, tabs spread, long lines wrapped. Never rendered as Markdown. */
-function plainLines(text: string, width: number): string[] {
-	return safeText(text).replace(/\t/g, "    ").split("\n").flatMap((line) => (visibleWidth(line) <= width ? [line] : wrapTextWithAnsi(line, width))).map((line) => theme.text(line));
 }
 
 /** The call's arguments indented when they are whole JSON; as the bridge sent them when they were cut. */

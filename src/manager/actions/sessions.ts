@@ -1,6 +1,6 @@
 // Project and session listings for the launcher and resume pickers.
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { type FileMeta, scanBuffer } from "../usage/extract.ts";
 import type { UsageIndex } from "../usage/usage-index.ts";
 
@@ -71,6 +71,15 @@ export function listProjects(sessionRoot: string, liveCwds: readonly string[]): 
 	// Open projects first, then most recently active. The path breaks ties so the dashboard
 	// and the gateway list identical inputs in the same order.
 	return [...projects.values()].sort((a, b) => Number(open.has(b.cwd)) - Number(open.has(a.cwd)) || b.lastActive - a.lastActive || (a.cwd < b.cwd ? -1 : a.cwd > b.cwd ? 1 : 0));
+}
+
+/**
+ * Whether pi has run in `cwd` on this machine: a session is open there (`liveCwds`), or it has a session directory.
+ * pi names that directory after the path with its separators as dashes, so a directory whose path reads the same
+ * that way (`a/b` beside `a-b`) passes too. It answers without opening a session file.
+ */
+export function isProject(sessionRoot: string, cwd: string, liveCwds: readonly string[]): boolean {
+	return liveCwds.includes(cwd) || (isAbsolute(cwd) && existsSync(join(sessionRoot, sessionDirName(cwd))));
 }
 
 export interface SessionSummary {
