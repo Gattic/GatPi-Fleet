@@ -3,6 +3,7 @@
 import { chmodSync, mkdirSync, unlinkSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { randomUUID } from "node:crypto";
+import { WINDOWS } from "../platform/index.ts";
 import { sameSession, type ClientMessage } from "../protocol/index.ts";
 import type { Api, AssistantMessage, AssistantMessageEventStream, Context, Model, SimpleStreamOptions, Tool } from "@earendil-works/pi-ai";
 import { buildSessionContext, type ExtensionAPI, type ExtensionContext, type SessionEntry } from "@earendil-works/pi-coding-agent";
@@ -914,8 +915,10 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 		socket.setEncoding("utf8");
 		clients.add(socket);
 		const decoder = new LineDecoder();
-		socket.write(encodeMessage({ type: "hello", version: PROTOCOL_VERSION }));
-		if (state) socket.write(encodeMessage({ type: "snapshot", state }));
+		if (state) {
+			socket.write(encodeMessage({ type: "hello", version: PROTOCOL_VERSION, instanceId: state.instanceId }));
+			socket.write(encodeMessage({ type: "snapshot", state }));
+		}
 		socket.on("data", (chunk: string) => {
 			let messages: unknown[];
 			try {
@@ -942,15 +945,20 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 
 	function startServer(): void {
 		const dir = socketDir();
-		mkdirSync(dir, { recursive: true, mode: 0o700 });
+		if (!WINDOWS) mkdirSync(dir, { recursive: true, mode: 0o700 });
 		const path = socketPath(process.pid, dir);
-		// A previous session instance in this process (or a crashed process with a reused pid) may have left it behind.
-		try {
-			unlinkSync(path);
-		} catch {}
+		if (!WINDOWS) {
+			// A previous session instance in this process (or a crashed process with a reused pid) may have left it behind.
+			try {
+				unlinkSync(path);
+			} catch {}
+		}
 		const created = createServer(onConnection);
 		created.on("error", () => {});
-		created.listen(path, () => chmodSync(path, 0o600));
+		created.listen(path, () => {
+			// A named pipe is private through the creating process's default DACL; a socket needs its mode.
+			if (!WINDOWS) chmodSync(path, 0o600);
+		});
 		created.unref();
 		server = created;
 		serverPath = path;
@@ -963,7 +971,7 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 		for (const socket of clients) socket.end();
 		clients.clear();
 		server?.close();
-		if (serverPath) {
+		if (serverPath && !WINDOWS) {
 			try {
 				unlinkSync(serverPath);
 			} catch {}
