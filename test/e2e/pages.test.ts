@@ -4,10 +4,12 @@
 // pi runs plain in a detached GNU screen with the bridge, a local scripted model and a roadmap publisher
 // loaded from its settings; the TUI runs in a private tmux. Everything it does here is reading: the only
 // thing sent to the session is the prompt of the turn that gives it a tool run.
-// Isolated and offline: a temporary HOME, agent, runtime, config and Screen directory. Needs tmux and screen.
+// Isolated and offline: a temporary HOME, agent, runtime, config and Screen directory, and a process tree
+// of the test's own in place of /proc (PI_DASH_PROC_ROOT): of everything that runs on the machine, the
+// TUI sees this run's pi and nothing else. Needs tmux and screen.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { constants as osConstants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -24,12 +26,14 @@ const project = join(root, label);
 const agent = join(root, "home", ".pi", "agent");
 const sockets = join(root, "run", "pi-dash");
 const exitFile = join(root, "exit.code");
+/** The machine as the TUI reads it: see `before`. */
+const procRoot = join(root, "proc");
 const quote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
 const env: NodeJS.ProcessEnv = {
 	PATH: process.env.PATH, HOME: join(root, "home"), PI_CODING_AGENT_DIR: agent,
 	XDG_RUNTIME_DIR: join(root, "run"), XDG_CACHE_HOME: join(root, "cache"), XDG_CONFIG_HOME: join(root, "config"), XDG_DATA_HOME: join(root, "data"),
 	SCREENDIR: join(root, "screens"), TERM: "xterm-256color", LC_ALL: "C.UTF-8",
-	PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1", PI_TELEMETRY: "0",
+	PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1", PI_TELEMETRY: "0", PI_DASH_PROC_ROOT: procRoot,
 };
 const tmuxEnv: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: env.HOME, TMUX_TMPDIR: join(root, "tmux"), LC_ALL: "C.UTF-8" };
 const tmuxSocket = `pi-dash-e2e-pages-${process.pid}`;
@@ -144,6 +148,14 @@ before(async () => {
 	const { path: screenrc, env: screenEnv } = screenConfig(env);
 	execFileSync("screen", ["-c", screenrc, "-dmS", `pi-${label}`, "sh", "-c", 'cd "$1" && exec pi', "e2e", project], { env: screenEnv });
 	pid = await waitFor("the bridge of the real pi", () => [...states.keys()][0], 30_000);
+	// The machine as the TUI reads it. Its only process is this run's pi, as the kernel reports it, beside the two
+	// files that say how long the machine has run, by which a process's times are read. The pi sessions of whoever
+	// runs the test, and the jobs of their projects, are not in it. The memory and the load are this fixture's own,
+	// 16 of 64 GiB and 4.2: the pages can only show those when this tree is what the TUI reads.
+	mkdirSync(procRoot);
+	for (const name of ["stat", "uptime", String(pid)]) symlinkSync(join("/proc", name), join(procRoot, name));
+	writeFileSync(join(procRoot, "meminfo"), `MemTotal:       ${64 * 1024 ** 2} kB\nMemAvailable:   ${48 * 1024 ** 2} kB\n`);
+	writeFileSync(join(procRoot, "loadavg"), "4.20 3.10 2.05 1/100 1\n");
 	// One turn with a tool run, so the session has something to inspect.
 	await hub.send(session(), { kind: "prompt", text: "shell echo hello-from-the-tool" });
 	await waitFor("the turn to settle", () => session().phase === "idle" && session().lastSaid === "tool finished");
@@ -165,6 +177,9 @@ test("the sessions page shows quotas and hosts in a few rows, and the selected s
 	assert.match(page.split("\n")[0], /pi-dash +sessions +detail ⏎ +jobs J +usage u +context K +roadmap o +memories y/, "the title bar names each tab's key");
 	assert.match(page, /ROADMAP 1\/4 · ⚠ 1 blocked/, "the roadmap around the current item is among the cards");
 	assert.doesNotMatch(page, /COOLDOWN/);
+	// The machine is the one the TUI was given in place of /proc: this run's pi is its only session, and its memory the fixture's.
+	assert.deepEqual([...page.matchAll(/^[▌ ]\d (\S+) /gm)].map((row) => row[1]), [label], "of the pi sessions on this machine, only this run's is listed");
+	await shows("the fixture's memory in the host row", [/^ HOST +● \S+ +cpu .*mem \S+ 16\/64G/m]);
 });
 
 test("the detail page lists the tool runs; the run under the cursor shows its arguments and output, and opens full screen", async () => {
@@ -210,8 +225,8 @@ test("] and [ walk the tabs; the roadmap page folds and jumps, and the context p
 
 test("the jobs page lists the job the harness left in the project with its exit code, and shows its log", async () => {
 	press("J");
-	// Other pi sessions of this machine are listed too, with their projects' records; the newest ended work is this job.
-	const page = await shows("the ended job, read from its record", [/Background work .*1 failed or stopped/, new RegExp(`▌✖ \\d ${label} +job +nightly-check +1m00s .* 3 make check`), /LOG +last \d+ lines/, /check 41 FAILED: boom/], [], 30_000);
+	// The project's record is all the background work there is: no other session of this machine is in the TUI's process tree.
+	const page = await shows("the ended job, read from its record", [/^ Background work +none running · 1 failed or stopped · 1 ended in 24h /m, new RegExp(`^▌✖ 1 ${label} +job +nightly-check +1m00s .* 3 make check`, "m"), /LOG +last \d+ lines/, /check 41 FAILED: boom/], [], 30_000);
 	assert.match(page, new RegExp(`── nightly-check · ${jobId} · exit 3 1m\\d\\ds ago · took 1m00s`));
 	assert.match(page, /MEMORY +peak 3\.0G of the 6\.0G limit/);
 	press("Enter");
@@ -255,7 +270,7 @@ test("the memories page lists what the harness remembers about the project, find
 
 test("h opens the hosts table, ? the help of every page, and q leaves the dashboard", async () => {
 	press("h");
-	await dialogShows("the hosts table", /Hosts/, /HOST +LINK +CPU +LOAD +CORES +MEMORY/, /● \S+ +this machine +\d+%/);
+	await dialogShows("the hosts table, with the load and memory of the process tree the TUI was given", /Hosts/, /HOST +LINK +CPU +LOAD +CORES +MEMORY/, /● \S+ +this machine +\d+% 4\.2 \d+ \S+ 16\/64G /);
 	press("Escape");
 	await dialogCloses();
 	press("?");

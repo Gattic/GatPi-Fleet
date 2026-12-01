@@ -563,6 +563,14 @@ to act on a session that was replaced while it was open. It needs `pi`, `screen`
 (`PI_OFFLINE`, a temporary HOME, agent and Screen directory), and takes about 15 s. Other pi sessions on the
 machine show in that TUI as `? no bridge` rows; the test selects only its own and removes everything it started.
 
+`test/e2e/pages.test.ts` walks the pages of the real TUI (in tmux) over a real pi in a screen, with a job
+record as the harness leaves one in the project. It needs `pi`, `screen` and `tmux`, is offline, and takes
+about 10 s. Its TUI does not read the machine's `/proc`: `PI_DASH_PROC_ROOT`, which only the dashboard's
+entry point reads, names a tree the test builds with this run's pi as its only process. What the pages
+count, such as the failed work of every open session's project, is therefore the same whatever else runs
+on the machine. The tree's memory and load are the fixture's own and the test asserts them, so a TUI that
+went back to reading `/proc` would fail it.
+
 `scripts/screenshots.sh` regenerates the Linux TUI screenshots from the test fleet of
 `scripts/fleet-fixture.ts`; it needs `python3`, `firefox`, ImageMagick and the Source Code Pro font.
 
