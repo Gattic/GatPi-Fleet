@@ -3,18 +3,24 @@
 // fixtures/memory-recall.json is a memory GatPi-Harness saved and what it recalls from it
 // (scripts/memory-recall-fixture.ts regenerates it).
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mock, test, type TestContext } from "node:test";
+import { after, mock, test, type TestContext } from "node:test";
 import { type SelectItem, visibleWidth } from "@earendil-works/pi-tui";
 import { fleet, memoryPage } from "../scripts/fleet-fixture.ts";
 import type { PageHost } from "../src/dashboard/ui/page.ts";
 import { MemoriesPage, memoriesState, memoryQuery, renderMemories } from "../src/dashboard/ui/views/memories.ts";
+import { UncertainCommandError } from "../src/manager/collectors/bridges.ts";
+import { changeMemory, type MemoryChange, type MemoryDraft, memoryChangeBlocked, NEW_MEMORY, planChange } from "../src/manager/memory/change.ts";
 import { readMemory } from "../src/manager/memory/entries.ts";
 import { MemoryMonitor } from "../src/manager/memory/monitor.ts";
 import { MEMORY_CONTENT_LIMIT, MEMORY_WINDOW_MAX, type MemoryQuery, queryMemories } from "../src/manager/memory/query.ts";
 import { recall, type RecallScope } from "../src/manager/memory/recall.ts";
+import { rowLabel, type SessionRow, Store } from "../src/manager/model/store.ts";
+import type { Command } from "../src/protocol/index.ts";
+import { SessionMemory } from "./fixtures/memory-service.ts";
 
 const strip = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, "");
 const MINUTE = 60_000;
@@ -235,6 +241,8 @@ function pageHost(ctx: ReturnType<typeof fleet>) {
 	const picks: { title: string; items: SelectItem[]; select: (item: SelectItem) => void }[] = [];
 	const reads: { title: string; text: string }[] = [];
 	const notes: string[] = [];
+	const confirms: { title: string; message: string; yes: () => void }[] = [];
+	const forms: { title: string; draft: MemoryDraft; save: (draft: MemoryDraft) => Promise<void> }[] = [];
 	const host: PageHost = {
 		context: () => ctx,
 		size: () => ({ width: 160, height: 40 }),
@@ -245,10 +253,17 @@ function pageHost(ctx: ReturnType<typeof fleet>) {
 		read: (title, text) => void reads.push({ title, text: text() }),
 		prompt: (title, initial, action, submit) => void prompts.push({ title, initial, action, submit }),
 		pick: (title, items, select) => void picks.push({ title, items, select }),
+		confirm: (title, message, onYes) => void confirms.push({ title, message, yes: onYes }),
+		editMemory: (title, draft, save) => void forms.push({ title, draft, save }),
+		// Each session open in the project makes the change through its memory service, as its harness does.
+		changeMemory: (target, change) => changeMemory(target.cwd, change, Date.now(), ctx.store.ordered(), async (_row, command) => {
+			if (command.kind !== "memory") assert.fail(`unexpected ${command.kind}`);
+			new SessionMemory(target.cwd).apply(command.change);
+		}),
 		command: () => {},
 		notify: (text) => void notes.push(text),
 	};
-	return { host, prompts, picks, reads, notes };
+	return { host, prompts, picks, reads, notes, confirms, forms };
 }
 
 /** The fleet with its first session working in `root`, and that session selected. */
@@ -447,6 +462,79 @@ test("a long list is read a window at a time around the cursor, which stays on i
 	assert.match(frame(), /^▌ .* content of mem_030 *$/m);
 });
 
+test("the memories page adds, rewrites and removes the memory under the cursor, and says when it cannot", async (t) => {
+	mock.timers.enable({ apis: ["Date"], now: NOW });
+	t.after(() => mock.timers.reset());
+	const root = project(t, { version: 1, entries: [
+		entry("mem_long", { title: "Long turn", content: "x".repeat(MEMORY_CONTENT_LIMIT + 100), updatedAt: NOW - MINUTE }),
+		entry("mem_fact", { type: "semantic", title: "Pairing tokens", content: "A device token is bound to one gateway.", tags: ["security"], verification: "contradicted", confidence: 0.8, updatedAt: NOW - 2 * MINUTE }),
+	] });
+	const stored = () => readMemory(root)!.entries.map((memory) => memory.title);
+	const ctx = viewing(root);
+	const label = rowLabel(ctx.selected);
+	const page = new MemoriesPage();
+	const ui = pageHost(ctx);
+	page.enter(ui.host);
+	const frame = () => strip(page.render(ctx, 160, 40).join("\n"));
+	const press = (key: string) => page.handleInput(key, ui.host);
+	assert.doesNotMatch(frame(), /read-only/);
+
+	// Add: an empty form; what the store refuses is the form's to show, and nothing is noted as done.
+	assert.ok(press("A"));
+	assert.deepEqual([ui.forms[0].title, ui.forms[0].draft], [`Add a memory · ${label}`, NEW_MEMORY]);
+	await assert.rejects(ui.forms[0].save({ ...NEW_MEMORY, title: " ", content: "Tag only from main." }), { message: "Give the memory a title" });
+	assert.deepEqual(ui.notes, []);
+	await ui.forms[0].save({ ...NEW_MEMORY, type: "procedural", title: "Release rule", content: "Tag only from main." });
+	assert.deepEqual(ui.notes, [`memory added to ${label}`]);
+	assert.deepEqual(stored(), ["Long turn", "Pairing tokens", "Release rule"]);
+	assert.match(frame(), /^▌ procedural +Release rule .*\n {2}episodic +Long turn .*\n {2}semantic +Pairing tokens /m, "read again at once, with the cursor on the new memory");
+
+	// Edit: the memory under the cursor as it is, even where it says what a person cannot choose.
+	mock.timers.tick(1000);
+	assert.ok(press("j") && press("j") && press("E"));
+	assert.deepEqual([ui.forms[1].title, ui.forms[1].draft], ["Edit memory · mem_fact", { type: "semantic", title: "Pairing tokens", content: "A device token is bound to one gateway.", tags: ["security"], verification: "contradicted", confidence: 0.8 }]);
+	await assert.rejects(ui.forms[1].save(ui.forms[1].draft), { message: "Nothing was changed" });
+	await ui.forms[1].save({ ...ui.forms[1].draft, content: "A device token is bound to one gateway and one device." });
+	assert.equal(ui.notes.at(-1), `memory saved in ${label}`);
+	assert.match(frame(), /^▌ semantic +Pairing tokens +0s 0\.80 +— contradicted +user +A device token is bound to one gateway and one device\./m);
+	// The form was opened on the memory as listed: saving it once more would write over what was just saved.
+	await assert.rejects(ui.forms[1].save({ ...ui.forms[1].draft, title: "Tokens" }), { message: "This memory changed after the list was read; read it again first" });
+
+	// A memory longer than a row shows would be cut by saving it: it can only be removed, after a yes.
+	assert.ok(press("j") && press("j") && press("E"));
+	assert.equal(ui.forms.length, 2);
+	assert.equal(ui.notes.at(-1), "Part of this memory is longer than pi-dash shows, so it cannot be edited from here; it can be removed");
+	assert.ok(press("D"));
+	assert.deepEqual([ui.confirms[0].title, ui.confirms[0].message], ["Remove memory", `Remove "Long turn" (mem_long) from what GatPi-Harness remembers about ${label}? It is not kept anywhere else.`]);
+	assert.deepEqual(stored(), ["Long turn", "Pairing tokens", "Release rule"], "nothing goes before the answer");
+	ui.confirms[0].yes();
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(ui.notes.at(-1), `memory removed from ${label}`);
+	assert.deepEqual(stored(), ["Pairing tokens", "Release rule"]);
+
+	// A session that cannot take a change would write its copy over it: the page is read-only and the keys say why.
+	ctx.store.setState(101, { ...ctx.store.rows.get("101")!.bridge!, memoryWriter: undefined });
+	assert.match(frame(), /^ Memories .* 2 memories · saved [^·]+ · read-only /m);
+	for (const key of ["A", "E", "D"]) {
+		assert.ok(press(key));
+		assert.equal(ui.notes.at(-1), `${label} would overwrite the change: update its GatPi-Harness and /reload it, or close it`, key);
+	}
+	assert.deepEqual([ui.forms.length, ui.confirms.length], [2, 1]);
+
+	// Nothing under the cursor, and no project at all.
+	const empty = viewing(project(t, { version: 1, entries: [] }));
+	const blank = new MemoriesPage();
+	const none = pageHost(empty);
+	blank.enter(none.host);
+	assert.ok(blank.handleInput("E", none.host) && blank.handleInput("D", none.host));
+	assert.deepEqual(none.notes, ["No memory under the cursor", "No memory under the cursor"]);
+	assert.ok(blank.handleInput("A", none.host));
+	assert.equal(none.forms.length, 1, "a first memory can be added");
+	empty.selected = undefined as never;
+	assert.ok(blank.handleInput("A", none.host));
+	assert.equal(none.notes.at(-1), "No project to change the memories of");
+});
+
 test("the memories page says why it lists nothing", (t) => {
 	mock.timers.enable({ apis: ["Date"], now: NOW });
 	t.after(() => mock.timers.reset());
@@ -481,4 +569,322 @@ test("the memories page says why it lists nothing", (t) => {
 	mock.timers.tick(5000);
 	page.tick(host);
 	assert.match(strip(page.render(ctx, 140, 30).join("\n")), / 64 memories · saved 21m ago · spark2 is offline /);
+});
+
+/** A store as the harness keeps one above 8 MiB: numbered parts and a manifest that names them. */
+function saveInParts(root: string, memory: unknown, partBytes: number, damage: (manifest: Record<string, unknown>) => void = () => {}): void {
+	const chunks = join(root, ".pi", "cognitive-automation", "!chunks");
+	mkdirSync(join(chunks, "cognitive-memory"), { recursive: true });
+	const whole = Buffer.from(`${JSON.stringify(memory, null, 2)}\n`);
+	const names: string[] = [];
+	for (let offset = 0; offset < whole.length; offset += partBytes) {
+		names.push(`${String(names.length + 1).padStart(4, "0")}.part`);
+		writeFileSync(join(chunks, "cognitive-memory", names.at(-1)!), whole.subarray(offset, offset + partBytes));
+	}
+	const manifest = { schemaVersion: 1, key: "cognitive-memory", bytes: whole.length, sha256: createHash("sha256").update(whole).digest("hex"), chunks: names, createdAt: new Date(NOW).toISOString() };
+	damage(manifest);
+	writeFileSync(join(chunks, "cognitive-memory.json"), JSON.stringify(manifest));
+}
+
+test("a memory the harness keeps in parts is read whole, and a damaged one is said to be", (t) => {
+	const root = project(t);
+	saveInParts(root, FIXTURE.memory, 4096);
+	const memory = readMemory(root)!;
+	assert.equal(memory.entries.length, 34);
+	assert.equal(readdirSync(join(root, ".pi", "cognitive-automation", "!chunks", "cognitive-memory")).length > 5, true, "it took several parts");
+	assert.deepEqual(queryMemories(root, find({ text: "relay_version" }), NOW).rows.map((row) => row.title), ["File changed: src/relay/protocol.ts", "Relay protocol"]);
+	// A session reads the parts while their manifest is there, whatever an older whole file says.
+	save(root, { version: 1, entries: [entry("mem_stale")] }, NOW);
+	assert.equal(readMemory(root)!.entries.length, 34);
+
+	const broken = (damage: Parameters<typeof saveInParts>[3]) => {
+		const directory = project(t);
+		saveInParts(directory, FIXTURE.memory, 4096, damage);
+		return queryMemories(directory, find(), NOW).error;
+	};
+	assert.equal(broken((manifest) => void (manifest.sha256 = "0".repeat(64))), "the project's memory is stored in parts that are damaged (they do not add up to what the manifest names)");
+	assert.equal(broken((manifest) => void (manifest.chunks = [...(manifest.chunks as string[]), "0099.part"])), "the project's memory is stored in parts that are damaged (0099.part is missing)");
+	assert.equal(broken((manifest) => void (manifest.chunks = ["../../../../etc/passwd"])), "the project's memory is stored in parts that are damaged (a part's name is not the harness's)");
+	assert.equal(broken((manifest) => void (manifest.key = "reasoning-runtime")), "the project's memory is stored in parts that are damaged (its manifest is not the harness's)");
+});
+
+interface Written { change: MemoryChange; entry: Record<string, unknown> }
+const WRITTEN = (FIXTURE as unknown as { written: Written[] }).written;
+
+test("what a change writes is an entry GatPi-Harness loads as it is", () => {
+	// scripts/memory-recall-fixture.ts checked each of these against the harness's own loader.
+	assert.equal(WRITTEN.length, 6);
+	for (const { change, entry: written } of WRITTEN) {
+		const planned = planChange(FIXTURE.memory.entries, change, NOW, (type) => `mem_${type}_feedc0de`);
+		// A new memory must be the first under its id; a rewritten one takes the place of the entry as it was read.
+		assert.deepEqual(planned.store, { kind: "put", entry: written, replaces: change.kind === "update" ? change.updatedAt : null }, `${change.kind}: ${String(written.title)}`);
+		assert.deepEqual([planned.row?.id, planned.row?.title, planned.row?.source], [written.id, written.title, "user"]);
+	}
+	const [added, , , guess, rewritten] = WRITTEN.map((item) => item.entry);
+	assert.deepEqual([added.createdAt, added.updatedAt, added.lastAccessedAt, added.usageFrequency, added.expiresAt, added.architectureWeight], [NOW, NOW, NOW, 0, null, 1], "new now, never recalled, and weighed by its tags, kind and words as the harness would");
+	assert.equal(guess.speculative, true, "a speculative memory is marked as the harness marks one");
+	const turn = FIXTURE.memory.entries.find((item) => item.id === rewritten.id)!;
+	assert.deepEqual([turn.title, (turn.provenance as { source: string }).source, turn.type], ["Assistant turn", "pi-message", "episodic"]);
+	assert.deepEqual([rewritten.createdAt, rewritten.usageFrequency, rewritten.lastAccessedAt, rewritten.kind], [turn.createdAt, turn.usageFrequency, turn.lastAccessedAt, turn.kind], "an edit keeps the harness's bookkeeping");
+	assert.deepEqual([rewritten.updatedAt, rewritten.provenance], [NOW, { source: "user" }], "and makes the memory its editor's, from now");
+});
+
+const leftovers: string[] = [];
+after(() => {
+	for (const directory of leftovers) rmSync(directory, { recursive: true, force: true });
+});
+/** A project directory holding `entries`, for a check inside a test that makes several. */
+function holding(entries: unknown[]): string {
+	const root = mkdtempSync(join(tmpdir(), "pi-dash-memory-"));
+	leftovers.push(root);
+	save(root, { version: 1, entries }, NOW);
+	return root;
+}
+
+test("a change is checked against the store as it is: what is there, whether it moved on, and what would repeat", () => {
+	const entries = FIXTURE.memory.entries;
+	const relay = entries.find((item) => item.title === "Relay protocol") as { id: string; updatedAt: number; content: string };
+	const draft: MemoryDraft = { type: "semantic", title: "Relay protocol", content: "A relay change bumps RELAY_VERSION.", tags: ["architecture"], verification: "verified", confidence: 0.92 };
+	const fails = (change: unknown, message: RegExp) => assert.throws(() => planChange(entries, change as MemoryChange, NOW), message);
+
+	// A draft is cleaned, not trusted: one-line title, no control sequences, each tag once.
+	const cleaned = planChange(entries, { kind: "add", draft: { ...draft, title: "  A \x1b[31mtitle\x1b[0m\non two lines ", content: "line one  \r\nline \x1b]0;x\x07two\t\n\n", tags: ["api", "api", " convention "] } }, NOW).row!;
+	assert.deepEqual([cleaned.title, cleaned.content, cleaned.tags, cleaned.recalls, cleaned.recalledAt], ["A title on two lines", "line one\nline two", ["api", "convention"], 0, undefined]);
+	assert.match(cleaned.id, /^mem_semantic_[0-9a-f]{8}$/);
+	for (const [bad, message] of [
+		[{ ...draft, type: "dream" }, /A memory is episodic, semantic, procedural, strategic/], [{ ...draft, title: " \n " }, /Give the memory a title/], [{ ...draft, title: "x".repeat(201) }, /longer than 200 characters/],
+		[{ ...draft, content: " \x1b[0m " }, /Give the memory a text/], [{ ...draft, content: "x".repeat(2001) }, /longer than 2,000 characters/], [{ ...draft, tags: ["two words"] }, /A tag is one word/],
+		[{ ...draft, tags: Array.from({ length: 21 }, (_, index) => `tag${index}`) }, /at most 20 tags/], [{ ...draft, tags: "api" }, /Tags are a list of words/], [{ ...draft, verification: "contradicted" }, /A memory is verified, corroborated, inferred, speculative, stale/],
+		[{ ...draft, confidence: 1.2 }, /a number from 0 to 1/], [{ ...draft, confidence: "high" }, /a number from 0 to 1/], [undefined, /The memory to save is missing/],
+	] as const) fails({ kind: "add", draft: bad }, message);
+	fails({ kind: "replace" }, /Unknown change/);
+	fails(null, /Unknown change/);
+
+	// One memory of a kind per text, however it is spelled; another kind may say the same.
+	fails({ kind: "add", draft: { ...draft, content: `${relay.content.toUpperCase().replace(/ /g, "   ")} !` } }, /The same text is already remembered as "Relay protocol" \(mem_semantic_\w+\)/);
+	assert.equal(planChange(entries, { kind: "add", draft: { ...draft, type: "procedural", content: relay.content } }, NOW).row?.type, "procedural");
+
+	// An update or a removal names the memory and when it was last written.
+	const update = { kind: "update", id: relay.id, updatedAt: relay.updatedAt, draft } as const;
+	const planned = planChange(entries, update, NOW);
+	assert.deepEqual([planned.row?.id, planned.row?.content, planned.row?.updatedAt, planned.row?.recalls], [relay.id, "A relay change bumps RELAY_VERSION.", NOW, 57]);
+	assert.deepEqual(planned.audit, { at: NOW, action: "update", id: relay.id, type: "semantic", provenance: { source: "user" } });
+	assert.equal(planChange(entries, update, relay.updatedAt - 5000).row?.updatedAt, relay.updatedAt + 1, "the time of writing always moves on, whatever this machine's clock says");
+	fails({ ...update, updatedAt: relay.updatedAt - 1 }, /changed after the list was read/);
+	fails({ ...update, id: "mem_gone" }, /no longer there/);
+	fails({ ...update, draft: { ...draft, content: relay.content, tags: ["architecture", "api", "contract"] } }, /Nothing was changed/);
+	fails({ ...update, draft: { ...draft, content: (entries.find((item) => item.title === "Gateway security invariant") as { content: string }).content } }, /already remembered as "Gateway security invariant"/);
+	assert.equal(planChange(entries, { ...update, draft: { ...draft, content: relay.content, tags: ["architecture", "api", "contract"], confidence: 0.5 } }, NOW).row?.confidence, 0.5, "the same text is no repeat of itself");
+	// A verification the harness wrote and a person may not choose stays while it is not changed.
+	const reviewed = entries.find((item) => item.verification === "reviewed") as { id: string; updatedAt: number };
+	assert.equal(planChange(entries, { kind: "update", id: reviewed.id, updatedAt: reviewed.updatedAt, draft: { ...draft, title: "Fonts", content: "Use Source Code Pro.", verification: "reviewed" } }, NOW).row?.verification, "reviewed");
+	// An entry longer than a row shows cannot be saved back from what is shown.
+	const long = [...entries, entry("mem_long", { content: "x".repeat(2001) }), entry("mem_tagged", { tags: Array.from({ length: 21 }, (_, index) => `t${index}`) })];
+	const listed = holding(long);
+	for (const id of ["mem_long", "mem_tagged"]) {
+		assert.equal(queryMemories(listed, find({ text: id }), NOW).rows[0].clipped, true);
+		assert.throws(() => planChange(long, { kind: "update", id, updatedAt: NOW - 60 * MINUTE, draft }, NOW), /longer than pi-dash shows.*it can be removed/);
+		assert.deepEqual(planChange(long, { kind: "remove", id, updatedAt: NOW - 60 * MINUTE }, NOW).store, { kind: "remove", id, updatedAt: NOW - 60 * MINUTE });
+	}
+	assert.equal(queryMemories(listed, find({ text: relay.id }), NOW).rows[0].clipped, undefined);
+
+	const removal = planChange(entries, { kind: "remove", id: relay.id, updatedAt: relay.updatedAt }, NOW);
+	assert.deepEqual([removal.store, removal.row], [{ kind: "remove", id: relay.id, updatedAt: relay.updatedAt }, undefined]);
+	assert.deepEqual(removal.audit, { at: NOW, action: "removeWhere", removed: [{ id: relay.id, type: "semantic", title: "Relay protocol", reason: "removed by the user" }] });
+	fails({ kind: "remove", id: relay.id, updatedAt: 1 }, /changed after the list was read/);
+	fails({ kind: "remove", id: "mem_gone", updatedAt: 1 }, /no longer there/);
+});
+
+/** The sessions of this machine as the store lists them: open in `cwd`, with or without a bridge and a memory service. */
+function sessions(...open: { pid: number; cwd: string; writer?: boolean; bridge?: boolean; connected?: boolean }[]): Store {
+	const store = new Store(() => {});
+	const base = fleet(NOW).store.rows.get("101")!.bridge!;
+	const unbridged = open.filter((session) => session.bridge === false).map(({ pid, cwd }) => ({ pid, cwd, startedAt: NOW }));
+	for (const { pid, cwd, writer, bridge, connected } of open) {
+		if (bridge === false) continue;
+		store.setState(pid, { ...base, pid, cwd, sessionId: `session-${pid}`, instanceId: `instance-${pid}`, name: `s${pid}`, memoryWriter: writer ? true : undefined });
+		if (connected === false) store.disconnect(pid, true);
+	}
+	if (unbridged.length) store.applySample({ resources: new Map(), piProcesses: unbridged, host: { cpu: 0, cores: 1, load: [0, 0, 0], memUsed: 0, memTotal: 1 } } as never, undefined, NOW);
+	return store;
+}
+
+test("a project without an open session has its file changed, as the harness would write it", async (t) => {
+	const root = project(t, { ...FIXTURE.memory, audit: [{ at: 1, action: "retrieve" }], lastConsolidatedAt: 7 });
+	const file = join(root, ".pi", "cognitive-automation", "cognitive-memory.json");
+	const elsewhere = sessions({ pid: 11, cwd: "/somewhere/else" }, { pid: 12, cwd: root, writer: true });
+	elsewhere.bye(12, "quit");
+	const never = async () => assert.fail("no session is asked");
+	const stored = () => JSON.parse(readFileSync(file, "utf8")) as { version: number; lastConsolidatedAt: number; entries: Record<string, unknown>[]; audit: Record<string, unknown>[] };
+	const before = stored().entries;
+
+	const draft: MemoryDraft = { type: "semantic", title: "Memory file", content: "Sessions write their copy over it.", tags: ["architecture"], verification: "verified", confidence: 0.9 };
+	const added = (await changeMemory(root, { kind: "add", draft }, NOW, elsewhere.ordered(), never))!;
+	assert.deepEqual([added.title, added.source, added.updatedAt], ["Memory file", "user", NOW]);
+	assert.equal(statSync(file).mode & 0o777, 0o600, "private, like the harness's");
+	assert.match(readFileSync(file, "utf8"), /^\{\n  "version": 1,\n/, "and indented as it writes it");
+	assert.deepEqual([stored().version, stored().lastConsolidatedAt, stored().entries.length], [1, 7, 35]);
+	assert.deepEqual(stored().entries.slice(0, 34), before, "every other entry is as it was");
+	assert.deepEqual(stored().entries.at(-1)?.id, added.id);
+	assert.deepEqual(stored().audit, [{ at: 1, action: "retrieve" }, { at: NOW, action: "remember", id: added.id, type: "semantic", provenance: { source: "user" } }]);
+	assert.deepEqual(queryMemories(root, find({ text: "sessions write" }), NOW).rows.map((row) => row.id), [added.id], "the list has it at once");
+
+	const edited = (await changeMemory(root, { kind: "update", id: added.id, updatedAt: added.updatedAt, draft: { ...draft, content: "Every open session writes its copy over it.", confidence: 0.8 } }, NOW + 1000, [], never))!;
+	assert.deepEqual([edited.id, edited.content, edited.confidence, edited.updatedAt, edited.createdAt], [added.id, "Every open session writes its copy over it.", 0.8, NOW + 1000, NOW]);
+	const relay = before.find((item) => item.title === "Relay protocol") as { id: string; updatedAt: number };
+	await changeMemory(root, { kind: "update", id: relay.id, updatedAt: relay.updatedAt, draft: { ...draft, title: "Relay protocol", content: "A relay change bumps RELAY_VERSION." } }, NOW + 2000, [], never);
+	assert.equal(stored().entries.findIndex((item) => item.id === relay.id), before.findIndex((item) => item.id === relay.id), "an edited memory keeps its place");
+	await assert.rejects(changeMemory(root, { kind: "update", id: added.id, updatedAt: added.updatedAt, draft }, NOW + 3000, [], never), /changed after the list was read/, "the first reading of it is out of date");
+	assert.equal(await changeMemory(root, { kind: "remove", id: added.id, updatedAt: edited.updatedAt }, NOW + 4000, [], never), null);
+	assert.deepEqual([stored().entries.length, stored().entries.some((item) => item.id === added.id)], [34, false]);
+	assert.deepEqual(stored().audit.map((record) => record.action), ["retrieve", "remember", "update", "update", "removeWhere"]);
+	assert.deepEqual(readdirSync(join(root, ".pi", "cognitive-automation")), ["cognitive-memory.json"], "nothing is left beside the file");
+
+	// A project the harness has not written in yet gets its file; a store kept in parts becomes one file a session reads.
+	const fresh = project(t);
+	await changeMemory(fresh, { kind: "add", draft }, NOW, [], never);
+	assert.equal(queryMemories(fresh, find(), NOW).total, 1);
+	assert.equal(statSync(join(fresh, ".pi", "cognitive-automation")).mode & 0o777, 0o700);
+	const parted = project(t);
+	saveInParts(parted, FIXTURE.memory, 4096);
+	await changeMemory(parted, { kind: "add", draft }, NOW, [], never);
+	assert.deepEqual(readdirSync(join(parted, ".pi", "cognitive-automation", "!chunks")), [], "the parts would be read instead of the file");
+	assert.equal(queryMemories(parted, find(), NOW).total, 35);
+	// A project whose directory is gone is not made again for its memory.
+	await assert.rejects(changeMemory(join(fresh, "gone"), { kind: "add", draft }, NOW, [], never), /The project's directory is no longer there/);
+	assert.equal(existsSync(join(fresh, "gone")), false);
+	// A store that cannot be read is not replaced by a new one.
+	const damaged = project(t, "{");
+	await assert.rejects(changeMemory(damaged, { kind: "add", draft }, NOW, [], never), /not valid JSON/);
+	assert.equal(readFileSync(join(damaged, ".pi", "cognitive-automation", "cognitive-memory.json"), "utf8"), "{");
+});
+
+test("sessions open in the project store the change and take it in, or it is refused", async (t) => {
+	const root = project(t, FIXTURE.memory);
+	const file = join(root, ".pi", "cognitive-automation", "cognitive-memory.json");
+	const untouched = readFileSync(file, "utf8");
+	const draft: MemoryDraft = { type: "semantic", title: "Memory file", content: "Sessions merge what they save into it.", tags: [], verification: "verified", confidence: 0.9 };
+	const sent: [string, Command][] = [];
+	const send = async (row: SessionRow, command: Command) => void sent.push([row.key, command]);
+
+	// Each session of the project is asked; one working elsewhere is not. A session stores the change, not the dashboard.
+	const two = sessions({ pid: 21, cwd: root, writer: true }, { pid: 22, cwd: "/somewhere/else" }, { pid: 23, cwd: root, writer: true });
+	assert.equal(memoryChangeBlocked(two.ordered(), root), undefined);
+	const added = (await changeMemory(root, { kind: "add", draft }, NOW, two.ordered(), send))!;
+	assert.deepEqual(sent.map(([key, command]) => [key, command.kind]), [["21", "memory"], ["23", "memory"]]);
+	const [first, second] = sent.map(([, command]) => (command as Extract<Command, { kind: "memory" }>).change);
+	assert.deepEqual(first, second, "the same entry, under the same id, for every session");
+	assert.deepEqual(first.kind === "put" && [first.entry.id, first.entry.title, first.entry.createdAt, first.replaces], [added.id, "Memory file", NOW, null], "a new memory: there must be none under its id");
+	assert.equal(readFileSync(file, "utf8"), untouched);
+	assert.deepEqual(readdirSync(join(root, ".pi", "cognitive-automation")), ["cognitive-memory.json"], "the lock the store was read under is released");
+	// A change to a memory names it as it was read: the session refuses when it is no longer that.
+	const relay = FIXTURE.memory.entries.find((item) => item.title === "Relay protocol") as { id: string; updatedAt: number };
+	sent.length = 0;
+	const edited = (await changeMemory(root, { kind: "update", id: relay.id, updatedAt: relay.updatedAt, draft: { ...draft, title: "Relay protocol" } }, NOW, two.ordered(), send))!;
+	const put = (sent[0][1] as Extract<Command, { kind: "memory" }>).change;
+	assert.deepEqual(put.kind === "put" && [put.entry.id, put.entry.updatedAt, put.replaces], [relay.id, edited.updatedAt, relay.updatedAt]);
+	sent.length = 0;
+	assert.equal(await changeMemory(root, { kind: "remove", id: relay.id, updatedAt: relay.updatedAt }, NOW, two.ordered(), send), null);
+	assert.deepEqual(sent.map(([, command]) => command), [{ kind: "memory", change: { kind: "remove", id: relay.id, updatedAt: relay.updatedAt } }, { kind: "memory", change: { kind: "remove", id: relay.id, updatedAt: relay.updatedAt } }]);
+
+	// A session whose harness does not merge would write its copy over the change: nothing is changed anywhere.
+	sent.length = 0;
+	const refused = async (store: Store, reason: RegExp) => {
+		assert.match(memoryChangeBlocked(store.ordered(), root) ?? "", reason);
+		await assert.rejects(changeMemory(root, { kind: "add", draft }, NOW, store.ordered(), send), (error: Error) => reason.test(error.message));
+	};
+	await refused(sessions({ pid: 31, cwd: root, writer: true }, { pid: 32, cwd: root }), /^s32 would overwrite the change: update its GatPi-Harness and \/reload it, or close it$/);
+	await refused(sessions({ pid: 33, cwd: root, writer: true, connected: false }), /^s33 cannot be reached and would overwrite the change$/);
+	await refused(sessions({ pid: 34, cwd: root, bridge: false }), / has no current bridge and would overwrite the change: \/reload it, or close it$/);
+	const outdated = sessions({ pid: 35, cwd: root, writer: true });
+	outdated.incompatible(35, 3);
+	await refused(outdated, /^s35 has no current bridge/);
+	assert.deepEqual(sent, []);
+	assert.equal(readFileSync(file, "utf8"), untouched);
+	// A problem with the change itself is found before any session is asked.
+	await assert.rejects(changeMemory(root, { kind: "remove", id: relay.id, updatedAt: 1 }, NOW, two.ordered(), send), /changed after the list was read/);
+	assert.deepEqual(sent, []);
+
+	// Stored by one session is stored: another that does not answer merges it when it next saves.
+	const asked: string[] = [];
+	const failing = (...keys: string[]) => async (row: SessionRow) => {
+		asked.push(row.key);
+		if (keys.includes(row.key)) throw row.key === "21" ? new UncertainCommandError("no acknowledgement") : new Error("could not save");
+	};
+	assert.equal((await changeMemory(root, { kind: "add", draft }, NOW, two.ordered(), failing("23")))?.title, "Memory file");
+	assert.equal((await changeMemory(root, { kind: "add", draft }, NOW, two.ordered(), failing("21")))?.title, "Memory file", "the next session is asked when the first did not answer");
+	assert.deepEqual(asked, ["21", "23", "21", "23"]);
+	// Stored by none, it failed: with the first session's reason, and as unknown when one of them may still have taken it.
+	await assert.rejects(changeMemory(root, { kind: "add", draft }, NOW, two.ordered(), async (row) => { throw new Error(`memory ${row.key} changed since it was read`); }), (error: Error) => !(error instanceof UncertainCommandError) && error.message === "s21: memory 21 changed since it was read");
+	await assert.rejects(changeMemory(root, { kind: "add", draft }, NOW, two.ordered(), failing("21", "23")), (error: Error) => error instanceof UncertainCommandError && error.message === "s21: no acknowledgement");
+	assert.equal(readFileSync(file, "utf8"), untouched);
+});
+
+test("the project's store is changed under the harness's lock, and two changes at once are one after the other", async (t) => {
+	const root = project(t, FIXTURE.memory);
+	const directory = join(root, ".pi", "cognitive-automation");
+	const lock = join(directory, "cognitive-memory.json.lock");
+	const draft = (title: string): MemoryDraft => ({ type: "semantic", title, content: `${title}: a text of its own.`, tags: [], verification: "verified", confidence: 0.9 });
+	const never = async () => assert.fail("no session is open");
+	const titles = () => readMemory(root)!.entries.map((entry) => entry.title);
+
+	// Two dashboards add at the same moment: each reads the store the other has finished with.
+	await Promise.all(["First", "Second", "Third", "Fourth"].map((title) => changeMemory(root, { kind: "add", draft: draft(title) }, NOW, [], never)));
+	assert.deepEqual(titles().slice(34).sort(), ["First", "Fourth", "Second", "Third"]);
+	assert.deepEqual(readdirSync(directory), ["cognitive-memory.json"]);
+	// Each write begins with a revision of its own: a session sees by it that the store is not what it last read.
+	const revision = () => (JSON.parse(readFileSync(join(directory, "cognitive-memory.json"), "utf8")) as { revision: string }).revision;
+	const before = revision();
+	assert.match(readFileSync(join(directory, "cognitive-memory.json"), "utf8"), /^\{\n  "version": 1,\n  "revision": "[0-9a-f-]{36}",\n/);
+	await changeMemory(root, { kind: "add", draft: draft("Fifth") }, NOW, [], never);
+	assert.notEqual(revision(), before);
+
+	// A session that is saving holds the lock: the change waits for it, and reads what the session saved.
+	writeFileSync(lock, JSON.stringify({ pid: process.pid }));
+	let done = false;
+	const waiting = changeMemory(root, { kind: "add", draft: draft("Sixth") }, NOW, [], never).then(() => { done = true; });
+	await new Promise((resolve) => setTimeout(resolve, 60));
+	assert.equal(done, false, "held by a process that is alive");
+	const saved = JSON.parse(readFileSync(join(directory, "cognitive-memory.json"), "utf8")) as { entries: unknown[] };
+	writeFileSync(join(directory, "cognitive-memory.json"), JSON.stringify({ ...saved, entries: [...saved.entries, entry("mem_session", { title: "Saved by the session" })] }));
+	rmSync(lock);
+	await waiting;
+	assert.deepEqual(titles().slice(-2), ["Saved by the session", "Sixth"], "what the session saved meanwhile is kept");
+	// A lock left by a process that is gone is taken over; one nobody wrote is not touched.
+	writeFileSync(lock, JSON.stringify({ pid: 2 ** 22 + 1 }));
+	await changeMemory(root, { kind: "add", draft: draft("Seventh") }, NOW, [], never);
+	assert.equal(titles().at(-1), "Seventh");
+	writeFileSync(lock, "{}");
+	await assert.rejects(changeMemory(root, { kind: "add", draft: draft("Eighth") }, NOW, [], never), /The lock of the project's memory is not one GatPi-Harness wrote/);
+	rmSync(lock);
+	assert.deepEqual(readdirSync(directory), ["cognitive-memory.json"], "its own claim is removed either way");
+});
+
+interface ServiceStep {
+	session: string;
+	change: Extract<Command, { kind: "memory" }>["change"];
+	applied?: boolean;
+	error?: string;
+	stored: Record<string, unknown> | null;
+}
+
+test("the stand-in for a session's memory service answers as GatPi-Harness does", (t) => {
+	// scripts/memory-recall-fixture.ts recorded these from the harness's own service, two sessions on one store.
+	const steps = (FIXTURE as unknown as { service: ServiceStep[] }).service;
+	assert.ok(steps.length >= 10);
+	const root = project(t, FIXTURE.memory);
+	const sessions = new Map<string, SessionMemory>();
+	for (const [index, step] of steps.entries()) {
+		if (!sessions.has(step.session)) sessions.set(step.session, new SessionMemory(root));
+		const id = step.change.kind === "put" ? step.change.entry.id : step.change.id;
+		let outcome: { applied?: boolean; error?: string };
+		try {
+			outcome = { applied: sessions.get(step.session)!.apply(step.change).applied };
+		} catch (error) {
+			outcome = { error: (error as Error).message };
+		}
+		assert.deepEqual(outcome, step.error === undefined ? { applied: step.applied } : { error: step.error }, `step ${index + 1}`);
+		const stored = (JSON.parse(readFileSync(join(root, ".pi", "cognitive-automation", "cognitive-memory.json"), "utf8")) as { entries: { id: string }[] }).entries.find((item) => item.id === id) ?? null;
+		assert.deepEqual(stored, step.stored, `what is stored after step ${index + 1}`);
+	}
 });

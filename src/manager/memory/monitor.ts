@@ -43,6 +43,11 @@ export class MemoryMonitor {
 		return { page: this.answer?.page, pending: this.answer?.question !== this.question && this.error === undefined, error: this.error };
 	}
 
+	/** The project's memories were changed: the next poll asks again, whatever was asked last. */
+	refresh(): void {
+		this.askedAt = 0;
+	}
+
 	/** Take `page` as the answer to `query` about `target`. */
 	apply(target: MemoryTarget, query: MemoryQuery, page: MemoryPage): void {
 		this.project = projectKey(target);

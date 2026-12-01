@@ -56,6 +56,7 @@
       ]
     },
     "offset": 0,
+    "readOnly": null,
     "rows": [
       {
         "id": "mem_semantic_49dd897f",
@@ -84,6 +85,7 @@
         "architectureWeight": 0.9299999999999999,
         "speculative": false,
         "expiresAt": null,
+        "clipped": false,
         "score": null,
         "factors": null
       },
@@ -107,6 +109,7 @@
         "architectureWeight": 0.9299999999999999,
         "speculative": false,
         "expiresAt": 1768922580000,
+        "clipped": false,
         "score": null,
         "factors": null
       }
@@ -125,6 +128,7 @@
       "tag": []
     },
     "offset": 0,
+    "readOnly": null,
     "rows": [
       {
         "id": "mem_strategic_d45926c1",
@@ -147,6 +151,7 @@
         "architectureWeight": 1,
         "speculative": false,
         "expiresAt": null,
+        "clipped": false,
         "score": 0.7438694979302543,
         "factors": {
           "semantic": 0.14907119849998599,
@@ -188,6 +193,7 @@
         "architectureWeight": 0.9299999999999999,
         "speculative": false,
         "expiresAt": null,
+        "clipped": false,
         "score": 0.7151355048705776,
         "factors": {
           "semantic": 0.404145188432738,
@@ -223,6 +229,7 @@
         "architectureWeight": 0.9299999999999999,
         "speculative": false,
         "expiresAt": null,
+        "clipped": false,
         "score": 0.5846111247889265,
         "factors": {
           "semantic": 0,
@@ -260,6 +267,7 @@
         "architectureWeight": 0.9299999999999999,
         "speculative": false,
         "expiresAt": null,
+        "clipped": false,
         "score": 0.5809358009981755,
         "factors": {
           "semantic": 0,
@@ -294,6 +302,7 @@
         "architectureWeight": 0.9299999999999999,
         "speculative": false,
         "expiresAt": 1768922580000,
+        "clipped": false,
         "score": 0.5168302085822594,
         "factors": {
           "semantic": 0.09128709291752768,
@@ -328,6 +337,7 @@
         "architectureWeight": 0.25,
         "speculative": false,
         "expiresAt": null,
+        "clipped": false,
         "score": 0.5108244648177116,
         "factors": {
           "semantic": 0.1414213562373095,
@@ -362,6 +372,7 @@
         "architectureWeight": 0.37,
         "speculative": false,
         "expiresAt": null,
+        "clipped": false,
         "score": 0.4831140264846495,
         "factors": {
           "semantic": 0.19069251784911848,
@@ -398,6 +409,7 @@
         "architectureWeight": 0.25,
         "speculative": false,
         "expiresAt": null,
+        "clipped": false,
         "score": 0.44817235355690793,
         "factors": {
           "semantic": 0,
@@ -432,6 +444,7 @@
         "architectureWeight": 0.37,
         "speculative": false,
         "expiresAt": null,
+        "clipped": false,
         "score": 0.4256371397348338,
         "factors": {
           "semantic": 0,
@@ -466,6 +479,7 @@
         "architectureWeight": 0.9299999999999999,
         "speculative": false,
         "expiresAt": null,
+        "clipped": false,
         "score": 0.41447002103054914,
         "factors": {
           "semantic": 0,
@@ -500,6 +514,7 @@
         "architectureWeight": 0.37,
         "speculative": false,
         "expiresAt": null,
+        "clipped": false,
         "score": 0.4074176765862856,
         "factors": {
           "semantic": 0,
@@ -536,6 +551,7 @@
         "architectureWeight": 0.9299999999999999,
         "speculative": false,
         "expiresAt": null,
+        "clipped": false,
         "score": 0.3389075542549183,
         "factors": {
           "semantic": 0.08770580193070293,

@@ -6,10 +6,12 @@ import { hostRows, openCwds, rowCwd, rowIncarnation, rowLabel, type SessionRow }
 import { isAlert } from "../manager/model/status.ts";
 import { launchSession, resumeBlocked } from "../manager/actions/launch.ts";
 import { listProjects, listSessions, type Project, type SessionSummary } from "../manager/actions/sessions.ts";
+import { UncertainCommandError } from "../manager/collectors/bridges.ts";
+import { memoryChangeBlocked } from "../manager/memory/change.ts";
 import { type MemoryPage, queryMemories } from "../manager/memory/query.ts";
 import type { ManagerRuntime } from "../manager/runtime.ts";
 import { MAX_APPROVALS, MAX_PROMPTS, MAX_SLASH_COMMANDS, SLASH_COMMAND_TEXT_LIMIT, type ContextBreakdown, type SessionState } from "../protocol/index.ts";
-import { ApiError, type CommandRequest, type LaunchRequest, MAX_PROMPT, type MemoriesRequest } from "./contract.ts";
+import { ApiError, type CommandRequest, type LaunchRequest, MAX_PROMPT, type MemoriesRequest, type MemoryChangeRequest } from "./contract.ts";
 
 type CommandKind = CommandRequest["command"]["kind"];
 const COMMANDS = ["prompt", "ask", "abort", "shutdown", "compact", "rename", "model", "thinking", "reload", "new", "restart", "suggest", "dismiss", "approval"] as const satisfies readonly CommandKind[];
@@ -104,15 +106,18 @@ export function summary(row: SessionRow, gpuAvailable = false) {
 	};
 }
 
-/** A page of a project's memories for the phone. The manager already bounded and control-stripped its text; what is unknown is null. */
-export function memoriesProjection(page: MemoryPage) {
+/**
+ * A page of a project's memories for the phone. The manager already bounded and control-stripped its text; what is
+ * unknown is null. `readOnly` says why the memories cannot be changed now, or is null when they can.
+ */
+export function memoriesProjection(page: MemoryPage, readOnly: string | null) {
 	return {
-		savedAt: page.savedAt ?? null, error: page.error ?? null, total: page.total, skipped: page.skipped, matched: page.matched, facets: page.facets, offset: page.offset,
+		savedAt: page.savedAt ?? null, error: page.error ?? null, total: page.total, skipped: page.skipped, matched: page.matched, facets: page.facets, offset: page.offset, readOnly,
 		rows: page.rows.map((row) => ({
 			id: row.id, type: row.type, title: row.title, content: row.content, tags: row.tags, paths: row.paths, symbols: row.symbols,
 			createdAt: row.createdAt, updatedAt: row.updatedAt, recalledAt: row.recalledAt ?? null, recalls: row.recalls,
 			confidence: row.confidence, verification: row.verification, source: row.source, architectureWeight: row.architectureWeight, speculative: row.speculative,
-			expiresAt: row.expiresAt ?? null, score: row.score ?? null, factors: row.factors ?? null,
+			expiresAt: row.expiresAt ?? null, clipped: row.clipped === true, score: row.score ?? null, factors: row.factors ?? null,
 		})),
 	};
 }
@@ -217,11 +222,24 @@ export class Sessions {
 		// A client lists the projects before it asks about one, and then asks often (as its user types, a page at a time):
 		// the listing it chose from answers which project this is, without reading every host's session directories again.
 		const project = this.listed.get(id) ?? await this.project(id);
-		if (project.host === null) return memoriesProjection(queryMemories(project.path, query, Date.now()));
+		// A session open in the project that cannot take a change stands in the way of one; the host checks again when one is made.
+		const readOnly = clean(memoryChangeBlocked(hostRows(this.runtime.store.ordered(), project.host ?? undefined), project.path));
+		if (project.host === null) return memoriesProjection(queryMemories(project.path, query, Date.now()), readOnly);
 		try {
-			return memoriesProjection(await this.runtime.network.remote(project.host).request("memories", { cwd: project.path, query }));
+			return memoriesProjection(await this.runtime.network.remote(project.host).request("memories", { cwd: project.path, query }), readOnly);
 		} catch (error) {
 			throw new ApiError(503, clean(`${project.host}: ${error instanceof Error ? error.message : "did not answer"}`)!);
+		}
+	}
+	/** Adds, rewrites or removes a memory of a project that is listed now, on the project's host. */
+	async changeMemory(id: string, change: MemoryChangeRequest["change"]): Promise<void> {
+		const project = await this.project(id);
+		try {
+			await this.runtime.changeMemory({ host: project.host ?? undefined, cwd: project.path }, change);
+		} catch (error) {
+			const message = clean(error instanceof Error ? error.message : "The memory could not be changed")!;
+			if (error instanceof UncertainCommandError) throw new UncertainCommandError(message);
+			throw new ApiError(409, message);
 		}
 	}
 	async launch(input: LaunchRequest): Promise<{ screen: string }> {

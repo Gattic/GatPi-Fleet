@@ -18,7 +18,7 @@ Errors use HTTP status plus `{ "error": "description" }`.
 
 | Method/path | Response |
 |---|---|
-| `GET /api/v1/info` | `version`, `epoch`, host `label`, `capabilities` (`sessions`, `commands`, `launch`, `usage`, `git`, `context`, `memories`, `g1-display`) |
+| `GET /api/v1/info` | `version`, `epoch`, host `label`, `capabilities` (`sessions`, `commands`, `launch`, `usage`, `git`, `context`, `memories`, `memory-changes`, `g1-display`) |
 | `GET /api/v1/sessions` | `sessions` overview array (epoch is supplied by info/the stream) |
 | `GET /api/v1/sessions/:id` | Selected detail object |
 | `GET /api/v1/sessions/:id/git` | Git menu: `epoch`, `revision`, `location`, `head`, nullable `branch`/`upstream`/`pushRemote`, `ahead`/`behind`, `tree`, working-session `warning`, editable `commitPrompt`, and `actions` (`kind`, `label`, nullable `blocked`/`description`) |
@@ -134,16 +134,19 @@ scores are the harness's own for the same file (a recall asked again within a mi
 recomputed; scores decay over days); unlike a session's recall, nothing is written, so asking does
 not count as a use of a memory.
 
-The response is `{ savedAt, error, total, skipped, matched, facets, offset, rows }`. `savedAt` is
+The response is `{ savedAt, error, total, skipped, matched, facets, offset, readOnly, rows }`. `savedAt` is
 when the harness last wrote the file (host epoch ms), or null when the project has no memory;
 `error` says why a file that exists could not be read, else null. `total` counts the file's
 entries and `skipped` those among them without the fields the harness writes. `matched` is the
 number of entries the question matches (`find`) or that were scored (`recall`). `facets` has, for
 `type`, `verification`, `source` and `tag`, up to 50 `{ value, count }` most frequent first: what
-choosing that value would list, given the text and the other filters (empty for `recall`). Each
+choosing that value would list, given the text and the other filters (empty for `recall`).
+`readOnly` is null when the project's memories can be changed, else the reason they cannot: an
+open session of the project that would overwrite the change. Each
 row is `{ id, type, title, content, tags, paths, symbols, createdAt, updatedAt, recalledAt,
-recalls, confidence, verification, source, architectureWeight, speculative, expiresAt, score,
-factors }`: `content` is capped at 2,000 characters (a cut text ends in `…`), lists at 20 entries,
+recalls, confidence, verification, source, architectureWeight, speculative, expiresAt, clipped,
+score, factors }`: `content` is capped at 2,000 characters (a cut text ends in `…`), lists at 20 entries,
+and `clipped` is true when any of that cut the entry, which can then be removed but not edited.
 `recalledAt` is null until a session recalls the entry, `expiresAt` is null unless it expires, and
 `score` (0–1) with `factors` (`semantic`, `symbolic`, `recency`, `accessRecency`, `confidence`,
 `verification`, `usage`, `architecture`, and the multipliers `speculativePenalty` and
@@ -153,6 +156,32 @@ only in answer to this request, never in the overview or the stream. An unlisted
 a remote host that does not answer `503`. Requests are limited to 120 per device per minute. The
 `info` capability is `memories`; [`api/fixtures/memories.json`](../api/fixtures/memories.json) holds
 one page of each kind, generated through the real projection and decoded by Android JVM tests.
+
+`POST /api/v1/projects/:id/memories/changes` adds, edits or removes one memory of a listed project.
+It is a mutation like a session command: the body carries a `requestId` and the `epoch`, the
+answer is `202` with a receipt, and the same replay, rate-limit and audit rules apply (see
+Mutations and receipts). `change` is one of, with no unknown properties:
+
+```json
+{ "kind": "add", "draft": { "type": "procedural", "title": "Release rule", "content": "Tag only from main.", "tags": ["workflow"], "verification": "verified", "confidence": 0.9 } }
+{ "kind": "update", "id": "mem_semantic_49dd897f", "updatedAt": 1768479780000, "draft": { "type": "semantic", "title": "…", "content": "…", "tags": [], "verification": "corroborated", "confidence": 0.8 } }
+{ "kind": "remove", "id": "mem_semantic_49dd897f", "updatedAt": 1768479780000 }
+```
+
+A draft has a `type` (`episodic`, `semantic`, `procedural`, `strategic`), a `title` (1–200
+characters, kept as one line), a `content` (1–2,000), up to 20 `tags` of one word each, a
+`verification` (`verified`, `corroborated`, `inferred`, `speculative` or `stale`; an edit may also
+keep what the entry already says) and a `confidence` from 0 to 1. Control characters are stripped
+from what is kept. `id` and `updatedAt` are the row's as the page listed it. A malformed body is
+`400`, another epoch `409`. The receipt is `accepted` once the change is in the project's store:
+put there by one of the project's open pi sessions, which all save to that store and merge what
+the others saved, or by the host itself when no session is open, in both cases under the store's
+lock and only if the entry is still as `updatedAt` says. It is `failed` with the reason when the
+host refuses it: the project is no longer listed, `readOnly` applies (the host checks again at
+that moment), the entry is gone or changed since `updatedAt`, nothing differs, the entry is
+`clipped`, or another memory of the type already has the same text. It is `unknown` when no
+session acknowledged in time; the change may have been made. A new or edited entry gets source `user`; an edit keeps the
+entry's id, `createdAt`, `recalls`, paths and symbols. The `info` capability is `memory-changes`.
 
 Selected detail adds nullable `roadmap`: a display-only projection of the publisher's nested
 viewer snapshot (`id`, `title`, `lifecycle`, `updatedAt`, workflow `complete`/`total`/`blocked`,

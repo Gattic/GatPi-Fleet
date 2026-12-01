@@ -8,7 +8,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import type { ManagerRuntime } from "../manager/runtime.ts";
 import { DeviceStore } from "./auth.ts";
 import { Audit } from "./audit.ts";
-import { API_VERSION, ApiError, MAX_BODY, MAX_FRAME, commandRequest, gitRequest, launchRequest, memoriesRequest, parseJson, subscription } from "./contract.ts";
+import { API_VERSION, ApiError, MAX_BODY, MAX_FRAME, commandRequest, gitRequest, launchRequest, memoriesRequest, memoryChangeRequest, parseJson, subscription } from "./contract.ts";
 import type { ServerConfig } from "./config.ts";
 import { Receipts, type Receipt } from "./receipts.ts";
 import { Sessions } from "./sessions.ts";
@@ -138,7 +138,7 @@ export class Gateway {
 		const path = url.pathname;
 		if (req.method === "GET") {
 			let result: unknown;
-			if (path === "/api/v1/info") result = { version: API_VERSION, epoch: this.epoch, label: this.config.label, capabilities: ["sessions", "commands", "launch", "usage", "git", "context", "memories", "g1-display"] };
+			if (path === "/api/v1/info") result = { version: API_VERSION, epoch: this.epoch, label: this.config.label, capabilities: ["sessions", "commands", "launch", "usage", "git", "context", "memories", "memory-changes", "g1-display"] };
 			else if (path === "/api/v1/sessions") result = { sessions: this.sessions.overview() };
 			else if (path === "/api/v1/context") result = contextReport(this.sessions.runtime);
 			else if (/^\/api\/v1\/sessions\/[a-f0-9]{32}\/git$/.test(path)) result = { epoch: this.epoch, ...await this.git.menu(path.split("/")[4]) };
@@ -172,6 +172,12 @@ export class Gateway {
 			if (input.epoch !== this.epoch) throw new ApiError(409, "Gateway restarted; refresh, do not replay old actions");
 			this.audit.write(device.id, input.projectId, input.sessionRef ? "resume" : "new", "received");
 			receipt = this.receipts.submit(device.id, input.requestId, { path, input }, () => this.sessions.launch(input));
+		} else if (/^\/api\/v1\/projects\/[a-f0-9]{32}\/memories\/changes$/.test(path)) {
+			if (!memoryChangeRequest.Check(input)) throw new ApiError(400, "Invalid memory change");
+			if (input.epoch !== this.epoch) throw new ApiError(409, "Gateway restarted; refresh, do not replay old actions");
+			const id = path.split("/")[4];
+			this.audit.write(device.id, id, `memory:${input.change.kind}`, "received");
+			receipt = this.receipts.submit(device.id, input.requestId, { path, input }, () => this.sessions.changeMemory(id, input.change));
 		} else if (/^\/api\/v1\/sessions\/[a-f0-9]{32}\/git$/.test(path)) {
 			if (!gitRequest.Check(input)) throw new ApiError(400, "Invalid git request");
 			if (input.epoch !== this.epoch) throw new ApiError(409, "Gateway restarted; refresh, do not replay old actions");

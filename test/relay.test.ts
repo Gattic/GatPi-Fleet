@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { sessionDirName } from "../src/manager/actions/sessions.ts";
 import { dismissalName } from "../src/manager/dismissals.ts";
 import { WorkMonitor } from "../src/manager/jobs/monitor.ts";
+import type { MemoryDraft } from "../src/manager/memory/change.ts";
 import { MemoryMonitor } from "../src/manager/memory/monitor.ts";
 import { Store } from "../src/manager/model/store.ts";
 import { UncertainCommandError } from "../src/manager/collectors/bridges.ts";
@@ -164,6 +165,32 @@ test("a remote host's bridges, samples, listings and commands go through the rel
 	memories.poll(Date.now(), remoteProject, { mode: "recall", text: "relay", scope: "command" });
 	assert.deepEqual(memories.view(remoteProject), { page: undefined, pending: true, error: undefined });
 	assert.deepEqual((await until(() => memories.view(remoteProject).page)).rows.map((row) => typeof row.score), ["number", "number"]);
+
+	// Changing them: the host's open session of the project takes the change in its own copy, when its harness can.
+	const note: MemoryDraft = { type: "semantic", title: "Remote note", content: "Written from the dashboard.", tags: ["note"], verification: "verified", confidence: 0.9 };
+	await assert.rejects(remote.request("changeMemory", { cwd: project, change: { kind: "add", draft: note } }), /would overwrite the change: update its GatPi-Harness and \/reload it, or close it/);
+	const commandsBefore = received.length;
+	bridgeSocket!.write(encodeMessage({ type: "patch", changes: { memoryWriter: true } }));
+	await until(() => states.at(-1)?.memoryWriter);
+	const noted = (await remote.request("changeMemory", { cwd: project, change: { kind: "add", draft: note } }))!;
+	assert.deepEqual([noted.title, noted.source, noted.tags], ["Remote note", "user", ["note"]]);
+	const asked = received.slice(commandsBefore).map((message) => message.command);
+	assert.deepEqual(asked.map((command) => command.kind), ["memory"], "the session is asked once, and nothing before it could take the change");
+	assert.deepEqual(asked[0].kind === "memory" && asked[0].change.kind === "put" && [asked[0].change.entry.id, asked[0].change.entry.content], [noted.id, "Written from the dashboard."]);
+	assert.equal(JSON.parse(readFileSync(join(project, ".pi", "cognitive-automation", "cognitive-memory.json"), "utf8")).entries.length, 2, "the session saves its copy; the relay leaves the file to it");
+	await assert.rejects(remote.request("changeMemory", { cwd: project, change: { kind: "remove", id: "mem_1", updatedAt: 1 } }), /changed after the list was read/);
+	// A project of the host without an open session has its file changed there; a directory pi has not run in is refused.
+	const idle = join(root, "idle-project");
+	mkdirSync(join(idle, ".pi", "cognitive-automation"), { recursive: true });
+	mkdirSync(join(agent, "sessions", sessionDirName(idle)));
+	writeFileSync(join(idle, ".pi", "cognitive-automation", "cognitive-memory.json"), JSON.stringify(memoryFile));
+	const stored = (await remote.request("memories", { cwd: idle, query: { ...finding, text: "" } })).rows.find((row) => row.id === "mem_2")!;
+	const rewritten = (await remote.request("changeMemory", { cwd: idle, change: { kind: "update", id: "mem_2", updatedAt: stored.updatedAt, draft: { ...note, type: "episodic", title: "Debugging attempt", content: "The gateway refused a revoked device token." } } }))!;
+	assert.deepEqual([rewritten.id, rewritten.content, rewritten.source], ["mem_2", "The gateway refused a revoked device token.", "user"]);
+	assert.equal(await remote.request("changeMemory", { cwd: idle, change: { kind: "remove", id: "mem_1", updatedAt: stored.updatedAt } }), null);
+	assert.deepEqual((await remote.request("memories", { cwd: idle, query: { ...finding, text: "" } })).rows.map((row) => [row.id, row.content]), [["mem_2", "The gateway refused a revoked device token."]]);
+	await assert.rejects(remote.request("changeMemory", { cwd: root, change: { kind: "add", draft: note } }), /pi has not run in this project on this host/);
+	assert.equal(received.length, commandsBefore + 1);
 
 	const journal = new RecoveryJournal(agent, () => "old-boot:1");
 	journal.track({ ...state, instanceId: "crashed-before-update" });

@@ -33,6 +33,57 @@ class MemoriesTest {
         assertEquals(1768922580000, freeze.expiresAt)
     }
 
+    @Test fun readsWhetherTheMemoriesCanBeChanged() {
+        val page = fixture("find")
+        assertNull("no session stands in the way", page.readOnly)
+        assertTrue(page.rows.none { it.clipped })
+        val held = JSONObject(javaClass.classLoader!!.getResource("memories.json")!!.readText()).getJSONObject("find")
+        held.put("readOnly", "pi-dash would overwrite the change: update its GatPi-Harness and /reload it, or close it")
+        held.getJSONArray("rows").getJSONObject(0).put("clipped", true)
+        val parsed = MemoryPage.parse(held)
+        assertEquals("pi-dash would overwrite the change: update its GatPi-Harness and /reload it, or close it", parsed.readOnly)
+        assertEquals(listOf(true, false), parsed.rows.map { it.clipped })
+        assertEquals(parsed.readOnly, MemoriesView(Project("p", null, "project", "/project"), page = parsed).readOnly)
+        assertNull("unknown until the first answer", MemoriesView(Project("p", null, "project", "/project")).readOnly)
+    }
+
+    @Test fun aDraftIsCheckedBeforeItIsSentAndWrittenAsTheHostReadsIt() {
+        val relay = fixture("find").rows[0]
+        val draft = MemoryDraft.of(relay)
+        assertEquals(listOf("semantic", "Relay protocol", "architecture api contract", "verified", 0.92), listOf(draft.type, draft.title, draft.tags, draft.verification, draft.confidence))
+        assertEquals(relay.content, draft.content)
+        assertNull(draft.problem())
+        assertEquals(MemoryDraft("semantic", "", "", "", "verified", 0.9), MemoryDraft())
+
+        assertEquals("Give the memory a title", MemoryDraft(title = "  ", content = "x").problem())
+        assertEquals("Give the memory a text", MemoryDraft(title = "x", content = " \n ").problem())
+        assertEquals("The title is longer than 200 characters", MemoryDraft(title = "x".repeat(201), content = "x").problem())
+        assertNull("blanks around a text are not part of it", MemoryDraft(title = " ${"x".repeat(200)} ", content = "  ${"y".repeat(2000)}\n").problem())
+        assertEquals("The text is longer than 2,000 characters", MemoryDraft(title = "x", content = "y".repeat(2001)).problem())
+        assertEquals("A memory has at most 20 tags", MemoryDraft(title = "x", content = "y", tags = (1..21).joinToString(" ") { "t$it" }).problem())
+        assertNull(MemoryDraft(title = "x", content = "y", tags = (1..20).joinToString(", ") { "t$it" }).problem())
+        assertEquals("A tag is one word of at most 200 characters", MemoryDraft(title = "x", content = "y", tags = "t".repeat(201)).problem())
+
+        assertEquals(listOf("api", "relay", "v9"), MemoryDraft(tags = " api,relay  api\nv9, ").tagList)
+        assertEquals(emptyList<String>(), MemoryDraft(tags = " , ").tagList)
+        val written = MemoryDraft("strategic", " Ship it ", "\nBy Friday. ", "goal, goal", "inferred", 0.5).wire()
+        assertTrue(written.toString(), JSONObject("""{"type":"strategic","title":"Ship it","content":"By Friday.","tags":["goal"],"verification":"inferred","confidence":0.5}""").similar(written))
+    }
+
+    @Test fun aChangeNamesTheMemoryAsThePageListedIt() {
+        val relay = fixture("find").rows[0]
+        assertEquals("add", MemoryChange.Add(MemoryDraft(title = "x", content = "y")).wire().getString("kind"))
+        val update = MemoryChange.Update(relay, MemoryDraft.of(relay).copy(content = "Changed.")).wire()
+        assertEquals(listOf("update", relay.id, relay.updatedAt, "Changed."), listOf(update.getString("kind"), update.getString("id"), update.getLong("updatedAt"), update.getJSONObject("draft").getString("content")))
+        assertTrue(JSONObject("""{"kind":"remove","id":"${relay.id}","updatedAt":${relay.updatedAt}}""").similar(MemoryChange.Remove(relay).wire()))
+        assertEquals(listOf("Memory add", "Memory edit", "Memory remove"), listOf(MemoryChange.Add(MemoryDraft()), MemoryChange.Update(relay, MemoryDraft()), MemoryChange.Remove(relay)).map { it.description })
+
+        // The form starts from the memory, or empty; saving a new one adds it, saving another rewrites that one.
+        assertEquals(MemoryChange.Add(MemoryDraft()), MemoryEdit().change)
+        assertEquals(MemoryDraft.of(relay), MemoryEdit(relay).draft)
+        assertEquals(MemoryChange.Update(relay, MemoryDraft.of(relay)), MemoryEdit(relay).change)
+    }
+
     @Test fun readsTheHostsRecallWithEachMemorysScoreAndWhatItWeighed() {
         val page = fixture("recall")
         assertEquals(listOf(34, 14, 12), listOf(page.total, page.matched, page.rows.size))

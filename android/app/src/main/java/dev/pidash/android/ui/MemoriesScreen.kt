@@ -9,16 +9,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -34,8 +37,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,9 +54,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pidash.android.DashViewModel
+import dev.pidash.android.MEMORY_CONTENT_MAX
 import dev.pidash.android.MEMORY_FACETS
+import dev.pidash.android.MEMORY_TITLE_MAX
+import dev.pidash.android.MEMORY_TYPES
+import dev.pidash.android.MEMORY_VERIFICATIONS
 import dev.pidash.android.MemoriesView
 import dev.pidash.android.Memory
+import dev.pidash.android.MemoryDraft
+import dev.pidash.android.MemoryEdit
 import dev.pidash.android.MemoryFacetValue
 import dev.pidash.android.MemoryPage
 import dev.pidash.android.MemoryQuery
@@ -61,19 +72,36 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** What GatPi-Harness remembers about one project: a list to search, filter and sort, and what a pi session would recall for a prompt. */
+/**
+ * What GatPi-Harness remembers about one project: a list to search, filter and sort, what a pi session would recall
+ * for a prompt, and a memory added, rewritten or removed by hand.
+ */
 @Composable
 internal fun MemoriesScreen(vm: DashViewModel, fresh: Boolean) {
     val view by vm.memories.collectAsStateWithLifecycle()
-    MemoriesContent(view ?: return, fresh, System.currentTimeMillis(), onQuery = vm::memoryQuery, onRefresh = vm::refreshMemories, onMore = vm::moreMemories)
+    val edit by vm.memoryEdit.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    MemoriesContent(
+        view ?: return, fresh, System.currentTimeMillis(), onQuery = vm::memoryQuery, onRefresh = vm::refreshMemories, onMore = vm::moreMemories,
+        // One action at a time reaches the host: the next waits for the receipt of the last.
+        canChange = fresh && !busy, onAdd = { vm.editMemory() }, onEdit = vm::editMemory, onRemove = vm::confirmRemoveMemory,
+    )
+    edit?.let { MemoryEditDialog(it, canSave = fresh, onDraft = vm::memoryDraft, onSave = vm::saveMemory, onCancel = vm::closeMemoryEdit) }
 }
 
-/** [onQuery] gets the next question, and whether it comes from typing (which waits for the text to rest). */
+/**
+ * [onQuery] gets the next question, and whether it comes from typing (which waits for the text to rest). [canChange]:
+ * a change could be sent now; the project's memories may still be read-only, which the page says.
+ */
 @Composable
-internal fun MemoriesContent(view: MemoriesView, fresh: Boolean, now: Long, onQuery: (MemoryQuery, Boolean) -> Unit, onRefresh: () -> Unit, onMore: () -> Unit) {
+internal fun MemoriesContent(
+    view: MemoriesView, fresh: Boolean, now: Long, onQuery: (MemoryQuery, Boolean) -> Unit, onRefresh: () -> Unit, onMore: () -> Unit,
+    canChange: Boolean = false, onAdd: () -> Unit = {}, onEdit: (Memory) -> Unit = {}, onRemove: (Memory) -> Unit = {},
+) {
     val query = view.query
     val page = view.page
     val recall = query.recall
+    val writable = canChange && page != null && page.error == null && view.readOnly == null
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ModeSelection(recall != null) { on -> onQuery(query.copy(recall = if (on) RecallScope.Turn else null), false) } }
         item {
@@ -97,9 +125,11 @@ internal fun MemoriesContent(view: MemoriesView, fresh: Boolean, now: Long, onQu
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(summary(view, now), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                IconButton(onClick = onAdd, enabled = writable) { Icon(Icons.Filled.Add, "Add a memory") }
                 IconButton(onClick = onRefresh, enabled = fresh && !view.loading && query.answerable) { Icon(Icons.Filled.Refresh, "Refresh memories") }
             }
         }
+        view.readOnly?.let { item { Notice("Read-only: $it.", Pi.Waiting) } }
         view.error?.let { item { Notice(it, Pi.Error) } }
         page?.error?.let { item { Notice("The memories of this project cannot be shown: $it.", Pi.Error) } }
         when {
@@ -121,7 +151,9 @@ internal fun MemoriesContent(view: MemoriesView, fresh: Boolean, now: Long, onQu
                 })
             }
         }
-        if (query.answerable) itemsIndexed(view.rows, key = { _, memory -> memory.id }) { index, memory -> MemoryCard(memory, now, rank = if (recall != null) index + 1 else null) }
+        if (query.answerable) itemsIndexed(view.rows, key = { _, memory -> memory.id }) { index, memory ->
+            MemoryCard(memory, now, rank = if (recall != null) index + 1 else null, writable, onEdit = { onEdit(memory) }, onRemove = { onRemove(memory) })
+        }
         if (view.remaining > 0) item {
             OutlinedButton(onClick = onMore, enabled = fresh && !view.loading, modifier = Modifier.fillMaxWidth()) {
                 Text(if (view.loading) "Loading…" else "Show more · ${count(view.rows.size)} of ${count(page?.matched ?: 0)} listed")
@@ -208,9 +240,12 @@ private fun verificationColor(verification: String): Color = when (verification)
     else -> Pi.Muted
 }
 
-/** One memory: what it is and its text, cut short until it is tapped; then everything known about it. [rank] is its place in a recall. */
+/**
+ * One memory: what it is and its text, cut short until it is tapped; then everything known about it, and the ways
+ * to change it. [rank] is its place in a recall.
+ */
 @Composable
-private fun MemoryCard(memory: Memory, now: Long, rank: Int?) {
+private fun MemoryCard(memory: Memory, now: Long, rank: Int?, writable: Boolean, onEdit: () -> Unit, onRemove: () -> Unit) {
     var open by rememberSaveable(memory.id) { mutableStateOf(false) }
     Card(onClick = { open = !open }, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -234,9 +269,72 @@ private fun MemoryCard(memory: Memory, now: Long, rank: Int?) {
                 Stat("Confidence", "%.2f".format(memory.confidence), Modifier.weight(1f))
                 Stat("Recalled", if (memory.recalls > 0) "${count(memory.recalls)}×" else null, Modifier.weight(1f))
             }
-            if (open) MemoryDetails(memory, now)
+            if (open) {
+                MemoryDetails(memory, now)
+                if (memory.clipped) Hint("Part of this memory is longer than the phone shows, so it can be removed but not edited here.")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onEdit, enabled = writable && !memory.clipped, modifier = Modifier.weight(1f)) { Text("Edit") }
+                    OutlinedButton(onClick = onRemove, enabled = writable, modifier = Modifier.weight(1f)) { Text("Remove") }
+                }
+            }
         }
     }
+}
+
+/** One of [options], chosen by its chip. [chosen] is listed even when it is none of them: a memory may say what a person cannot choose. */
+@Composable
+private fun Chips(label: String, options: List<String>, chosen: String, enabled: Boolean, onChoose: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (option in if (chosen in options) options else options + chosen) {
+                FilterChip(selected = option == chosen, onClick = { onChoose(option) }, enabled = enabled, label = { Text(option, maxLines = 1) })
+            }
+        }
+    }
+}
+
+/**
+ * The form a memory is written or rewritten in. Nothing is kept until it is saved; what the host refuses stays
+ * in the form with the reason.
+ */
+@Composable
+internal fun MemoryEditDialog(edit: MemoryEdit, canSave: Boolean, onDraft: (MemoryDraft) -> Unit, onSave: () -> Unit, onCancel: () -> Unit) {
+    val draft = edit.draft
+    val open = !edit.saving
+    AlertDialog(
+        onDismissRequest = { if (open) onCancel() },
+        title = { Text(if (edit.memory == null) "Add a memory" else "Edit memory") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Chips("Kind", MEMORY_TYPES, draft.type, open) { onDraft(draft.copy(type = it)) }
+                OutlinedTextField(
+                    value = draft.title, onValueChange = { onDraft(draft.copy(title = it.replace("\n", " ").take(MEMORY_TITLE_MAX))) }, enabled = open,
+                    modifier = Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true,
+                )
+                OutlinedTextField(
+                    value = draft.content, onValueChange = { onDraft(draft.copy(content = it.take(MEMORY_CONTENT_MAX))) }, enabled = open,
+                    modifier = Modifier.fillMaxWidth(), label = { Text("Text") }, minLines = 4, maxLines = 10,
+                    supportingText = { Text("${count(draft.content.length)} of ${count(MEMORY_CONTENT_MAX)} characters") },
+                )
+                OutlinedTextField(
+                    value = draft.tags, onValueChange = { onDraft(draft.copy(tags = it.replace("\n", " "))) }, enabled = open,
+                    modifier = Modifier.fillMaxWidth(), label = { Text("Tags") }, singleLine = true, supportingText = { Text("Words, apart by blanks or commas") },
+                )
+                Chips("How well founded", MEMORY_VERIFICATIONS, draft.verification, open) { onDraft(draft.copy(verification = it)) }
+                Column {
+                    Text("Confidence ${"%.2f".format(draft.confidence)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // Twenty steps of 0.05; a memory keeps a confidence between two of them until the slider is moved.
+                    Slider(value = draft.confidence.toFloat(), onValueChange = { onDraft(draft.copy(confidence = Math.round(it * 20) / 20.0)) }, enabled = open, steps = 19)
+                }
+                edit.error?.let { Notice(it, Pi.Error) }
+                if (edit.saving) Loading("Saving…")
+            }
+        },
+        confirmButton = { TextButton(onClick = onSave, enabled = canSave && open) { Text("Save") } },
+        dismissButton = { OutlinedButton(onClick = onCancel, enabled = open) { Text("Cancel") } },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    )
 }
 
 @Composable

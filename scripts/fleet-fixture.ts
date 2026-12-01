@@ -270,7 +270,7 @@ export function fleet(now: number = FLEET_NOW): Fleet {
 		usage: { direct: { ...emptyUsage(), tokens: pid * 90_000, cost: pid / 7, input: pid * 5000, cacheRead: pid * 80_000 }, indirect: emptyUsage() },
 		usageMinutes: Array.from({ length: 12 }, (_, index) => ({ minute: Math.floor(now / MINUTE) - index, tokens: Math.round(next() * 40_000), cost: next() * 0.4 })),
 		tools: [], timeline: [{ at: now - 50 * MINUTE, state: "working" }, { at: now - 31 * MINUTE, state: "waiting" }, { at: now - 20 * MINUTE, state: "working" }],
-		models: [], asks: [], prompts: [], slashCommands: [],
+		models: [], asks: [], prompts: [], slashCommands: [], memoryWriter: true,
 		lastPrompt: "Continue with the implementation in full. Do not stop per increment, that is just a way to organize yourself.",
 		...overrides,
 	});

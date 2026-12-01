@@ -30,7 +30,7 @@ internal fun suggestionCommand(direction: String): JSONObject {
 internal fun sessionPageLostSelection(screen: Screen, state: Dashboard): Boolean =
     screen == Screen.Session && state.connected && state.selected == null
 
-data class Confirmation(val title: String, val description: String, val target: Session? = null, val command: JSONObject? = null, val project: Project? = null, val history: History? = null, val dismissReceipt: Boolean = false, val git: GitConfirmation? = null)
+data class Confirmation(val title: String, val description: String, val target: Session? = null, val command: JSONObject? = null, val project: Project? = null, val history: History? = null, val dismissReceipt: Boolean = false, val git: GitConfirmation? = null, val memory: Memory? = null)
 
 /** [drafts] are kept in the app's encrypted vault for the selected session; tests pass their own. */
 class DashViewModel @JvmOverloads constructor(
@@ -65,6 +65,8 @@ class DashViewModel @JvmOverloads constructor(
     /** The Memories page of the project it was opened for; null while it is closed. */
     val memories = MutableStateFlow<MemoriesView?>(null)
     private var memoriesRequest: Job? = null
+    /** The memory being written on the Memories page; null while its form is closed. */
+    val memoryEdit = MutableStateFlow<MemoryEdit?>(null)
     val busy = MutableStateFlow(false)
     init {
         try { drafts.restore() } catch (_: Exception) { repository.message("Saved drafts unavailable; credentials may need re-pairing") }
@@ -152,6 +154,9 @@ class DashViewModel @JvmOverloads constructor(
             when {
                 c.dismissReceipt -> { repository.clearPending(); repository.message("Receipt dismissed after manual inspection; no command was replayed") }
                 c.git != null -> { closeGit(); repository.gitAction(c.git) }
+                c.memory != null -> memories.value?.let { view ->
+                    if (repository.changeMemory(view.project, MemoryChange.Remove(c.memory))?.accepted == true) refreshMemories()
+                }
                 c.target != null && c.command != null -> {
                     // The command API acts on the selected session; a menu confirmation names its target explicitly.
                     if (repository.state.value.selected != c.target.id) repository.select(c.target.id)
@@ -238,7 +243,36 @@ class DashViewModel @JvmOverloads constructor(
     fun closeMemories() {
         memoriesRequest?.cancel()
         memories.value = null
+        memoryEdit.value = null
         screen.value = Screen.Projects
+    }
+    /** Opens the form for a new memory, or for [memory] to be rewritten. */
+    fun editMemory(memory: Memory? = null) { memoryEdit.value = MemoryEdit(memory) }
+    fun memoryDraft(draft: MemoryDraft) { memoryEdit.value?.takeIf { !it.saving }?.let { memoryEdit.value = it.copy(draft = draft, error = null) } }
+    fun closeMemoryEdit() { memoryEdit.value = null }
+    /** Asks the host to keep what the form says. The form closes once it has; what it refuses stays in the form with the reason. */
+    fun saveMemory() {
+        val view = memories.value ?: return
+        val edit = memoryEdit.value?.takeIf { !it.saving } ?: return
+        edit.draft.problem()?.let { memoryEdit.value = edit.copy(error = it); return }
+        if (busy.value) return
+        memoryEdit.value = edit.copy(saving = true, error = null)
+        run {
+            val outcome = try { repository.changeMemory(view.project, edit.change) } catch (e: Exception) {
+                memoryEdit.value = memoryEdit.value?.copy(saving = false, error = e.message ?: "The memory could not be saved")
+                if (e is CancellationException) throw e
+                return@run
+            }
+            when {
+                outcome?.accepted == true -> { memoryEdit.value = null; refreshMemories() }
+                else -> memoryEdit.value = memoryEdit.value?.copy(saving = false, error = outcome?.reason ?: "The host has not said whether it kept this. Check the list before saving again.")
+            }
+        }
+    }
+    /** Asks before [memory] is removed: it is kept nowhere else. */
+    fun confirmRemoveMemory(memory: Memory) {
+        val view = memories.value ?: return
+        confirmation.value = Confirmation("Remove memory?", "${memory.title}\n${view.project.location}\n\nGatPi-Harness forgets it; it is kept nowhere else.", memory = memory)
     }
     /** Asks another question about the open project's memories; [typing] waits for the text to rest first. */
     fun memoryQuery(query: MemoryQuery, typing: Boolean = false) {

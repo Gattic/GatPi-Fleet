@@ -28,9 +28,10 @@ export const MEMORY_WINDOW_MAX = 300;
 /** Values listed per facet, most frequent first. */
 export const MEMORY_FACET_VALUES = 50;
 export const MEMORY_CONTENT_LIMIT = 2000;
-const TITLE_LIMIT = 200;
-const WORD_LIMIT = 200;
-const WORDS_PER_ROW = 20;
+export const MEMORY_TITLE_LIMIT = 200;
+/** Characters of a tag, path or symbol, and how many of each a row lists. */
+export const MEMORY_WORD_LIMIT = 200;
+export const MEMORY_WORDS_MAX = 20;
 
 export interface MemoryRow {
 	id: string;
@@ -56,6 +57,8 @@ export interface MemoryRow {
 	architectureWeight: number;
 	speculative: boolean;
 	expiresAt?: number;
+	/** The entry's title, text or tags are longer than this row shows: it can be removed, and not edited from what is shown. */
+	clipped?: true;
 	/** Recall: the session's score for the prompt, 0–1, and what it weighed. */
 	score?: number;
 	factors?: RecallFactors;
@@ -89,14 +92,16 @@ function clip(text: string, limit: number): string {
 }
 
 function words(values: readonly string[]): string[] {
-	return values.slice(0, WORDS_PER_ROW).map((value) => clip(safeLine(value), WORD_LIMIT)).filter(Boolean);
+	return values.slice(0, MEMORY_WORDS_MAX).map((value) => clip(safeLine(value), MEMORY_WORD_LIMIT)).filter(Boolean);
 }
 
-function row(entry: MemoryEntry): MemoryRow {
+/** An entry as a row: bounded, and safe to draw. */
+export function memoryRow(entry: MemoryEntry): MemoryRow {
+	const clipped = entry.title.length > MEMORY_TITLE_LIMIT || entry.content.length > MEMORY_CONTENT_LIMIT || entry.tags.length > MEMORY_WORDS_MAX || entry.tags.some((tag) => tag.length > MEMORY_WORD_LIMIT);
 	return {
-		id: clip(safeLine(entry.id), WORD_LIMIT),
+		id: clip(safeLine(entry.id), MEMORY_WORD_LIMIT),
 		type: entry.type,
-		title: clip(safeLine(entry.title), TITLE_LIMIT),
+		title: clip(safeLine(entry.title), MEMORY_TITLE_LIMIT),
 		content: clip(safeText(entry.content), MEMORY_CONTENT_LIMIT),
 		tags: words(entry.tags),
 		paths: words(entry.paths),
@@ -106,11 +111,12 @@ function row(entry: MemoryEntry): MemoryRow {
 		recalledAt: entry.usageFrequency > 0 ? entry.lastAccessedAt : undefined,
 		recalls: entry.usageFrequency,
 		confidence: entry.confidence,
-		verification: clip(safeLine(entry.verification), WORD_LIMIT),
-		source: clip(safeLine(entry.source), WORD_LIMIT),
+		verification: clip(safeLine(entry.verification), MEMORY_WORD_LIMIT),
+		source: clip(safeLine(entry.source), MEMORY_WORD_LIMIT),
 		architectureWeight: entry.architectureWeight,
 		speculative: entry.speculative,
 		expiresAt: entry.expiresAt,
+		...(clipped ? { clipped } : {}),
 	};
 }
 
@@ -171,11 +177,11 @@ function find(entries: readonly MemoryEntry[], query: Extract<MemoryQuery, { mod
 		facets[facet] = [...counts[facet]]
 			.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
 			.slice(0, MEMORY_FACET_VALUES)
-			.map(([value, count]) => ({ value: clip(safeLine(value), WORD_LIMIT), count }));
+			.map(([value, count]) => ({ value: clip(safeLine(value), MEMORY_WORD_LIMIT), count }));
 	}
 	const offset = Number.isSafeInteger(query.offset) && query.offset > 0 ? query.offset : 0;
 	const limit = Number.isSafeInteger(query.limit) ? Math.max(1, Math.min(MEMORY_WINDOW_MAX, query.limit)) : MEMORY_WINDOW_MAX;
-	return { matched: matched.length, facets, offset, rows: sorted(matched, query.sort).slice(offset, offset + limit).map(row) };
+	return { matched: matched.length, facets, offset, rows: sorted(matched, query.sort).slice(offset, offset + limit).map(memoryRow) };
 }
 
 /** A recall's scores decay over days: one made within this long of the last still stands. */
@@ -205,7 +211,7 @@ export function queryMemories(cwd: string, query: MemoryQuery, now: number): Mem
 	if (query.mode === "find") page = { ...counts, ...find(memory.entries, query) };
 	else {
 		const { recalled, candidates } = recall(memory.entries, query.text, query.scope, now);
-		page = { ...counts, matched: candidates, facets: noFacets(), offset: 0, rows: recalled.map(({ entry, score, factors }) => ({ ...row(entry), score, factors })) };
+		page = { ...counts, matched: candidates, facets: noFacets(), offset: 0, rows: recalled.map(({ entry, score, factors }) => ({ ...memoryRow(entry), score, factors })) };
 	}
 	answers.set(memory, { question, page });
 	return page;

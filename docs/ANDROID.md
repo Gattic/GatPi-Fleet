@@ -279,7 +279,15 @@ for the next 50. **Recall** takes a prompt instead and lists the memories a pi s
 recall for it, in the session's order and with its score: **A turn** is what a prompt recalls
 when a turn starts, **/cognitive-memory** what that command lists. Tap a memory for its whole
 text and everything known about it (when it was written and last recalled, source, tags, paths,
-and for a recall what its score weighed). The page is read-only and a sub-page of Projects:
+and for a recall what its score weighed), and for **Edit** and **Remove**; **+** beside the
+count adds a memory. The form has the kind, title, text, tags (words apart by blanks or commas),
+how well founded the memory is and the confidence in it. **Save** sends it as one action with a
+receipt, like a command: the form stays open until the host has kept it, and shows the host's
+reason when it has not (the memory changed meanwhile, another memory already has the text), with
+everything as it was typed. Remove asks first; a memory is kept nowhere else. While a pi session
+that would overwrite a change is open in the project, the page says **Read-only** with that
+session's name and offers none of the three. A memory whose text is longer than the phone was
+sent can be removed but not edited. The page is a sub-page of Projects:
 Back returns to the project list. Memory text is the sessions' own and can quote prompts,
 replies and file contents; it is sent to the phone only while this page asks for it. Update the
 gateway and remote relays before using it: an older gateway is named with "Update the host: it

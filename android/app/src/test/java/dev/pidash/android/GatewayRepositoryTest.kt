@@ -159,6 +159,48 @@ class GatewayRepositoryTest {
         assertEquals(listOf(404, "Unknown endpoint"), listOf(refused.status, refused.message))
     }
 
+    @Test fun aMemoryChangeIsSentOnceWithAReceiptAndSaysHowItEnded() {
+        val gateway = Gateway()
+        val app = App(gateway.url).open()
+        waitFor(10.0, "online") { app.onlineThrough(gateway) }
+        val project = app.projects().projects.single()
+        val relay = app.memories(project, MemoryQuery(), 0).rows.first { it.title == "Relay protocol" }
+        val draft = MemoryDraft("procedural", " Release rule ", "Tag only from main.\nPush the tag last. ", "workflow, release workflow", "corroborated", 0.75)
+
+        // Kept: the host's answer comes with the request.
+        val added = app.changeMemory(project, MemoryChange.Add(draft))
+        assertEquals(listOf(true, null), listOf(added?.accepted, added?.reason))
+        assertEquals(listOf("POST /api/v1/projects/p/memories/changes"), gateway.requests.filter { "changes" in it })
+        val sent = gateway.memoryChanges.single()
+        assertEquals(listOf(added!!.id, "00000000-0000-4000-8000-000000000000"), listOf(sent.getString("requestId"), sent.getString("epoch")))
+        assertJson("""{"kind":"add","draft":{"type":"procedural","title":"Release rule","content":"Tag only from main.\nPush the tag last.","tags":["workflow","release"],"verification":"corroborated","confidence":0.75}}""", sent.getJSONObject("change"))
+        assertNull("nothing is left to reconcile", app.pending())
+        assertEquals("Completed: Memory add · project.", app.message())
+
+        // Refused: the reason is the host's. A change to a memory names it as the page listed it.
+        gateway.memoryReceipt = { id -> JSONObject().put("requestId", id).put("state", "failed").put("error", "This memory changed after the list was read; read it again first") }
+        val refused = app.changeMemory(project, MemoryChange.Update(relay, MemoryDraft.of(relay).copy(verification = "stale")))
+        assertEquals(listOf(false, "This memory changed after the list was read; read it again first"), listOf(refused?.accepted, refused?.reason))
+        val update = gateway.memoryChanges.last().getJSONObject("change")
+        assertEquals(listOf("update", relay.id, relay.updatedAt, "stale"), listOf(update.getString("kind"), update.getString("id"), update.getLong("updatedAt"), update.getJSONObject("draft").getString("verification")))
+        assertNull(app.pending())
+        gateway.memoryReceipt = { _ -> throw GatewayRefusal(409, "Gateway restarted; refresh, do not replay old actions") }
+        val rejected = app.changeMemory(project, MemoryChange.Remove(relay))
+        assertEquals(listOf(false, "Gateway restarted; refresh, do not replay old actions"), listOf(rejected?.accepted, rejected?.reason))
+        assertJson("""{"kind":"remove","id":"${relay.id}","updatedAt":${relay.updatedAt}}""", gateway.memoryChanges.last().getJSONObject("change"))
+        assertNull(app.pending())
+
+        // Received, and answered a moment later on the stream.
+        gateway.memoryReceipt = { id ->
+            Thread { Thread.sleep(300); gateway.send(JSONObject().put("version", 1).put("epoch", "00000000-0000-4000-8000-000000000000").put("seq", 2).put("at", 2000).put("type", "receipt").put("receipt", JSONObject().put("requestId", id).put("state", "accepted"))) }.start()
+            JSONObject().put("requestId", id).put("state", "received")
+        }
+        assertEquals(true, app.changeMemory(project, MemoryChange.Remove(relay))?.accepted)
+        assertNull(app.pending())
+        assertEquals(4, gateway.memoryChanges.size)
+        assertEquals("every change has its own request id", 4, gateway.memoryChanges.map { it.getString("requestId") }.toSet().size)
+    }
+
     @Test fun contextIncludesScopesAndEstimatedParts() {
         val gateway = Gateway().apply { context = javaClass.classLoader!!.getResource("context.json")!!.readText() }
         val app = App(gateway.url).open()
@@ -229,6 +271,9 @@ class GatewayRepositoryTest {
 
     private fun originAt(port: Int) = "https://127.0.0.1:$port"
 
+    /** [actual] says what [expected] says, whatever order its keys are written in. */
+    private fun assertJson(expected: String, actual: JSONObject) = assertTrue(actual.toString(), JSONObject(expected).similar(actual))
+
     /** A port nothing listens on yet: connecting is refused. */
     private fun freePort() = ServerSocket(0, 1, localhost).use { it.localPort }
 
@@ -263,6 +308,8 @@ class GatewayRepositoryTest {
         fun usage() = onMain { repository.usage() }
         fun context() = onMain { repository.context() }
         fun memories(project: Project, query: MemoryQuery, offset: Int) = onMain { repository.memories(project, query, offset) }
+        fun changeMemory(project: Project, change: MemoryChange) = onMain { repository.changeMemory(project, change) }
+        fun message() = repository.state.value.message
         fun launch(project: Project) = onMain { repository.launch(project, null) }
         fun pending() = repository.pending.value
         fun session() = repository.state.value.sessions.single()
@@ -295,6 +342,9 @@ class GatewayRepositoryTest {
         val memoryPosts = CopyOnWriteArrayList<JSONObject>()
         /** False for a gateway that predates the memories route. */
         var serveMemories = true
+        /** The memory changes posted, and what the gateway answers the one with a request id. */
+        val memoryChanges = CopyOnWriteArrayList<JSONObject>()
+        var memoryReceipt: (String) -> JSONObject = { id -> JSONObject().put("requestId", id).put("state", "accepted") }
         var loseGitReply = false
         /** What `GET /api/v1/usage` returns. */
         var usage = "{}"
@@ -327,6 +377,11 @@ class GatewayRepositoryTest {
                     if (path.endsWith("/git/branches")) return MockResponse().setBody("""{"branches":[{"name":"feature","current":false,"upstream":null}]}""")
                     if (path.endsWith("/git/status")) return MockResponse().setBody("""{"text":"On branch main"}""")
                     if (path.startsWith("/api/v1/commands/")) return MockResponse().setBody("""{"state":"unknown"}""")
+                    if (path.endsWith("/memories/changes")) {
+                        val body = JSONObject(request.body.readUtf8()); memoryChanges += body
+                        return try { MockResponse().setResponseCode(202).setBody(memoryReceipt(body.getString("requestId")).toString()) }
+                        catch (refusal: GatewayRefusal) { MockResponse().setResponseCode(refusal.status).setBody(JSONObject().put("error", refusal.message).toString()) }
+                    }
                     if (path.endsWith("/memories") && serveMemories) {
                         val question = JSONObject(request.body.readUtf8()); memoryPosts += question
                         val pages = JSONObject(javaClass.classLoader!!.getResource("memories.json")!!.readText())
@@ -355,12 +410,17 @@ class GatewayRepositoryTest {
         /** Whether a stream to the app is open here. */
         fun serving() = streams.isNotEmpty()
         fun endStreams() = streams.forEach { it.close(1001, "Going away") }
+        /** Sends [frame] to the app on its event stream. */
+        fun send(frame: JSONObject) = streams.forEach { it.send(frame.toString()) }
         override fun close() {
             if (closed) return
             closed = true
             server.shutdown()
         }
     }
+
+    /** The gateway refusing a request with [status] and a reason. */
+    private class GatewayRefusal(val status: Int, message: String) : RuntimeException(message)
 
     /**
      * A port whose connection queue is full. Linux then drops new connection attempts unanswered, so connecting

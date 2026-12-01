@@ -1,5 +1,5 @@
 {
-	"harness": "6815937",
+	"harness": "bf14d8e",
 	"now": 1768490580000,
 	"memory": {
 		"version": 1,
@@ -3543,6 +3543,1063 @@
 					}
 				}
 			]
+		}
+	],
+	"written": [
+		{
+			"change": {
+				"kind": "add",
+				"draft": {
+					"type": "semantic",
+					"title": "Memory file",
+					"content": "The harness keeps a project's memories in .pi/cognitive-automation. A session must not be asked to forget what it has saved.",
+					"tags": [
+						"architecture",
+						"contract"
+					],
+					"verification": "verified",
+					"confidence": 0.9
+				}
+			},
+			"entry": {
+				"id": "mem_semantic_feedc0de",
+				"type": "semantic",
+				"title": "Memory file",
+				"content": "The harness keeps a project's memories in .pi/cognitive-automation. A session must not be asked to forget what it has saved.",
+				"kind": "memory",
+				"tags": [
+					"architecture",
+					"contract"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768490580000,
+				"updatedAt": 1768490580000,
+				"lastAccessedAt": 1768490580000,
+				"expiresAt": null,
+				"confidence": 0.9,
+				"verification": "verified",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 1,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			}
+		},
+		{
+			"change": {
+				"kind": "add",
+				"draft": {
+					"type": "strategic",
+					"title": "Ship small",
+					"content": "Prefer several small merges to one large one.",
+					"tags": [
+						"workflow"
+					],
+					"verification": "corroborated",
+					"confidence": 0.75
+				}
+			},
+			"entry": {
+				"id": "mem_strategic_feedc0de",
+				"type": "strategic",
+				"title": "Ship small",
+				"content": "Prefer several small merges to one large one.",
+				"kind": "memory",
+				"tags": [
+					"workflow"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768490580000,
+				"updatedAt": 1768490580000,
+				"lastAccessedAt": 1768490580000,
+				"expiresAt": null,
+				"confidence": 0.75,
+				"verification": "corroborated",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 0.37,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			}
+		},
+		{
+			"change": {
+				"kind": "add",
+				"draft": {
+					"type": "procedural",
+					"title": "Updating a host",
+					"content": "Run pi-dash-host add HOST after every relay change.\nIt does not touch the running sessions.",
+					"tags": [],
+					"verification": "inferred",
+					"confidence": 0.6
+				}
+			},
+			"entry": {
+				"id": "mem_procedural_feedc0de",
+				"type": "procedural",
+				"title": "Updating a host",
+				"content": "Run pi-dash-host add HOST after every relay change.\nIt does not touch the running sessions.",
+				"kind": "memory",
+				"tags": [],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768490580000,
+				"updatedAt": 1768490580000,
+				"lastAccessedAt": 1768490580000,
+				"expiresAt": null,
+				"confidence": 0.6,
+				"verification": "inferred",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 0.25,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			}
+		},
+		{
+			"change": {
+				"kind": "add",
+				"draft": {
+					"type": "episodic",
+					"title": "A guess",
+					"content": "The quota bars may be a minute late.",
+					"tags": [
+						"quota"
+					],
+					"verification": "speculative",
+					"confidence": 0.3
+				}
+			},
+			"entry": {
+				"id": "mem_episodic_feedc0de",
+				"type": "episodic",
+				"title": "A guess",
+				"content": "The quota bars may be a minute late.",
+				"kind": "memory",
+				"tags": [
+					"quota"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768490580000,
+				"updatedAt": 1768490580000,
+				"lastAccessedAt": 1768490580000,
+				"expiresAt": null,
+				"confidence": 0.3,
+				"verification": "speculative",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 0.25,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": true,
+				"metadata": {}
+			}
+		},
+		{
+			"change": {
+				"kind": "update",
+				"id": "mem_episodic_e764b448",
+				"updatedAt": 1768490160000,
+				"draft": {
+					"type": "semantic",
+					"title": "What the reply said",
+					"content": "The session explained the plan for the memories page.",
+					"tags": [
+						"assistant-turn",
+						"summary"
+					],
+					"verification": "corroborated",
+					"confidence": 0.7
+				}
+			},
+			"entry": {
+				"id": "mem_episodic_e764b448",
+				"type": "semantic",
+				"title": "What the reply said",
+				"content": "The session explained the plan for the memories page.",
+				"kind": "memory",
+				"tags": [
+					"assistant-turn",
+					"summary"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768490160000,
+				"updatedAt": 1768490580000,
+				"lastAccessedAt": 1768490220000,
+				"expiresAt": null,
+				"confidence": 0.7,
+				"verification": "corroborated",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 1,
+				"architectureWeight": 0.43,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			}
+		},
+		{
+			"change": {
+				"kind": "update",
+				"id": "mem_procedural_23387ca8",
+				"updatedAt": 1768317780000,
+				"draft": {
+					"type": "procedural",
+					"title": "Automatic verification failed",
+					"content": "npm test failed once: the relay test timed out. It passes since the hello timeout was raised.",
+					"tags": [
+						"verification",
+						"performance"
+					],
+					"verification": "verified",
+					"confidence": 0.85
+				}
+			},
+			"entry": {
+				"id": "mem_procedural_23387ca8",
+				"type": "procedural",
+				"title": "Automatic verification failed",
+				"content": "npm test failed once: the relay test timed out. It passes since the hello timeout was raised.",
+				"kind": "memory",
+				"tags": [
+					"verification",
+					"performance"
+				],
+				"symbols": [],
+				"paths": [
+					"test/relay.test.ts"
+				],
+				"createdAt": 1768317780000,
+				"updatedAt": 1768490580000,
+				"lastAccessedAt": 1768317780000,
+				"expiresAt": null,
+				"confidence": 0.85,
+				"verification": "verified",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 0.75,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			}
+		}
+	],
+	"service": [
+		{
+			"session": "a",
+			"change": {
+				"kind": "put",
+				"entry": {
+					"id": "mem_semantic_feedc0de",
+					"type": "semantic",
+					"title": "Memory file",
+					"content": "The harness keeps a project's memories in .pi/cognitive-automation. A session must not be asked to forget what it has saved.",
+					"kind": "memory",
+					"tags": [
+						"architecture",
+						"contract"
+					],
+					"symbols": [],
+					"paths": [],
+					"createdAt": 1768490580000,
+					"updatedAt": 1768490580000,
+					"lastAccessedAt": 1768490580000,
+					"expiresAt": null,
+					"confidence": 0.9,
+					"verification": "verified",
+					"provenance": {
+						"source": "user"
+					},
+					"usageFrequency": 0,
+					"architectureWeight": 1,
+					"links": {
+						"episodic": [],
+						"semantic": [],
+						"procedural": [],
+						"strategic": []
+					},
+					"supersedes": [],
+					"contradicts": [],
+					"speculative": false,
+					"metadata": {}
+				},
+				"replaces": null
+			},
+			"applied": true,
+			"stored": {
+				"id": "mem_semantic_feedc0de",
+				"type": "semantic",
+				"title": "Memory file",
+				"content": "The harness keeps a project's memories in .pi/cognitive-automation. A session must not be asked to forget what it has saved.",
+				"kind": "memory",
+				"tags": [
+					"architecture",
+					"contract"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768490580000,
+				"updatedAt": 1768490580000,
+				"lastAccessedAt": 1768490580000,
+				"expiresAt": null,
+				"confidence": 0.9,
+				"verification": "verified",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 1,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			}
+		},
+		{
+			"session": "b",
+			"change": {
+				"kind": "put",
+				"entry": {
+					"id": "mem_semantic_feedc0de",
+					"type": "semantic",
+					"title": "Memory file",
+					"content": "The harness keeps a project's memories in .pi/cognitive-automation. A session must not be asked to forget what it has saved.",
+					"kind": "memory",
+					"tags": [
+						"architecture",
+						"contract"
+					],
+					"symbols": [],
+					"paths": [],
+					"createdAt": 1768490580000,
+					"updatedAt": 1768490580000,
+					"lastAccessedAt": 1768490580000,
+					"expiresAt": null,
+					"confidence": 0.9,
+					"verification": "verified",
+					"provenance": {
+						"source": "user"
+					},
+					"usageFrequency": 0,
+					"architectureWeight": 1,
+					"links": {
+						"episodic": [],
+						"semantic": [],
+						"procedural": [],
+						"strategic": []
+					},
+					"supersedes": [],
+					"contradicts": [],
+					"speculative": false,
+					"metadata": {}
+				},
+				"replaces": null
+			},
+			"applied": false,
+			"stored": {
+				"id": "mem_semantic_feedc0de",
+				"type": "semantic",
+				"title": "Memory file",
+				"content": "The harness keeps a project's memories in .pi/cognitive-automation. A session must not be asked to forget what it has saved.",
+				"kind": "memory",
+				"tags": [
+					"architecture",
+					"contract"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768490580000,
+				"updatedAt": 1768490580000,
+				"lastAccessedAt": 1768490580000,
+				"expiresAt": null,
+				"confidence": 0.9,
+				"verification": "verified",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 1,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			}
+		},
+		{
+			"session": "a",
+			"change": {
+				"kind": "put",
+				"entry": {
+					"id": "mem_semantic_feedc0de",
+					"type": "semantic",
+					"title": "Memory file",
+					"content": "Another text under the same id.",
+					"kind": "memory",
+					"tags": [
+						"architecture",
+						"contract"
+					],
+					"symbols": [],
+					"paths": [],
+					"createdAt": 1768490580000,
+					"updatedAt": 1768490580001,
+					"lastAccessedAt": 1768490580000,
+					"expiresAt": null,
+					"confidence": 0.9,
+					"verification": "verified",
+					"provenance": {
+						"source": "user"
+					},
+					"usageFrequency": 0,
+					"architectureWeight": 1,
+					"links": {
+						"episodic": [],
+						"semantic": [],
+						"procedural": [],
+						"strategic": []
+					},
+					"supersedes": [],
+					"contradicts": [],
+					"speculative": false,
+					"metadata": {}
+				},
+				"replaces": null
+			},
+			"error": "memory mem_semantic_feedc0de already exists",
+			"stored": {
+				"id": "mem_semantic_feedc0de",
+				"type": "semantic",
+				"title": "Memory file",
+				"content": "The harness keeps a project's memories in .pi/cognitive-automation. A session must not be asked to forget what it has saved.",
+				"kind": "memory",
+				"tags": [
+					"architecture",
+					"contract"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768490580000,
+				"updatedAt": 1768490580000,
+				"lastAccessedAt": 1768490580000,
+				"expiresAt": null,
+				"confidence": 0.9,
+				"verification": "verified",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 1,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			}
+		},
+		{
+			"session": "a",
+			"change": {
+				"kind": "put",
+				"entry": {
+					"id": "mem_semantic_feedc0de",
+					"type": "semantic",
+					"title": "Memory file",
+					"content": "The harness keeps a project's memories in .pi/cognitive-automation, in one store for all its sessions.",
+					"kind": "memory",
+					"tags": [
+						"architecture",
+						"contract"
+					],
+					"symbols": [],
+					"paths": [],
+					"createdAt": 1768490580000,
+					"updatedAt": 1768490581000,
+					"lastAccessedAt": 1768490580000,
+					"expiresAt": null,
+					"confidence": 0.9,
+					"verification": "verified",
+					"provenance": {
+						"source": "user"
+					},
+					"usageFrequency": 0,
+					"architectureWeight": 1,
+					"links": {
+						"episodic": [],
+						"semantic": [],
+						"procedural": [],
+						"strategic": []
+					},
+					"supersedes": [],
+					"contradicts": [],
+					"speculative": false,
+					"metadata": {}
+				},
+				"replaces": 1768490579999
+			},
+			"error": "memory mem_semantic_feedc0de changed since it was read",
+			"stored": {
+				"id": "mem_semantic_feedc0de",
+				"type": "semantic",
+				"title": "Memory file",
+				"content": "The harness keeps a project's memories in .pi/cognitive-automation. A session must not be asked to forget what it has saved.",
+				"kind": "memory",
+				"tags": [
+					"architecture",
+					"contract"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768490580000,
+				"updatedAt": 1768490580000,
+				"lastAccessedAt": 1768490580000,
+				"expiresAt": null,
+				"confidence": 0.9,
+				"verification": "verified",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 1,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			}
+		},
+		{
+			"session": "a",
+			"change": {
+				"kind": "put",
+				"entry": {
+					"id": "mem_semantic_feedc0de",
+					"type": "semantic",
+					"title": "Memory file",
+					"content": "The harness keeps a project's memories in .pi/cognitive-automation, in one store for all its sessions.",
+					"kind": "memory",
+					"tags": [
+						"architecture",
+						"contract"
+					],
+					"symbols": [],
+					"paths": [],
+					"createdAt": 1768490580000,
+					"updatedAt": 1768490581000,
+					"lastAccessedAt": 1768490580000,
+					"expiresAt": null,
+					"confidence": 0.9,
+					"verification": "verified",
+					"provenance": {
+						"source": "user"
+					},
+					"usageFrequency": 0,
+					"architectureWeight": 1,
+					"links": {
+						"episodic": [],
+						"semantic": [],
+						"procedural": [],
+						"strategic": []
+					},
+					"supersedes": [],
+					"contradicts": [],
+					"speculative": false,
+					"metadata": {}
+				},
+				"replaces": 1768490580000
+			},
+			"applied": true,
+			"stored": {
+				"id": "mem_semantic_feedc0de",
+				"type": "semantic",
+				"title": "Memory file",
+				"content": "The harness keeps a project's memories in .pi/cognitive-automation, in one store for all its sessions.",
+				"kind": "memory",
+				"tags": [
+					"architecture",
+					"contract"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768490580000,
+				"updatedAt": 1768490581000,
+				"lastAccessedAt": 1768490580000,
+				"expiresAt": null,
+				"confidence": 0.9,
+				"verification": "verified",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 1,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			}
+		},
+		{
+			"session": "b",
+			"change": {
+				"kind": "put",
+				"entry": {
+					"id": "mem_semantic_feedc0de",
+					"type": "semantic",
+					"title": "Memory file",
+					"content": "Rewritten from a list read before.",
+					"kind": "memory",
+					"tags": [
+						"architecture",
+						"contract"
+					],
+					"symbols": [],
+					"paths": [],
+					"createdAt": 1768490580000,
+					"updatedAt": 1768490582000,
+					"lastAccessedAt": 1768490580000,
+					"expiresAt": null,
+					"confidence": 0.9,
+					"verification": "verified",
+					"provenance": {
+						"source": "user"
+					},
+					"usageFrequency": 0,
+					"architectureWeight": 1,
+					"links": {
+						"episodic": [],
+						"semantic": [],
+						"procedural": [],
+						"strategic": []
+					},
+					"supersedes": [],
+					"contradicts": [],
+					"speculative": false,
+					"metadata": {}
+				},
+				"replaces": 1768490580000
+			},
+			"error": "memory mem_semantic_feedc0de changed since it was read",
+			"stored": {
+				"id": "mem_semantic_feedc0de",
+				"type": "semantic",
+				"title": "Memory file",
+				"content": "The harness keeps a project's memories in .pi/cognitive-automation, in one store for all its sessions.",
+				"kind": "memory",
+				"tags": [
+					"architecture",
+					"contract"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768490580000,
+				"updatedAt": 1768490581000,
+				"lastAccessedAt": 1768490580000,
+				"expiresAt": null,
+				"confidence": 0.9,
+				"verification": "verified",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 1,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			}
+		},
+		{
+			"session": "b",
+			"change": {
+				"kind": "remove",
+				"id": "mem_semantic_feedc0de",
+				"updatedAt": 1768490580000
+			},
+			"error": "memory mem_semantic_feedc0de changed since it was read",
+			"stored": {
+				"id": "mem_semantic_feedc0de",
+				"type": "semantic",
+				"title": "Memory file",
+				"content": "The harness keeps a project's memories in .pi/cognitive-automation, in one store for all its sessions.",
+				"kind": "memory",
+				"tags": [
+					"architecture",
+					"contract"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768490580000,
+				"updatedAt": 1768490581000,
+				"lastAccessedAt": 1768490580000,
+				"expiresAt": null,
+				"confidence": 0.9,
+				"verification": "verified",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 0,
+				"architectureWeight": 1,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			}
+		},
+		{
+			"session": "b",
+			"change": {
+				"kind": "put",
+				"entry": {
+					"id": "mem_episodic_e764b448",
+					"type": "semantic",
+					"title": "What the reply said",
+					"content": "The session explained the plan for the memories page.",
+					"kind": "memory",
+					"tags": [
+						"assistant-turn",
+						"summary"
+					],
+					"symbols": [],
+					"paths": [],
+					"createdAt": 1768490160000,
+					"updatedAt": 1768490580000,
+					"lastAccessedAt": 1768490220000,
+					"expiresAt": null,
+					"confidence": 0.7,
+					"verification": "corroborated",
+					"provenance": {
+						"source": "user"
+					},
+					"usageFrequency": 1,
+					"architectureWeight": 0.43,
+					"links": {
+						"episodic": [],
+						"semantic": [],
+						"procedural": [],
+						"strategic": []
+					},
+					"supersedes": [],
+					"contradicts": [],
+					"speculative": false,
+					"metadata": {}
+				},
+				"replaces": 1768490160000
+			},
+			"applied": true,
+			"stored": {
+				"id": "mem_episodic_e764b448",
+				"type": "semantic",
+				"title": "What the reply said",
+				"content": "The session explained the plan for the memories page.",
+				"kind": "memory",
+				"tags": [
+					"assistant-turn",
+					"summary"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768490160000,
+				"updatedAt": 1768490580000,
+				"lastAccessedAt": 1768490220000,
+				"expiresAt": null,
+				"confidence": 0.7,
+				"verification": "corroborated",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 1,
+				"architectureWeight": 0.43,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			}
+		},
+		{
+			"session": "a",
+			"change": {
+				"kind": "put",
+				"entry": {
+					"id": "mem_episodic_e764b448",
+					"type": "semantic",
+					"title": "What the reply said",
+					"content": "The session explained the plan for the memories page.",
+					"kind": "memory",
+					"tags": [
+						"assistant-turn",
+						"summary"
+					],
+					"symbols": [],
+					"paths": [],
+					"createdAt": 1768490160000,
+					"updatedAt": 1768490580000,
+					"lastAccessedAt": 1768490220000,
+					"expiresAt": null,
+					"confidence": 0.7,
+					"verification": "corroborated",
+					"provenance": {
+						"source": "user"
+					},
+					"usageFrequency": 1,
+					"architectureWeight": 0.43,
+					"links": {
+						"episodic": [],
+						"semantic": [],
+						"procedural": [],
+						"strategic": []
+					},
+					"supersedes": [],
+					"contradicts": [],
+					"speculative": false,
+					"metadata": {}
+				},
+				"replaces": 1768490160000
+			},
+			"applied": false,
+			"stored": {
+				"id": "mem_episodic_e764b448",
+				"type": "semantic",
+				"title": "What the reply said",
+				"content": "The session explained the plan for the memories page.",
+				"kind": "memory",
+				"tags": [
+					"assistant-turn",
+					"summary"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768490160000,
+				"updatedAt": 1768490580000,
+				"lastAccessedAt": 1768490220000,
+				"expiresAt": null,
+				"confidence": 0.7,
+				"verification": "corroborated",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 1,
+				"architectureWeight": 0.43,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			}
+		},
+		{
+			"session": "b",
+			"change": {
+				"kind": "remove",
+				"id": "mem_semantic_feedc0de",
+				"updatedAt": 1768490581000
+			},
+			"applied": true,
+			"stored": null
+		},
+		{
+			"session": "a",
+			"change": {
+				"kind": "remove",
+				"id": "mem_semantic_feedc0de",
+				"updatedAt": 1768490581000
+			},
+			"applied": false,
+			"stored": null
+		},
+		{
+			"session": "a",
+			"change": {
+				"kind": "put",
+				"entry": {
+					"id": "mem_semantic_feedc0de",
+					"type": "semantic",
+					"title": "Memory file",
+					"content": "The harness keeps a project's memories in .pi/cognitive-automation, in one store for all its sessions.",
+					"kind": "memory",
+					"tags": [
+						"architecture",
+						"contract"
+					],
+					"symbols": [],
+					"paths": [],
+					"createdAt": 1768490580000,
+					"updatedAt": 1768490581000,
+					"lastAccessedAt": 1768490580000,
+					"expiresAt": null,
+					"confidence": 0.9,
+					"verification": "verified",
+					"provenance": {
+						"source": "user"
+					},
+					"usageFrequency": 0,
+					"architectureWeight": 1,
+					"links": {
+						"episodic": [],
+						"semantic": [],
+						"procedural": [],
+						"strategic": []
+					},
+					"supersedes": [],
+					"contradicts": [],
+					"speculative": false,
+					"metadata": {}
+				},
+				"replaces": 1768490581000
+			},
+			"error": "memory mem_semantic_feedc0de is no longer there",
+			"stored": null
+		},
+		{
+			"session": "a",
+			"change": {
+				"kind": "remove",
+				"id": "mem_episodic_e764b448",
+				"updatedAt": 1768490160000
+			},
+			"error": "memory mem_episodic_e764b448 changed since it was read",
+			"stored": {
+				"id": "mem_episodic_e764b448",
+				"type": "semantic",
+				"title": "What the reply said",
+				"content": "The session explained the plan for the memories page.",
+				"kind": "memory",
+				"tags": [
+					"assistant-turn",
+					"summary"
+				],
+				"symbols": [],
+				"paths": [],
+				"createdAt": 1768490160000,
+				"updatedAt": 1768490580000,
+				"lastAccessedAt": 1768490220000,
+				"expiresAt": null,
+				"confidence": 0.7,
+				"verification": "corroborated",
+				"provenance": {
+					"source": "user"
+				},
+				"usageFrequency": 1,
+				"architectureWeight": 0.43,
+				"links": {
+					"episodic": [],
+					"semantic": [],
+					"procedural": [],
+					"strategic": []
+				},
+				"supersedes": [],
+				"contradicts": [],
+				"speculative": false,
+				"metadata": {}
+			}
 		}
 	]
 }

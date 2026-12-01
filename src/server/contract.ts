@@ -1,7 +1,8 @@
 // Authoritative API v1 input schemas. Exportable JSON Schema; shared fixtures test Android decoding.
 import Type, { type Static } from "typebox";
 import Schema from "typebox/schema";
-import { MEMORY_SORTS } from "../manager/memory/query.ts";
+import { MEMORY_TYPES } from "../manager/memory/entries.ts";
+import { MEMORY_CONTENT_LIMIT, MEMORY_SORTS, MEMORY_TITLE_LIMIT, MEMORY_WORD_LIMIT, MEMORY_WORDS_MAX } from "../manager/memory/query.ts";
 import { RECALL_SCOPES } from "../manager/memory/recall.ts";
 import { MAX_SUGGESTION_DIRECTION, THINKING_LEVELS } from "../protocol/index.ts";
 
@@ -51,6 +52,19 @@ export const MemoriesRequestSchema = Type.Union([
 ]);
 export type MemoriesRequest = Static<typeof MemoriesRequestSchema>;
 export const memoriesRequest = Schema.Compile(MemoriesRequestSchema);
+/** What a person writes of a memory; the host cleans it and checks it against the project's store. */
+const MemoryDraftSchema = object({
+	type: Type.Enum(MEMORY_TYPES), title: text(MEMORY_TITLE_LIMIT), content: text(MEMORY_CONTENT_LIMIT), tags: Type.Array(text(MEMORY_WORD_LIMIT), { maxItems: MEMORY_WORDS_MAX }),
+	verification: text(MEMORY_WORD_LIMIT), confidence: Type.Number({ minimum: 0, maximum: 1 }),
+});
+/** A memory added, rewritten or removed. `updatedAt` is the memory's as the client read it: one that changed since is not written over. */
+export const MemoryChangeRequestSchema = object({ requestId: RequestId, epoch: RequestId, change: Type.Union([
+	object({ kind: Type.Literal("add"), draft: MemoryDraftSchema }),
+	object({ kind: Type.Literal("update"), id: text(MEMORY_WORD_LIMIT), updatedAt: Type.Number(), draft: MemoryDraftSchema }),
+	object({ kind: Type.Literal("remove"), id: text(MEMORY_WORD_LIMIT), updatedAt: Type.Number() }),
+]) });
+export type MemoryChangeRequest = Static<typeof MemoryChangeRequestSchema>;
+export const memoryChangeRequest = Schema.Compile(MemoryChangeRequestSchema);
 export const SubscriptionSchema = object({ type: Type.Literal("subscribe"), sessionId: Type.Union([Reference, Type.Null()]) });
 export type CommandRequest = Static<typeof CommandRequestSchema>;
 export type LaunchRequest = Static<typeof LaunchRequestSchema>;

@@ -631,3 +631,37 @@ test("requests a bridge cannot deliver are left for the requester's own UI", asy
 	await new Promise((resolve) => setTimeout(resolve, 20));
 	assert.equal(emit({ id: "offline", title: "x", timeoutMs: 60_000 }).handled, undefined);
 });
+
+test("a session whose harness published its memory service takes memory changes in its own copy, and says so", async (t) => {
+	const { snapshot, command, bus, handlers, ctx } = startBridge(t);
+	assert.equal((await snapshot()).memoryWriter, undefined);
+	const change = { kind: "put", entry: { id: "mem_semantic_1", type: "semantic", title: "Fact", content: "Kept." } };
+	assert.deepEqual(await command({ kind: "memory", change }), { type: "ack", id: 1, ok: false, error: "memory changes unavailable; update GatPi-Harness and reload this session" }, "without the service the session's copy cannot be changed");
+
+	// The harness publishes the way to change its copy: the bridge says so, and hands each change to it.
+	const applied: unknown[] = [];
+	let failure: Error | undefined;
+	bus.get("cognitive-memory:service")!({ apply: async (received: unknown) => { if (failure) throw failure; applied.push(received); } });
+	assert.equal((await snapshot()).memoryWriter, true);
+	assert.deepEqual(await command({ kind: "memory", change }), { type: "ack", id: 1, ok: true });
+	assert.deepEqual(await command({ kind: "memory", change: { kind: "remove", id: "mem_semantic_1" } }), { type: "ack", id: 1, ok: true });
+	assert.deepEqual(applied, [change, { kind: "remove", id: "mem_semantic_1" }]);
+	assert.deepEqual(await command({ kind: "memory", change: { kind: "forget-everything" } }), { type: "ack", id: 1, ok: false, error: "unknown memory change" });
+	assert.deepEqual(await command({ kind: "memory" }), { type: "ack", id: 1, ok: false, error: "unknown memory change" });
+	failure = new Error("the store could not be saved");
+	assert.deepEqual(await command({ kind: "memory", change }), { type: "ack", id: 1, ok: false, error: "the store could not be saved" }, "what the harness could not do is the command's failure");
+	assert.equal(applied.length, 2);
+
+	// The service is of the copy that session held: a new conversation has none until its harness publishes one.
+	handlers.get("session_shutdown")!({ reason: "new" });
+	handlers.get("session_start")!({}, ctx);
+	assert.equal((await snapshot()).memoryWriter, undefined);
+	assert.equal((await command({ kind: "memory", change })).ok, false);
+	// It may be published before the bridge's own session start runs, and something that is no service is none.
+	handlers.get("session_shutdown")!({ reason: "new" });
+	bus.get("cognitive-memory:service")!({ apply: () => {} });
+	handlers.get("session_start")!({}, ctx);
+	assert.equal((await snapshot()).memoryWriter, true);
+	bus.get("cognitive-memory:service")!({ apply: "yes" });
+	assert.equal((await snapshot()).memoryWriter, undefined);
+});

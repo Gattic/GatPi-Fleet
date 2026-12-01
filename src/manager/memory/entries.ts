@@ -1,8 +1,9 @@
 // What GatPi-Harness remembers about a project: its cognitive memory, one JSON file under
 // `.pi/cognitive-automation` that every pi session of the project loads when it starts and rewrites
-// as it works. The file is the harness's: it is only read, an entry without the fields the harness
-// always writes is counted and left out, and a file that does not parse is reported, never guessed at.
+// as it works. The file is the harness's: an entry without the fields the harness always writes is
+// counted and left out, and a file that does not parse is reported, never guessed at.
 // The one reader, for this machine's dashboard, a relay and the gateway.
+import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
@@ -45,7 +46,7 @@ export interface ProjectMemory {
 	skipped: number;
 }
 
-/** The harness caps a project's memory at 9,300 entries of about 2 KB; a larger file is not its work. */
+/** What the harness itself will read: a larger store is not its work. */
 const MAX_FILE_BYTES = 64 * 1024 * 1024;
 /** A parsed file is kept this long after it was last asked for: a viewer polls, and then leaves. */
 const CACHE_MS = 30_000;
@@ -72,7 +73,7 @@ function clamp01(value: number): number {
 }
 
 /** An entry with the fields the harness saves, read as a session reads it when it loads the file. */
-function parseEntry(value: unknown): MemoryEntry | undefined {
+export function parseEntry(value: unknown): MemoryEntry | undefined {
 	if (!isRecord(value)) return undefined;
 	const { id, type, title, content, verification, createdAt, updatedAt, lastAccessedAt, expiresAt, confidence, usageFrequency, architectureWeight } = value;
 	if (typeof id !== "string" || !id || !isType(type) || typeof title !== "string" || typeof content !== "string" || typeof verification !== "string") return undefined;
@@ -92,10 +93,119 @@ function parseEntry(value: unknown): MemoryEntry | undefined {
 	};
 }
 
+/** Where the harness keeps a project's state. */
+export function memoryDir(cwd: string): string {
+	return join(cwd, ".pi", "cognitive-automation");
+}
+
+/** The harness's name for the memory in that directory: `<key>.json`, or `!chunks/<key>.json` and `!chunks/<key>/`. */
+export const MEMORY_KEY = "cognitive-memory";
+
+/** A project's memory as it is stored: when, a stamp that changes whenever it is written, and its JSON text. */
+interface Stored {
+	stamp: string;
+	savedAt: number;
+	bytes: number;
+	text(): string;
+}
+
+function stat(path: string): { mtimeMs: number; size: number } | undefined {
+	try {
+		return statSync(path);
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code === "ENOENT" || code === "ENOTDIR") return undefined;
+		throw new Error(`the project's memory cannot be read (${code ?? "error"})`);
+	}
+}
+
+function damaged(what: string): Error {
+	return new Error(`the project's memory is stored in parts that are damaged (${what})`);
+}
+
+/**
+ * The harness writes a memory of up to 8 MiB as one file. A larger one goes into numbered parts beside a
+ * manifest that names them with their total size and hash, and then the manifest is what a session reads.
+ */
+function locate(cwd: string): Stored | undefined {
+	const dir = memoryDir(cwd);
+	const manifestFile = join(dir, "!chunks", `${MEMORY_KEY}.json`);
+	const manifestStat = stat(manifestFile);
+	if (manifestStat) {
+		return {
+			stamp: `parts:${manifestStat.mtimeMs}:${manifestStat.size}`,
+			savedAt: manifestStat.mtimeMs,
+			// Known once the manifest is read.
+			bytes: 0,
+			text: () => {
+				let manifest: unknown;
+				try {
+					manifest = JSON.parse(readFileSync(manifestFile, "utf8"));
+				} catch {
+					throw damaged("its manifest does not parse");
+				}
+				if (!isRecord(manifest) || manifest.schemaVersion !== 1 || manifest.key !== MEMORY_KEY || !Array.isArray(manifest.chunks) || !isNumber(manifest.bytes) || typeof manifest.sha256 !== "string") throw damaged("its manifest is not the harness's");
+				if (manifest.bytes > MAX_FILE_BYTES) throw new Error("the project's memory is too large to read");
+				const parts: Buffer[] = [];
+				for (const name of manifest.chunks) {
+					if (typeof name !== "string" || !/^[0-9]{4,}\.part$/.test(name)) throw damaged("a part's name is not the harness's");
+					try {
+						parts.push(readFileSync(join(dir, "!chunks", MEMORY_KEY, name)));
+					} catch {
+						throw damaged(`${name} is missing`);
+					}
+				}
+				const whole = Buffer.concat(parts);
+				if (whole.length !== manifest.bytes || createHash("sha256").update(whole).digest("hex") !== manifest.sha256) throw damaged("they do not add up to what the manifest names");
+				return whole.toString("utf8");
+			},
+		};
+	}
+	const file = join(dir, `${MEMORY_KEY}.json`);
+	const fileStat = stat(file);
+	if (!fileStat) return undefined;
+	return {
+		stamp: `file:${fileStat.mtimeMs}:${fileStat.size}`,
+		savedAt: fileStat.mtimeMs,
+		bytes: fileStat.size,
+		text: () => {
+			try {
+				return readFileSync(file, "utf8");
+			} catch (error) {
+				throw new Error(`the project's memory cannot be read (${(error as NodeJS.ErrnoException).code ?? "error"})`);
+			}
+		},
+	};
+}
+
+/** The harness's whole store as it is on disk: its entries as they are, and whatever else it keeps beside them. */
+export interface RawStore extends Record<string, unknown> {
+	entries: unknown[];
+}
+
+function parseStore(stored: Stored): RawStore {
+	if (stored.bytes > MAX_FILE_BYTES) throw new Error("the project's memory is too large to read");
+	let raw: unknown;
+	try {
+		raw = JSON.parse(stored.text());
+	} catch (error) {
+		// The harness replaces the file in one rename, so a file that does not parse is damaged, not half written.
+		if (error instanceof SyntaxError) throw new Error("the project's memory file is not valid JSON");
+		throw error;
+	}
+	if (!isRecord(raw) || !Array.isArray(raw.entries)) throw new Error("the project's memory file is not in the harness's format");
+	return raw as RawStore;
+}
+
+/** The store of project `cwd` as it is on disk now, or undefined when the harness keeps none there. Throws like `readMemory`. */
+export function readStore(cwd: string): RawStore | undefined {
+	const stored = locate(cwd);
+	return stored && parseStore(stored);
+}
+
 interface Cached {
-	file: string;
-	mtimeMs: number;
-	size: number;
+	cwd: string;
+	stamp: string;
 	memory: ProjectMemory;
 }
 
@@ -108,30 +218,16 @@ let expiry: NodeJS.Timeout | undefined;
  * Throws when the file is there and cannot be read as the harness writes it.
  */
 export function readMemory(cwd: string): ProjectMemory | undefined {
-	const file = join(cwd, ".pi", "cognitive-automation", "cognitive-memory.json");
-	let stat: { mtimeMs: number; size: number };
-	try {
-		stat = statSync(file);
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT" || (error as NodeJS.ErrnoException).code === "ENOTDIR") return undefined;
-		throw new Error(`the project's memory cannot be read (${(error as NodeJS.ErrnoException).code ?? "error"})`);
-	}
+	const stored = locate(cwd);
+	if (!stored) return undefined;
 	clearTimeout(expiry);
 	expiry = setTimeout(() => {
 		cached = undefined;
 	}, CACHE_MS);
 	expiry.unref();
-	if (cached?.file === file && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached.memory;
+	if (cached?.cwd === cwd && cached.stamp === stored.stamp) return cached.memory;
 	cached = undefined;
-	if (stat.size > MAX_FILE_BYTES) throw new Error("the project's memory file is too large to read");
-	let raw: unknown;
-	try {
-		raw = JSON.parse(readFileSync(file, "utf8"));
-	} catch (error) {
-		// The harness replaces the file in one rename, so a file that does not parse is damaged, not half written.
-		throw new Error(error instanceof SyntaxError ? "the project's memory file is not valid JSON" : `the project's memory cannot be read (${(error as NodeJS.ErrnoException).code ?? "error"})`);
-	}
-	if (!isRecord(raw) || !Array.isArray(raw.entries)) throw new Error("the project's memory file is not in the harness's format");
+	const raw = parseStore(stored);
 	// A session holds its entries by id: of two with one id it keeps the later, in the place of the first.
 	const byId = new Map<string, MemoryEntry>();
 	let skipped = 0;
@@ -140,7 +236,7 @@ export function readMemory(cwd: string): ProjectMemory | undefined {
 		if (entry) byId.set(entry.id, entry);
 		else skipped++;
 	}
-	const memory = { savedAt: stat.mtimeMs, entries: [...byId.values()], skipped };
-	cached = { file, mtimeMs: stat.mtimeMs, size: stat.size, memory };
+	const memory = { savedAt: stored.savedAt, entries: [...byId.values()], skipped };
+	cached = { cwd, stamp: stored.stamp, memory };
 	return memory;
 }

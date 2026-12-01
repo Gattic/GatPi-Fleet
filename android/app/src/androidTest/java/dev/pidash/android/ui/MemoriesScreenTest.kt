@@ -9,12 +9,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
@@ -22,6 +24,8 @@ import dev.pidash.android.DashViewModel
 import dev.pidash.android.MEMORY_FACETS
 import dev.pidash.android.MemoriesView
 import dev.pidash.android.Memory
+import dev.pidash.android.MemoryDraft
+import dev.pidash.android.MemoryEdit
 import dev.pidash.android.MemoryFacetValue
 import dev.pidash.android.MemoryPage
 import dev.pidash.android.MemoryQuery
@@ -43,11 +47,11 @@ class MemoriesScreenTest {
     private val now = 10_000_000L
     private val asked = mutableListOf<Pair<MemoryQuery, Boolean>>()
 
-    private fun memory(id: String, type: String, title: String, content: String, recalls: Int = 0, score: Double? = null) = Memory(
+    private fun memory(id: String, type: String, title: String, content: String, recalls: Int = 0, score: Double? = null, clipped: Boolean = false) = Memory(
         id, type, title, content, tags = listOf("architecture"), paths = listOf("src/relay/protocol.ts"), symbols = emptyList(),
         createdAt = now - 7_200_000, updatedAt = now - 3_600_000, recalledAt = (now - 60_000).takeIf { recalls > 0 }, recalls = recalls, confidence = 0.92,
         verification = "verified", source = "user", architectureWeight = 0.93, speculative = false, expiresAt = null, score = score,
-        factors = score?.let { RecallFactors(0.31, 0.25, 0.9, 0.99, 0.92, 1.0, 0.5, 0.79, 1.0, 1.0) },
+        factors = score?.let { RecallFactors(0.31, 0.25, 0.9, 0.99, 0.92, 1.0, 0.5, 0.79, 1.0, 1.0) }, clipped = clipped,
     )
 
     private fun page(rows: List<Memory>, matched: Int = rows.size, total: Int = 34) = MemoryPage(
@@ -154,6 +158,108 @@ class MemoriesScreenTest {
         compose.onNodeWithContentDescription("Refresh memories").assertIsEnabled()
     }
 
+    @Test fun aMemoryIsAddedEditedAndRemovedFromThePageUnlessASessionWouldOverwriteIt() {
+        val relay = memory("mem_relay", "semantic", "Relay protocol", "A change to the relay messages bumps its version.", recalls = 57)
+        val long = memory("mem_long", "episodic", "Long turn", "A text cut short for the phone", clipped = true)
+        var view by mutableStateOf(MemoriesView(project, page = page(listOf(relay, long)), rows = listOf(relay, long)))
+        var canChange by mutableStateOf(true)
+        val asks = mutableListOf<String>()
+        compose.setContent {
+            MaterialTheme {
+                MemoriesContent(
+                    view, fresh = true, now, onQuery = { _, _ -> }, onRefresh = {}, onMore = {},
+                    canChange = canChange, onAdd = { asks += "add" }, onEdit = { asks += "edit ${it.id}" }, onRemove = { asks += "remove ${it.id}" },
+                )
+            }
+        }
+        val list = compose.onNode(hasScrollToIndexAction())
+        compose.onNodeWithContentDescription("Add a memory").assertIsEnabled().performClick()
+        // A memory's actions come with its details.
+        compose.onNodeWithText("Edit").assertDoesNotExist()
+        compose.onNodeWithText("Relay protocol").performClick()
+        list.performScrollToNode(hasText("Remove"))
+        compose.onNodeWithText("Edit").assertIsEnabled().performClick()
+        compose.onNodeWithText("Remove").assertIsEnabled().performClick()
+        assertEquals(listOf("add", "edit mem_relay", "remove mem_relay"), asks)
+
+        // While another action waits for its receipt, none is offered.
+        canChange = false
+        compose.onNodeWithContentDescription("Add a memory").assertIsNotEnabled()
+        compose.onNodeWithText("Edit").assertIsNotEnabled()
+        compose.onNodeWithText("Remove").assertIsNotEnabled()
+        canChange = true
+
+        // A session that would save its own copy over a change makes the page read-only, and says which.
+        view = view.copy(page = view.page!!.copy(readOnly = "project@box would overwrite the change: update its GatPi-Harness and /reload it, or close it"))
+        list.performScrollToNode(hasText("Read-only: project@box would overwrite the change: update its GatPi-Harness and /reload it, or close it."))
+        compose.onNodeWithContentDescription("Add a memory").assertIsNotEnabled()
+        list.performScrollToNode(hasText("Remove"))
+        compose.onNodeWithText("Edit").assertIsNotEnabled()
+        compose.onNodeWithText("Remove").assertIsNotEnabled()
+        view = view.copy(page = view.page!!.copy(readOnly = null))
+        compose.onNodeWithText("Relay protocol").performClick()
+
+        // A memory longer than the phone was sent cannot be rewritten from it, only removed.
+        list.performScrollToNode(hasText("Long turn"))
+        compose.onNodeWithText("Long turn").performClick()
+        list.performScrollToNode(hasText("Part of this memory is longer than the phone shows, so it can be removed but not edited here."))
+        list.performScrollToNode(hasText("Remove"))
+        compose.onNodeWithText("Edit").assertIsNotEnabled()
+        compose.onNodeWithText("Remove").assertIsEnabled().performClick()
+        assertEquals("remove mem_long", asks.last())
+    }
+
+    @Test fun theFormWritesEveryPartOfAMemoryAndKeepsWhatTheHostRefuses() {
+        val relay = memory("mem_relay", "semantic", "Relay protocol", "A change to the relay messages bumps its version.").copy(verification = "contradicted")
+        var edit by mutableStateOf(MemoryEdit(relay))
+        var saves = 0
+        var cancels = 0
+        compose.setContent {
+            MaterialTheme { MemoryEditDialog(edit, canSave = true, onDraft = { edit = edit.copy(draft = it, error = null) }, onSave = { saves++ }, onCancel = { cancels++ }) }
+        }
+        compose.onNodeWithText("Edit memory").assertIsDisplayed()
+        compose.onNodeWithText("semantic").assertIsSelected()
+        // What the memory says of itself stays choosable beside what a person may say.
+        compose.onNodeWithText("contradicted").performScrollTo().assertIsSelected()
+        compose.onNodeWithText("Confidence 0.92").assertIsDisplayed()
+
+        compose.onNodeWithText("procedural").performScrollTo().performClick()
+        compose.onNodeWithText("Relay protocol").performTextReplacement("Relay\nversions")
+        compose.onNodeWithText("A change to the relay messages bumps its version.").performTextReplacement("Bump RELAY_VERSION.\nThen update the hosts.")
+        compose.onNodeWithText("architecture").performTextReplacement("api, relay")
+        compose.onNodeWithText("verified").performScrollTo().performClick()
+        assertEquals(MemoryDraft("procedural", "Relay versions", "Bump RELAY_VERSION.\nThen update the hosts.", "api, relay", "verified", 0.92), edit.draft)
+        compose.onNodeWithText("42 of 2,000 characters").assertExists()
+        compose.onNodeWithText("Save").performClick()
+        assertEquals(1, saves)
+
+        // On its way: nothing more can be typed or sent.
+        edit = edit.copy(saving = true)
+        compose.onNodeWithText("Saving…").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        compose.onNodeWithText("Cancel").assertIsNotEnabled()
+        compose.onNodeWithText("Relay versions").assertIsNotEnabled()
+
+        // Refused: the reason, with everything as it was typed.
+        edit = edit.copy(saving = false, error = "The same text is already remembered as \"Hosts\" (mem_hosts)")
+        compose.onNodeWithText("The same text is already remembered as \"Hosts\" (mem_hosts)").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Relay versions").assertIsEnabled()
+        compose.onNodeWithText("Save").assertIsEnabled()
+        compose.onNodeWithText("Cancel").performClick()
+        assertEquals(1, cancels)
+    }
+
+    @Test fun aNewMemoryStartsEmptyAndCannotBeSavedWhileTheHostIsOutOfReach() {
+        var edit by mutableStateOf(MemoryEdit())
+        compose.setContent { MaterialTheme { MemoryEditDialog(edit, canSave = false, onDraft = { edit = edit.copy(draft = it) }, onSave = {}, onCancel = {}) } }
+        compose.onNodeWithText("Add a memory").assertIsDisplayed()
+        compose.onNodeWithText("semantic").assertIsSelected()
+        compose.onNodeWithText("verified").performScrollTo().assertIsSelected()
+        compose.onNodeWithText("Confidence 0.90").assertExists()
+        compose.onNodeWithText("0 of 2,000 characters").assertExists()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+    }
+
     /** The project's id is not one a gateway lists, so a paired device's host is asked about nothing it has. */
     @Test fun aProjectOpensItsMemoriesAndBackReturnsToTheProjects() {
         val vm = DashViewModel(InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application)
@@ -166,5 +272,32 @@ class MemoriesScreenTest {
         assertEquals(Screen.Projects, vm.screen.value)
         assertNull(vm.memories.value)
         assertEquals("the list fetched for this visit is still there", listOf(project), vm.projects.value?.projects)
+    }
+
+    /** No gateway is asked: what the phone can tell is wrong is said in the form, and a change that cannot be sent stays in it. */
+    @Test fun theFormOfThePageKeepsWhatCannotBeSaved() {
+        val vm = DashViewModel(InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application)
+        val relay = memory("mem_relay", "semantic", "Relay protocol", "A change to the relay messages bumps its version.")
+        compose.runOnUiThread {
+            vm.openMemories(project)
+            vm.editMemory()
+        }
+        assertEquals(MemoryEdit(), vm.memoryEdit.value)
+        compose.runOnUiThread { vm.saveMemory() }
+        assertEquals("Give the memory a title", vm.memoryEdit.value?.error)
+        compose.runOnUiThread { vm.memoryDraft(MemoryDraft(title = "Release rule", content = "Tag only from main.")) }
+        assertNull("typing clears what was wrong", vm.memoryEdit.value?.error)
+        compose.runOnUiThread { vm.saveMemory() }
+        compose.waitUntil(5_000) { vm.memoryEdit.value?.saving == false && vm.memoryEdit.value?.error != null }
+        assertEquals("Fresh gateway state is required", vm.memoryEdit.value?.error)
+        assertEquals("what was typed is still there", "Tag only from main.", vm.memoryEdit.value?.draft?.content)
+        compose.runOnUiThread { vm.closeMemoryEdit(); vm.editMemory(relay) }
+        assertEquals(MemoryEdit(relay, MemoryDraft.of(relay)), vm.memoryEdit.value)
+        // Removing asks first, naming the memory and its project.
+        compose.runOnUiThread { vm.confirmRemoveMemory(relay) }
+        assertEquals(listOf("Remove memory?", relay), listOf(vm.confirmation.value?.title, vm.confirmation.value?.memory))
+        assertEquals("Relay protocol\nbox:/work/project\n\nGatPi-Harness forgets it; it is kept nowhere else.", vm.confirmation.value?.description)
+        compose.runOnUiThread { vm.confirmation.value = null; vm.back() }
+        assertNull("leaving the page closes its form", vm.memoryEdit.value)
     }
 }

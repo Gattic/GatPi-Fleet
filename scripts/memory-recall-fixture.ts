@@ -1,18 +1,27 @@
 // Regenerates test/fixtures/memory-recall.json: a small project memory as GatPi-Harness saves it, with
 // every kind of entry a recall treats differently, and what the harness itself recalls from it for a
-// few prompts, in both ways a session recalls. test/memory.test.ts holds the dashboard's ranking to
-// these answers, so run this again when the harness changes how it scores, and then `npm run api:generate`:
+// few prompts, in both ways a session recalls. It also holds the entries the dashboard writes for a few
+// changes, checked here to be entries a session loads as they are, and what the harness's memory service
+// answers when two sessions of a project are asked for such changes. test/memory.test.ts holds the
+// dashboard's ranking, its writing and its stand-in for that service to these answers, so run this again
+// when the harness changes how it scores, what it saves or how it takes a change, and then `npm run api:generate`:
 // the gateway's memories fixture is made from this one.
 // usage: node scripts/memory-recall-fixture.ts <GatPi-Harness checkout>
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
+import assert from "node:assert/strict";
 import { join, resolve } from "node:path";
+import { type MemoryChange, planChange } from "../src/manager/memory/change.ts";
+import type { MemoryStoreChange } from "../src/protocol/index.ts";
 
 const harness = process.argv[2];
 if (!harness) throw new Error("usage: node scripts/memory-recall-fixture.ts <GatPi-Harness checkout>");
-const { CognitiveMemory } = createRequire(import.meta.url)(resolve(harness, "src/cognitive-memory.js"));
+const harnessRequire = createRequire(import.meta.url);
+const { CognitiveMemory, MemoryEntry } = harnessRequire(resolve(harness, "src/cognitive-memory.js"));
+const { CognitiveMemoryAdapter } = harnessRequire(resolve(harness, "src/integration-boundary.js"));
+const { FileIntegrationStorage } = harnessRequire(resolve(harness, "src/file-integration-storage.js"));
 
 /** The fixture's clock: recency is measured from here. */
 const NOW = Date.UTC(2026, 0, 15, 15, 23);
@@ -102,8 +111,66 @@ try {
 			cases.push({ scope, query, candidates: observations.candidates, recalled: observations.included.map((item: { id: string; score: { total: number; factors: Record<string, number> } }) => ({ id: item.id, score: item.score.total, factors: item.score.factors })) });
 		}
 	}
-	const revision = execFileSync("git", ["-C", harness, "rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
-	writeFileSync(new URL("../test/fixtures/memory-recall.json", import.meta.url), `${JSON.stringify({ harness: revision, now: NOW, memory: saved, cases }, null, "\t")}\n`);
+	// What the dashboard writes: a memory added by hand of each kind, and entries of the harness rewritten by hand.
+	const stored = (title: string) => saved.entries.find((entry: { title: string }) => entry.title === title) as { id: string; updatedAt: number };
+	const turn = stored("Assistant turn");
+	const failed = stored("Automatic verification failed");
+	const changes: MemoryChange[] = [
+		{ kind: "add", draft: { type: "semantic", title: "Memory file", content: "The harness keeps a project's memories in .pi/cognitive-automation. A session must not be asked to forget what it has saved.", tags: ["architecture", "contract"], verification: "verified", confidence: 0.9 } },
+		{ kind: "add", draft: { type: "strategic", title: "Ship small", content: "Prefer several small merges to one large one.", tags: ["workflow"], verification: "corroborated", confidence: 0.75 } },
+		{ kind: "add", draft: { type: "procedural", title: "Updating a host", content: "Run pi-dash-host add HOST after every relay change.\nIt does not touch the running sessions.", tags: [], verification: "inferred", confidence: 0.6 } },
+		{ kind: "add", draft: { type: "episodic", title: "A guess", content: "The quota bars may be a minute late.", tags: ["quota"], verification: "speculative", confidence: 0.3 } },
+		{ kind: "update", id: turn.id, updatedAt: turn.updatedAt, draft: { type: "semantic", title: "What the reply said", content: "The session explained the plan for the memories page.", tags: ["assistant-turn", "summary"], verification: "corroborated", confidence: 0.7 } },
+		{ kind: "update", id: failed.id, updatedAt: failed.updatedAt, draft: { type: "procedural", title: "Automatic verification failed", content: "npm test failed once: the relay test timed out. It passes since the hello timeout was raised.", tags: ["verification", "performance"], verification: "verified", confidence: 0.85 } },
+	];
+	const written = changes.map((change) => {
+		const planned = planChange(saved.entries, change, NOW, (type) => `mem_${type}_feedc0de`);
+		assert.equal(planned.store.kind, "put");
+		const entry = (planned.store as { entry: Record<string, unknown> }).entry;
+		// A session holds what was written as it is, and would have weighed it the same had the entry not said.
+		assert.deepEqual(new MemoryEntry(structuredClone(entry), () => NOW).toJSON(), entry, `the harness loads "${entry.title}" as it was written`);
+		const { architectureWeight, ...unweighed } = entry;
+		assert.equal(new MemoryEntry(structuredClone(unweighed), () => NOW).architectureWeight, architectureWeight, `the harness weighs "${entry.title}" the same`);
+		return { change, entry };
+	});
+	// The memory service: two sessions of the project, each with its own copy, asked for changes to one memory
+	// the dashboard added and one the harness wrote, in and out of turn.
+	const root = join(directory, "service");
+	new FileIntegrationStorage(root).writeJson("cognitive-memory", saved);
+	const services = Object.fromEntries(["a", "b"].map((name) => [name, new CognitiveMemoryAdapter({ storage: new FileIntegrationStorage(root), clock: () => NOW }).service() as { apply(change: MemoryStoreChange): { applied: boolean } }]));
+	const added = written[0].entry as { id: string; updatedAt: number };
+	const rewritten = { ...added, content: "The harness keeps a project's memories in .pi/cognitive-automation, in one store for all its sessions.", updatedAt: NOW + 1000 };
+	const reply = planChange(saved.entries, changes[4], NOW).store;
+	const asked: [string, MemoryStoreChange][] = [
+		["a", { kind: "put", entry: added, replaces: null }],
+		["b", { kind: "put", entry: added, replaces: null }],
+		["a", { kind: "put", entry: { ...added, content: "Another text under the same id.", updatedAt: NOW + 1 }, replaces: null }],
+		["a", { kind: "put", entry: rewritten, replaces: added.updatedAt - 1 }],
+		["a", { kind: "put", entry: rewritten, replaces: added.updatedAt }],
+		["b", { kind: "put", entry: { ...added, content: "Rewritten from a list read before.", updatedAt: NOW + 2000 }, replaces: added.updatedAt }],
+		["b", { kind: "remove", id: added.id, updatedAt: added.updatedAt }],
+		["b", reply],
+		["a", reply],
+		["b", { kind: "remove", id: added.id, updatedAt: rewritten.updatedAt }],
+		["a", { kind: "remove", id: added.id, updatedAt: rewritten.updatedAt }],
+		["a", { kind: "put", entry: rewritten, replaces: rewritten.updatedAt }],
+		["a", { kind: "remove", id: turn.id, updatedAt: turn.updatedAt }],
+	];
+	const service = asked.map(([session, change]) => {
+		let outcome: { applied: boolean } | { error: string };
+		try {
+			outcome = { applied: services[session].apply(structuredClone(change)).applied };
+		} catch (error) {
+			outcome = { error: (error as Error).message };
+		}
+		const id = change.kind === "put" ? change.entry.id : change.id;
+		const stored = new FileIntegrationStorage(root).readJson("cognitive-memory").entries.find((entry: { id: string }) => entry.id === id) ?? null;
+		return { session, change, ...outcome, stored };
+	});
+	assert.deepEqual(service.map((step) => ("error" in step ? step.error.replace(/^memory \S+ /, "") : step.applied)), [true, false, "already exists", "changed since it was read", true, "changed since it was read", "changed since it was read", true, false, true, false, "is no longer there", "changed since it was read"]);
+	// `-dirty`: the checkout has changes that are not committed.
+	const revision = execFileSync("git", ["-C", harness, "describe", "--always", "--dirty"], { encoding: "utf8" }).trim();
+	writeFileSync(new URL("../test/fixtures/memory-recall.json", import.meta.url), `${JSON.stringify({ harness: revision, now: NOW, memory: saved, cases, written, service }, null, "\t")}\n`);
 } finally {
 	rmSync(directory, { recursive: true, force: true });
 }

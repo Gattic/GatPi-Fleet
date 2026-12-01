@@ -17,8 +17,8 @@ export function memoriesFixture() {
 		const savedAt = (saved.now - 21 * 60_000) / 1000;
 		utimesSync(file, savedAt, savedAt);
 		return {
-			find: memoriesProjection(queryMemories(project, { mode: "find", text: "relay", filters: { type: "semantic" }, sort: "used", offset: 0, limit: 50 }, saved.now)),
-			recall: memoriesProjection(queryMemories(project, { mode: "recall", text: saved.cases[1].query, scope: "turn" }, saved.now)),
+			find: memoriesProjection(queryMemories(project, { mode: "find", text: "relay", filters: { type: "semantic" }, sort: "used", offset: 0, limit: 50 }, saved.now), null),
+			recall: memoriesProjection(queryMemories(project, { mode: "recall", text: saved.cases[1].query, scope: "turn" }, saved.now), null),
 		};
 	} finally {
 		rmSync(project, { recursive: true, force: true });

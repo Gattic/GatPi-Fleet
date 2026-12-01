@@ -1,12 +1,13 @@
 // The memories page: what GatPi-Harness remembers about the selected session's project. A list to
-// search, filter and sort, with the memory under the cursor in full; and recall, the memories a pi
-// session would bring back for a prompt, ranked as the session ranks them. Read-only; the text is a
-// session's and is drawn as plain text.
+// search, filter and sort, with the memory under the cursor in full; recall, the memories a pi
+// session would bring back for a prompt, ranked as the session ranks them; and a memory added,
+// rewritten or removed by hand. The text is a session's or a person's and is drawn as plain text.
 import { Key, matchesKey, type SelectItem, type TuiMouseEvent, visibleWidth } from "@earendil-works/pi-tui";
+import { type MemoryChange, type MemoryDraft, memoryChangeBlocked, NEW_MEMORY } from "../../../manager/memory/change.ts";
 import type { MemoryTarget, MemoryView } from "../../../manager/memory/monitor.ts";
 import { MEMORY_FACETS, MEMORY_SORTS, MEMORY_WINDOW_MAX, type MemoryFacet, type MemoryFilters, type MemoryPage, type MemoryQuery, type MemoryRow, type MemorySort } from "../../../manager/memory/query.ts";
 import { RECALL_SCOPES, type RecallScope } from "../../../manager/memory/recall.ts";
-import { rowCwd, rowLabel, type SessionRow } from "../../../manager/model/store.ts";
+import { hostRows, rowCwd, rowLabel, type SessionRow } from "../../../manager/model/store.ts";
 import { fit, fitRight, fmtDuration, oneLine, shortPath } from "../format.ts";
 import { Cursor, listClick } from "../list.ts";
 import { Memo } from "../memo.ts";
@@ -50,6 +51,11 @@ const SCORE_WIDTH = 5;
 export function memoryTarget(row: SessionRow | undefined): MemoryTarget | undefined {
 	const cwd = row && rowCwd(row);
 	return row && cwd ? { host: row.host, cwd } : undefined;
+}
+
+/** Why the memories of `target` cannot be changed now: a session open in the project that would write its own copy over the change. */
+export function memoryReadOnly(ctx: ViewContext, target: MemoryTarget): string | undefined {
+	return memoryChangeBlocked(hostRows(ctx.store.ordered(), target.host), target.cwd);
 }
 
 /** What the page asks for its state: the recall, or the window of the list around the cursor. */
@@ -155,7 +161,7 @@ function inspectorRows(page: MemoryPage, width: number): number {
 const inspectorRowsOf = new Memo<MemoryPage, number>();
 
 /** The page's second line: whose memories, how many, how many of them are listed, and the order or the recall's scope. */
-function summaryLine(session: SessionRow | undefined, target: MemoryTarget | undefined, view: MemoryView, state: MemoriesState, width: number, now: number, position: string): string {
+function summaryLine(session: SessionRow | undefined, target: MemoryTarget | undefined, view: MemoryView, state: MemoriesState, width: number, now: number, position: string, readOnly: boolean): string {
 	const page = view.page;
 	const separator = theme.dim(" · ");
 	const project = session && target ? `${theme.text(`${session.slot !== undefined ? `${session.slot} ` : ""}${rowLabel(session)}`)}${separator}${theme.dim(target.host === undefined ? shortPath(target.cwd) : target.cwd)}` : "";
@@ -166,6 +172,8 @@ function summaryLine(session: SessionRow | undefined, target: MemoryTarget | und
 		if (page.skipped) counts.push(theme.waiting(`${count(page.skipped)} not in the harness's format`));
 		counts.push(theme.muted(`saved ${ago(page.savedAt, now)}`));
 	}
+	// A or E says which session stands in the way, and how to change that.
+	if (readOnly) counts.push(theme.waiting("read-only"));
 	if (view.pending) counts.push(theme.dim("reading…"));
 	if (view.error && page) counts.push(theme.waiting(view.error));
 	const left = ` ${theme.bold(theme.text("Memories"))}  ${project}${counts.length ? `   ${counts.filter(Boolean).join(separator)}` : ""}${position ? theme.dim(`   ${position}`) : ""}`;
@@ -212,7 +220,8 @@ export function renderMemories(ctx: ViewContext, width: number, height: number, 
 	const session = ctx.selected;
 	const target = memoryTarget(session);
 	const view: MemoryView = target ? ctx.memories.view(target) : { pending: false };
-	const lines = [titleBar(ctx, width, "memories"), summaryLine(session, target, view, state, width, ctx.now, "")];
+	const readOnly = target !== undefined && memoryReadOnly(ctx, target) !== undefined;
+	const lines = [titleBar(ctx, width, "memories"), summaryLine(session, target, view, state, width, ctx.now, "", readOnly)];
 	const criteria = criteriaLine(state, width);
 	if (criteria) lines.push(criteria);
 	lines.push("");
@@ -255,7 +264,7 @@ export function renderMemories(ctx: ViewContext, width: number, height: number, 
 	const available = Math.max(1, height - 1 - lines.length);
 	const inspect = available >= INSPECT_MIN_ROWS * 2 ? Math.min(inspectorRowsOf.get(page, String(width), () => inspectorRows(page, width)), available - Math.min(total, Math.max(4, Math.floor(available * 0.5)))) : 0;
 	const window = state.cursor.view(total, available - inspect, lines.length);
-	if (total > window.end - window.start) lines[1] = summaryLine(session, target, view, state, width, ctx.now, `${count(window.start + 1)}–${count(window.end)} of ${count(total)}`);
+	if (total > window.end - window.start) lines[1] = summaryLine(session, target, view, state, width, ctx.now, `${count(window.start + 1)}–${count(window.end)} of ${count(total)}`, readOnly);
 	for (let index = window.start; index < window.end; index++) {
 		const row = page.rows[index - page.offset];
 		const selected = index === state.cursor.index;
@@ -286,7 +295,7 @@ export function renderMemories(ctx: ViewContext, width: number, height: number, 
 
 export class MemoriesPage implements Page {
 	readonly name = "memories";
-	readonly keys = [["Esc", "back"], ["↑↓", "memory"], ["⏎", "read"], ["/", "find"], ["f", "filter"], ["t", "sort"], ["l", "recall"], ["1-9", "session's project"], ["?", "help"]] as const;
+	readonly keys = [["Esc", "back"], ["↑↓", "memory"], ["⏎", "read"], ["/", "find"], ["f", "filter"], ["t", "sort"], ["l", "recall"], ["A", "add"], ["E", "edit"], ["D", "remove"], ["1-9", "session's project"], ["?", "help"]] as const;
 	// The cursor is on a memory, not on a session: the session commands do not apply here.
 	readonly sessionCommands = false;
 	readonly state = memoriesState();
@@ -373,6 +382,8 @@ export class MemoriesPage implements Page {
 		} else if (matchesKey(data, Key.escape) && state.recall) {
 			state.recall = undefined;
 			this.restart();
+		} else if (data === "A" || data === "E" || data === "D") {
+			this.change(data, page?.rows[state.cursor.index - page.offset], host);
 		} else if (matchesKey(data, Key.enter)) {
 			const current = page?.rows[state.cursor.index - page.offset];
 			if (!current) host.notify("No memory under the cursor", true);
@@ -383,6 +394,34 @@ export class MemoriesPage implements Page {
 		} else return false;
 		this.tick(host);
 		return true;
+	}
+
+	/** Adds a memory, or rewrites or removes the one under the cursor: on the project's host, in every copy of its memories. */
+	private change(key: "A" | "E" | "D", current: MemoryRow | undefined, host: PageHost): void {
+		const ctx = host.context();
+		const target = memoryTarget(ctx.selected);
+		if (!target || !ctx.selected) return host.notify("No project to change the memories of", true);
+		const readOnly = memoryReadOnly(ctx, target);
+		if (readOnly) return host.notify(readOnly, true);
+		const project = rowLabel(ctx.selected);
+		const apply = async (change: MemoryChange, done: string) => {
+			const row = await host.changeMemory(target, change);
+			// The list is read again at once, and the cursor goes to the memory when it is among those listed.
+			host.context().memories.refresh();
+			this.at = row?.id;
+			this.tick(host);
+			host.notify(done);
+		};
+		if (key === "A") return host.editMemory(`Add a memory · ${project}`, NEW_MEMORY, (draft) => apply({ kind: "add", draft }, `memory added to ${project}`));
+		if (!current) return host.notify("No memory under the cursor", true);
+		if (key === "D") {
+			return host.confirm("Remove memory", `Remove "${current.title}" (${current.id}) from what GatPi-Harness remembers about ${project}? It is not kept anywhere else.`, () => {
+				apply({ kind: "remove", id: current.id, updatedAt: current.updatedAt }, `memory removed from ${project}`).catch((error: Error) => host.notify(error.message, true));
+			});
+		}
+		if (current.clipped) return host.notify("Part of this memory is longer than pi-dash shows, so it cannot be edited from here; it can be removed", true);
+		const draft: MemoryDraft = { type: current.type, title: current.title, content: current.content, tags: current.tags, verification: current.verification, confidence: current.confidence };
+		host.editMemory(`Edit memory · ${current.id}`, draft, (written) => apply({ kind: "update", id: current.id, updatedAt: current.updatedAt, draft: written }, `memory saved in ${project}`));
 	}
 
 	/** Every value of every facet with the memories it would list; the one in force clears its filter. */

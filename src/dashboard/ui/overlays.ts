@@ -36,13 +36,13 @@ const selectListTheme: SelectListTheme = {
 	noMatch: (text) => theme.dim(text),
 };
 
-const editorTheme: EditorTheme = { borderColor: (text) => theme.faint(text), selectList: selectListTheme };
+export const editorTheme: EditorTheme = { borderColor: (text) => theme.faint(text), selectList: selectListTheme };
 
 /** Columns between a frame's border and its content, on each side. */
 const PAD = 2;
 
 /** Content width inside a frame of `width` columns. */
-function frameInner(width: number): number {
+export function frameInner(width: number): number {
 	return Math.max(1, width - 2 - 2 * PAD);
 }
 
@@ -762,6 +762,7 @@ const HELP: [string, [string, string][]][] = [
 			["roadmap", "↑↓ item · ← → fold · z everything finished · . current item · b next blocked · f filter"],
 			["memories", "↑↓ memory of the session's project · ⏎ read it · / find text · f filter: type, verification, source, tag"],
 			["", "t sort · l recall: what a pi session would recall for a prompt (f: when a turn starts, or /cognitive-memory)"],
+			["", "A add a memory · E edit the one under the cursor · D remove it (asks first)"],
 		],
 	],
 	[

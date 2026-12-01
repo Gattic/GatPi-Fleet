@@ -78,8 +78,13 @@ function clamp01(value: number): number {
 	return Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
 }
 
+/** Text as the harness compares it: lower case, with every run of other characters than letters, digits and `_ . / : -` as one space. */
+export function normalizeText(text: string): string {
+	return text.toLowerCase().replace(/[^a-z0-9_./:-]+/g, " ").trim();
+}
+
 function tokenSet(text: string): Set<string> {
-	return new Set(text.toLowerCase().replace(/[^a-z0-9_./:-]+/g, " ").trim().split(/\s+/).filter((token) => token && !STOP.has(token)));
+	return new Set(normalizeText(text).split(/\s+/).filter((token) => token && !STOP.has(token)));
 }
 
 /** Shared words over the geometric mean of both vocabularies. */
