@@ -23,7 +23,9 @@ function main(): void {
 		process.stderr.write(`pi-dash: ${(error as Error).message}\n`);
 		process.exit(1);
 	}
-	const runtime = new ManagerRuntime({ hosts });
+	// PI_DASH_PROC_ROOT: a directory to read this machine's processes from in place of /proc. The end-to-end tests give
+	// the dashboard one that holds only their own pi, so what a page shows does not depend on what else runs here.
+	const runtime = new ManagerRuntime({ hosts, procRoot: process.env.PI_DASH_PROC_ROOT || undefined });
 	const terminal = new ProcessTerminal();
 	const tui = new TuiAltScreen(terminal);
 	getKeybindings().setUserBindings({ "tui.altScreen.pageUp": [], "tui.altScreen.pageDown": [] });

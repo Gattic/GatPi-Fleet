@@ -34,15 +34,19 @@ export class ManagerRuntime {
 	readonly recovery: RecoveryJournal;
 	private interrupted: InterruptedSession[] = [];
 	private readonly dismissals: Dismissals;
-	private readonly sampler = new ProcSampler();
+	private readonly sampler: ProcSampler;
 	private readonly listeners = new Set<() => void>();
 	/** Remote hosts with a sample request in flight. */
 	private readonly sampling = new Set<string>();
 	private timers: NodeJS.Timeout[] = [];
 
-	/** `hosts`: remote hosts (hosts.json names) whose sessions to include; `relay` starts a host's relay (ssh by default). */
-	constructor(options: { agent?: string; runtimeDir?: string; cacheDir?: string; cacheName?: string; hosts?: readonly string[]; relay?: (host: string) => readonly string[] } = {}) {
+	/**
+	 * `hosts`: remote hosts (hosts.json names) whose sessions to include; `relay` starts a host's relay (ssh by default);
+	 * `procRoot`: where this machine's processes are read (/proc by default).
+	 */
+	constructor(options: { agent?: string; runtimeDir?: string; cacheDir?: string; cacheName?: string; procRoot?: string; hosts?: readonly string[]; relay?: (host: string) => readonly string[] } = {}) {
 		const agent = options.agent ?? agentDir();
+		this.sampler = new ProcSampler({ procRoot: options.procRoot });
 		this.sessionRoot = join(agent, "sessions");
 		this.recovery = new RecoveryJournal(agent);
 		this.runtimeDir = options.runtimeDir ?? socketDir();
