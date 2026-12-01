@@ -6,7 +6,6 @@ import { request } from "node:https";
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import WebSocket from "ws";
 import { dismissalName } from "../src/manager/dismissals.ts";
@@ -27,6 +26,9 @@ import { usageFixture } from "../scripts/usage-fixture.ts";
 import { contextFixture } from "../scripts/context-fixture.ts";
 import { roadmapFixture } from "../scripts/roadmap-fixture.ts";
 import { memoriesFixture } from "../scripts/memories-fixture.ts";
+import { posixTest } from "./platform.ts";
+
+const test = posixTest("bridges listen on unix sockets");
 
 const RELAY = fileURLToPath(new URL("../src/relay/main.ts", import.meta.url));
 const SERVER_MAIN = fileURLToPath(new URL("../src/server/main.ts", import.meta.url));
@@ -67,7 +69,7 @@ test("HTTPS gateway authenticates, streams private projections, and never replay
 	let bridgeSocket: Socket;
 	const bridge = createServer((s) => {
 		bridgeSocket = s;
-		s.write(encodeMessage({ type: "hello", version: PROTOCOL_VERSION }));
+		s.write(encodeMessage({ type: "hello", version: PROTOCOL_VERSION, instanceId: "test" }));
 		s.write(encodeMessage({ type: "snapshot", state }));
 		const decoder = new LineDecoder(); s.setEncoding("utf8");
 		s.on("data", (chunk: string) => {
@@ -356,7 +358,7 @@ test("the gateway lists, drives and dismisses the sessions of remote hosts", asy
 	let bridgeSocket: Socket;
 	const bridge = createServer((s) => {
 		bridgeSocket = s;
-		s.write(encodeMessage({ type: "hello", version: PROTOCOL_VERSION }));
+		s.write(encodeMessage({ type: "hello", version: PROTOCOL_VERSION, instanceId: "test" }));
 		s.write(encodeMessage({ type: "snapshot", state }));
 		const decoder = new LineDecoder(); s.setEncoding("utf8");
 		s.on("data", (chunk: string) => {

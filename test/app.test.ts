@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
 import type { Component, TUI, TuiMouseEvent } from "@earendil-works/pi-tui";
 import { sessionDirName } from "../src/manager/actions/sessions.ts";
 import type { GitOperationResult, GitService, GitSummary } from "../src/manager/actions/git.ts";
@@ -28,6 +27,9 @@ import { COMMIT_REVIEW_PROMPT } from "../src/manager/actions/git.ts";
 import { roadmapFixture } from "../scripts/roadmap-fixture.ts";
 import { UsageIndex } from "../src/manager/usage/usage-index.ts";
 import { type Command, emptyUsage, type SessionState } from "../src/protocol/index.ts";
+import { posixTest } from "./platform.ts";
+
+const test = posixTest("the fake hermes is a shell script run with chmod");
 
 const strip = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, "");
 

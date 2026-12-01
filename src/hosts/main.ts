@@ -6,7 +6,7 @@ import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { RemoteHost, type HostStatus } from "../manager/remote/host.ts";
-import { hostsPath, loadHosts, REMOTE_INSTALL_DIR, relayCommand, saveHosts, sshCommand, validHostName } from "../manager/remote/hosts.ts";
+import { hostsPath, isWslHost, loadHosts, REMOTE_INSTALL_DIR, relayCommand, remoteCommand, saveHosts, validHostName } from "../manager/remote/hosts.ts";
 
 const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 /** What a remote host runs: the bridge, the relay, and the screenrc for sessions it launches. */
@@ -51,13 +51,14 @@ function run(command: readonly string[], options: { input?: Buffer; capture?: bo
 }
 
 async function add(host: string): Promise<void> {
-	const remoteName = run(sshCommand(host, ["hostname"]), { capture: true }).trim();
+	const remoteName = run(remoteCommand(host, ["hostname"]), { capture: true }).trim();
 	// Its sessions are already shown as this machine's; a second install would load a second bridge.
-	if (remoteName === hostname()) throw new Error(`${host} is this machine`);
+	// A WSL distribution reports the Windows host name but keeps its own sessions, so it is not a duplicate.
+	if (!isWslHost(host) && remoteName === hostname()) throw new Error(`${host} is this machine`);
 	console.log(`${host} (${remoteName}): installing pi-dash in ~/${REMOTE_INSTALL_DIR}`);
 	const archive = execFileSync("tar", ["-c", "-C", ROOT, "--null", "-T", "-"], { input: payloadFiles().join("\0"), maxBuffer: 256 * 1024 * 1024 });
 	// Unpack beside the install and swap, so a failed transfer leaves the previous install intact.
-	run(sshCommand(host, ["sh", "-c", `set -e; dir=${REMOTE_INSTALL_DIR}; rm -rf "$dir.new" "$dir.old"; mkdir -p "$dir.new"; tar -x -C "$dir.new"; if [ -e "$dir" ]; then mv "$dir" "$dir.old"; fi; mv "$dir.new" "$dir"; rm -rf "$dir.old"`]), { input: archive });
+	run(remoteCommand(host, ["sh", "-c", `set -e; dir=${REMOTE_INSTALL_DIR}; rm -rf "$dir.new" "$dir.old"; mkdir -p "$dir.new"; tar -x -C "$dir.new"; if [ -e "$dir" ]; then mv "$dir" "$dir.old"; fi; mv "$dir.new" "$dir"; rm -rf "$dir.old"`]), { input: archive });
 	console.log(`${host}: registering the bridge with pi`);
 	run(relayCommand(host, ["install"]));
 	const status = await probe(host);
