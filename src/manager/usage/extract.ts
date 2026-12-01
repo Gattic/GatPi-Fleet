@@ -11,6 +11,12 @@ export interface UsageRecord {
 	cacheRead: number;
 	/** Prompt-side tokens (input + cacheRead + cacheWrite), for cache hit ratio. */
 	prompt: number;
+	/**
+	 * Tokens the request had in context, when the provider reports that figure for the request itself.
+	 * A provider that runs its own loop (an ACP server) sums its internal calls into `tokens`, so only
+	 * this may be read as the context's size.
+	 */
+	context?: number;
 }
 
 export interface FileMeta {
@@ -59,6 +65,7 @@ function objectAt(line: Buffer, open: number): unknown {
 
 function record(ts: number, model: string, usage: PiUsage | undefined): UsageRecord | undefined {
 	if (!usage || !Number.isFinite(ts)) return undefined;
+	const contextTokens = usage.contextTokens;
 	return {
 		ts,
 		model,
@@ -66,6 +73,7 @@ function record(ts: number, model: string, usage: PiUsage | undefined): UsageRec
 		cost: usage.cost?.total ?? 0,
 		cacheRead: usage.cacheRead ?? 0,
 		prompt: (usage.input ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0),
+		...(typeof contextTokens === "number" && Number.isFinite(contextTokens) && contextTokens > 0 ? { context: contextTokens } : {}),
 	};
 }
 

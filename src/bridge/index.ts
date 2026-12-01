@@ -5,7 +5,7 @@ import { createServer, type Server, type Socket } from "node:net";
 import { randomUUID } from "node:crypto";
 import { sameSession, type ClientMessage } from "../protocol/index.ts";
 import type { Api, AssistantMessage, AssistantMessageEventStream, Context, Model, SimpleStreamOptions, Tool } from "@earendil-works/pi-ai";
-import { buildSessionContext, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { buildSessionContext, type ExtensionAPI, type ExtensionContext, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import {
 	type Activity,
 	type AskRun,
@@ -35,6 +35,7 @@ import {
 	type TimelineState,
 	type ToolRun,
 	type UsageMinute,
+	type UsageTotals,
 	usageTokens,
 } from "../protocol/index.ts";
 import { answerOf, buildAskContext, cacheBeforeQuestion, textOf } from "./ask.ts";
@@ -44,6 +45,8 @@ import { RecoveryJournal } from "../manager/recovery.ts";
 
 const FLUSH_INTERVAL_MS = 250;
 const HEARTBEAT_MS = 10_000;
+/** The least time between live context publishes: a streamed turn must not rebuild the projection per chunk. */
+const LIVE_CONTEXT_MS = 1000;
 const MAX_TOOL_RUNS = 20;
 const USAGE_MINUTES = 120;
 const TEXT_LIMIT = 200;
@@ -128,6 +131,16 @@ function toolArguments(args: unknown): string {
 	return args === undefined ? "" : truncate(JSON.stringify(args), TOOL_TEXT_LIMIT);
 }
 
+/** A tool call as it appears in a streamed assistant message, before Pi has executed it. */
+interface StreamedToolCall {
+	type?: string;
+	id?: string;
+	name?: string;
+	arguments?: unknown;
+	providerExecuted?: boolean;
+	providerResult?: { content?: string; isError?: boolean };
+}
+
 function toolResult(content: unknown): string {
 	return truncate(textOf(content).trim(), TOOL_TEXT_LIMIT);
 }
@@ -189,6 +202,23 @@ function activeTools(pi: ExtensionAPI): Tool[] {
 /** The request's leading system message, reconstructed until the first request captures the real one. */
 function systemMessageOf(ctx: ExtensionContext, pi: ExtensionAPI): SystemMessage {
 	return { role: "system", content: [{ type: "text", text: ctx.getSystemPrompt() }], toolsAdded: activeTools(pi), timestamp: Date.now() };
+}
+
+/**
+ * Whether the newest request was run inside the provider's own loop (an ACP server, for example).
+ * Pi's usage says so: such a provider reports the request's own occupancy in `contextTokens` (a
+ * number, or null when it reports none), while the other fields sum its internal calls. Pi's own
+ * system message and tool declarations are then not what the request carried.
+ */
+function providerOwnedRequest(entries: readonly SessionEntry[]): boolean {
+	for (let index = entries.length - 1; index >= 0; index--) {
+		const entry = entries[index];
+		if (entry.type !== "message" || entry.message.role !== "assistant") continue;
+		const usage = entry.message.usage as PiUsage | undefined;
+		if (!usage) continue;
+		return usage.contextTokens !== undefined;
+	}
+	return false;
 }
 
 function initialState(pi: ExtensionAPI, ctx: ExtensionContext, published: Pick<SessionState, "plan" | "suggestion">, capturedSystem: SystemMessage | undefined): SessionState {
@@ -255,6 +285,7 @@ function initialState(pi: ExtensionAPI, ctx: ExtensionContext, published: Pick<S
 	const models = scoped.length ? scoped : ctx.modelRegistry.getAvailable();
 	const allModels = scoped.length ? ctx.modelRegistry.getAvailable() : undefined;
 	const context = ctx.getContextUsage();
+	const providerOwned = providerOwnedRequest(entries);
 	const breakdown = context
 		? computeContextBreakdown({
 			system: capturedSystem ?? systemMessageOf(ctx, pi),
@@ -262,6 +293,7 @@ function initialState(pi: ExtensionAPI, ctx: ExtensionContext, published: Pick<S
 			usage: { tokens: context.tokens, window: context.contextWindow, percent: context.percent },
 			compaction: pi.getSettings().compaction,
 			history: contextHistory(entries),
+			providerOwned,
 			now,
 		})
 		: undefined;
@@ -347,6 +379,15 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 	const toolOutput = new Map<string, string>();
 	/** The assistant message being streamed. */
 	let partial: AssistantMessage | undefined;
+	/**
+	 * Usage of the messages Pi has finished. What the dashboard sees is these totals plus the in-flight
+	 * partial's own usage, so a long turn is not frozen at the previous turn's numbers.
+	 */
+	let settled: { direct: UsageTotals; indirect: UsageTotals } | undefined;
+	/** The partial usage last published, so unchanged chunks do not republish the totals. */
+	let partialUsageKey = "";
+	/** When the streaming message's own context was last published. */
+	let liveContextAt = 0;
 	let asking: AbortController | undefined;
 
 	function broadcast(message: BridgeMessage): void {
@@ -415,19 +456,107 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 					usage: { tokens: usage.tokens, window: usage.contextWindow, percent: usage.percent },
 					compaction: pi.getSettings().compaction,
 					history: contextHistory(entries),
+					providerOwned: providerOwnedRequest(entries),
 					now: Date.now(),
 				}),
 			},
 		});
 	}
 
+	/**
+	 * Publishes the context a provider reports for the request it is running right now, before the message
+	 * ends. An ACP server reports the occupancy of its own loop in `usage_update`, which reaches Pi only as
+	 * the streaming message's `usage.contextTokens`; without this the dashboard shows the previous turn's
+	 * context for the whole turn. The in-flight message is added to the projection, so the parts and the
+	 * residual reconcile with the figure published beside them.
+	 */
+	function refreshLiveContext(): void {
+		if (!ctx || !state || !partial || partial.role !== "assistant") return;
+		const tokens = (partial.usage as PiUsage | undefined)?.contextTokens;
+		if (typeof tokens !== "number" || !(tokens > 0)) return;
+		const window = ctx.model?.contextWindow ?? state.context?.window ?? 0;
+		if (!(window > 0)) return;
+		if (state.context?.tokens === tokens) return;
+		const now = Date.now();
+		if (now - liveContextAt < LIVE_CONTEXT_MS) return;
+		liveContextAt = now;
+		const entries = ctx.sessionManager.getEntries();
+		const percent = (tokens / window) * 100;
+		set({
+			context: {
+				tokens,
+				window,
+				percent,
+				breakdown: computeContextBreakdown({
+					messages: [...buildSessionContext(entries, ctx.sessionManager.getLeafId()).messages, partial],
+					usage: { tokens, window, percent },
+					compaction: pi.getSettings().compaction,
+					history: contextHistory(entries),
+					// Only a provider that reports its own occupancy reaches this point, so it owns the request.
+					providerOwned: true,
+					now,
+				}),
+			},
+		});
+	}
+
+	/**
+	 * Adds a provider-executed call the server reported while streaming. Pi emits `tool_execution_*` for
+	 * such a call only once the whole message ends, so a server that runs its tools inside one message
+	 * (an ACP server) would otherwise show no rows until the turn is over. Pi's own TUI draws them from
+	 * these stream events; the dashboard reads the same partial message.
+	 */
+	function syncStreamedToolCalls(message: { role: string; content?: unknown }): void {
+		if (!state || message.role !== "assistant" || !Array.isArray(message.content)) return;
+		const streamed: ToolRun[] = [];
+		for (const block of message.content as StreamedToolCall[]) {
+			if (block?.type !== "toolCall" || block.providerExecuted !== true) continue;
+			if (typeof block.id !== "string" || typeof block.name !== "string") continue;
+			const existing = state.tools.find((run) => run.id === block.id);
+			const output = block.providerResult?.content;
+			const failed = block.providerResult?.isError;
+			streamed.push({
+				id: block.id,
+				name: block.name,
+				detail: toolDetail(block.arguments),
+				arguments: toolArguments(block.arguments),
+				startedAt: existing?.startedAt ?? Date.now(),
+				// The server's output so far; the run stays open until Pi settles it from its own outcome.
+				...(typeof output === "string" ? { result: truncate(output.trim(), TOOL_TEXT_LIMIT) } : {}),
+				...(typeof failed === "boolean" ? { isError: failed } : {}),
+			});
+		}
+		if (!streamed.length) return;
+		const byId = new Map(streamed.map((run) => [run.id, run]));
+		const merged = state.tools.map((run) => {
+			const update = byId.get(run.id);
+			return update ? { ...run, ...update } : run;
+		});
+		const known = new Set(state.tools.map((run) => run.id));
+		merged.push(...streamed.filter((run) => !known.has(run.id)));
+		set({ tools: merged.slice(-MAX_TOOL_RUNS) });
+	}
+
+	/** Publishes settled totals plus the in-flight partial's own usage, when the provider reports any. */
+	function publishUsage(force = false): void {
+		if (!state || !settled) return;
+		const usage = partial?.role === "assistant" ? partial.usage : undefined;
+		const key = usage ? `${usage.input}/${usage.output}/${usage.cacheRead}/${usage.cacheWrite}` : "";
+		if (!force && key === partialUsageKey) return;
+		partialUsageKey = key;
+		const direct = { ...settled.direct };
+		const indirect = { ...settled.indirect };
+		if (usage) addUsage(direct, usage);
+		set({ usage: { direct, indirect } });
+	}
+
 	function recordUsage(usage: PiUsage, kind: "direct" | "indirect", timestamp: number): void {
-		if (!state) return;
-		const totals = { ...state.usage, [kind]: { ...state.usage[kind] } };
-		addUsage(totals[kind], usage);
+		if (!state || !settled) return;
+		addUsage(settled[kind], usage);
 		const minutes = state.usageMinutes.map((minute) => ({ ...minute }));
 		addMinute(minutes, timestamp, usage, Date.now());
-		set({ usage: totals, usageMinutes: minutes });
+		set({ usageMinutes: minutes });
+		publishUsage(true);
 	}
 
 	/** Adds the current state to the timeline when it changed. */
@@ -767,6 +896,9 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 		ctx = context;
 		capturedSystem = undefined;
 		state = initialState(pi, context, { plan, suggestion }, capturedSystem);
+		settled = { direct: { ...state.usage.direct }, indirect: { ...state.usage.indirect } };
+		partialUsageKey = "";
+		liveContextAt = 0;
 		recoveryStartedAt = Date.now();
 		recoveryMetadata = undefined;
 		startServer();
@@ -813,11 +945,23 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 
 	pi.on("message_update", (event) => {
 		touch();
-		if (event.message.role === "assistant") partial = event.message;
+		const message = event.message;
+		if (message.role !== "assistant") return;
+		partial = message;
+		syncStreamedToolCalls(message);
+		refreshLiveContext();
+		publishUsage();
 		if (runningTools.size) return;
-		const type = event.assistantMessageEvent.type;
-		if (type.startsWith("thinking")) setActivity({ kind: "thinking" });
-		else if (type.startsWith("text")) setActivity({ kind: "writing" });
+		const stream = event.assistantMessageEvent;
+		if (stream.type.startsWith("thinking")) setActivity({ kind: "thinking" });
+		else if (stream.type.startsWith("text")) setActivity({ kind: "writing" });
+		else if (stream.type === "toolcall_start" || stream.type === "toolcall_end") {
+			// A provider-executed call is running in the server's own loop: say so while it does.
+			const block = message.content[stream.contentIndex] as StreamedToolCall | undefined;
+			if (block?.type === "toolCall" && block.providerExecuted === true && typeof block.name === "string") {
+				setActivity({ kind: "tool", tool: block.name, detail: toolDetail(block.arguments) });
+			}
+		}
 	});
 
 	pi.on("tool_execution_start", (event) => {
@@ -825,7 +969,11 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 		if (!state) return;
 		const run: ToolRun = { id: event.toolCallId, name: event.toolName, detail: toolDetail(event.args), arguments: toolArguments(event.args), startedAt: Date.now() };
 		runningTools.set(run.id, run);
-		set({ tools: [...state.tools, run].slice(-MAX_TOOL_RUNS) });
+		// A provider-executed call may already have its row from the stream: settle that one instead of adding a second.
+		const existing = state.tools.find((entry) => entry.id === run.id);
+		set({ tools: existing
+			? state.tools.map((entry) => (entry.id === run.id ? { ...entry, ...run, startedAt: entry.startedAt } : entry))
+			: [...state.tools, run].slice(-MAX_TOOL_RUNS) });
 		setActivity(currentToolActivity());
 	});
 
@@ -889,6 +1037,8 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 		runningTools.clear();
 		toolOutput.clear();
 		partial = undefined;
+		// The in-flight usage is now a settled message, or was dropped: either way the totals are re-published.
+		publishUsage(true);
 		setActivity(undefined);
 		set({ lastSettledAt: Date.now() });
 		setPhase("idle");

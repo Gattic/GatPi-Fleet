@@ -3,7 +3,7 @@
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 
 /** Directory holding one `<pid>.sock` per bridged pi process (mode 0700). */
 export function socketDir(env: NodeJS.ProcessEnv = process.env): string {
@@ -43,6 +43,14 @@ export interface PiUsage {
 	cacheRead?: number;
 	cacheWrite?: number;
 	cost?: { total?: number };
+	/** The provider's own total for the request; a billing figure when the provider runs its own loop. */
+	totalTokens?: number;
+	/**
+	 * Tokens the request had in context, when the provider reports that figure for the request
+	 * itself. A provider that runs its own loop (an ACP server) sums several internal calls into
+	 * the other fields, so only this may be read as the context's size; `null` means it reports none.
+	 */
+	contextTokens?: number | null;
 }
 
 export function emptyUsage(): UsageTotals {
@@ -64,6 +72,18 @@ export function addUsage(totals: UsageTotals, usage: PiUsage): void {
 
 export function usageTokens(usage: PiUsage): number {
 	return (usage.input ?? 0) + (usage.output ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
+}
+
+/**
+ * The context size a persisted usage block measures. A provider that runs its own loop reports the
+ * request's own occupancy in `contextTokens`; its other fields then sum every internal call, so they
+ * are only a fallback for providers that report no occupancy. A `null` occupancy means the provider
+ * reports none: zero, so the caller treats the block as no measurement rather than a billing total.
+ */
+export function contextTokensOf(usage: PiUsage | undefined): number {
+	if (!usage) return 0;
+	if (usage.contextTokens !== undefined) return usage.contextTokens ?? 0;
+	return usage.totalTokens ?? usageTokens(usage);
 }
 
 export interface UsageMinute {
@@ -260,6 +280,12 @@ export interface ContextBreakdown {
 	history: number[];
 	/** Absent from older bridges. */
 	detail?: ContextDetail;
+	/**
+	 * True when the provider ran the request inside its own loop (an ACP server, for example): its own
+	 * prompt and tool schemas fill the context, so Pi's `system` and `tools` are not part of it and stay
+	 * in `unattributed`. Absent from older bridges, where the two parts are always Pi's.
+	 */
+	providerOwned?: boolean;
 	at: number;
 }
 

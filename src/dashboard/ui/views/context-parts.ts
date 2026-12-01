@@ -48,12 +48,15 @@ export function contextBarMarked(breakdown: ContextBreakdown, window: number, wi
 function legendText(breakdown: ContextBreakdown, swatches: boolean): string {
 	const total = sumParts(breakdown.parts);
 	const parts = CONTEXT_PARTS.filter((part) => breakdown.parts[part.key] > 0);
-	if (!parts.length) return `${theme.dim("est.")} ${theme.dim("no projected parts")}`;
+	// A provider that owns the request builds the prompt itself, so the parts are the content it
+	// carries, not the whole request.
+	const basis = theme.dim(breakdown.providerOwned ? "content est." : "est.");
+	if (!parts.length) return `${basis} ${theme.dim("no projected parts")}`;
 	const share = (part: PartSpec) => `${Math.round((breakdown.parts[part.key] / total) * 100)}%`;
 	const text = swatches
 		? parts.map((part) => `${part.paint("■")} ${theme.muted(part.label)} ${theme.text(share(part))}`).join("  ")
 		: parts.map((part) => `${theme.muted(part.label)} ${theme.text(share(part))}`).join("  ");
-	return `${theme.dim("est.")} ${text}`;
+	return `${basis} ${text}`;
 }
 
 export function residual(breakdown: ContextBreakdown): string {
@@ -62,7 +65,11 @@ export function residual(breakdown: ContextBreakdown): string {
 	const sign = value < 0 ? "−" : "+";
 	const amount = `${sign}${fmtTokens(Math.abs(value))}`;
 	const percent = breakdown.totalBasis === "measured" ? Math.round((value / Math.max(1, sumParts(breakdown.parts) + value)) * 100) : null;
-	return `${theme.muted("unattributed")} ${theme.text(amount)}${percent === null ? "" : theme.dim(` (${percent}%)`)}`;
+	// The residual of a provider-owned request is mostly the provider's own prompt and tool schemas:
+	// nothing Pi could attribute, so it is named for what it is rather than as a measurement gap.
+	const label = breakdown.providerOwned ? "provider-owned" : "unattributed";
+	const paint = breakdown.providerOwned && percent !== null && percent >= 50 ? theme.waiting : theme.muted;
+	return `${paint(label)} ${theme.text(amount)}${percent === null ? "" : theme.dim(` (${percent}%)`)}`;
 }
 
 function countsLine(breakdown: ContextBreakdown, width: number): string {
@@ -119,6 +126,8 @@ export function contextLines(row: SessionRow, width: number): string[] {
 		fit(`${field("CTX")}${bar} ${fillText(context)}   ${threshold}`, width),
 		fit(`${INDENT}${legendText(breakdown, width >= 100)}`, width),
 		countsLine(breakdown, width),
+		// The prompt and the tool schemas are the provider's, so Pi cannot split them out: say so.
+		...(breakdown.providerOwned ? [fit(`${INDENT}${theme.dim("prompt and tool schemas are built by the provider")}`, width)] : []),
 	];
 }
 
@@ -157,5 +166,7 @@ function drawCard(context: Context, width: number): string[] {
 		fit(legendText(breakdown, true), width),
 		fit(threshold, width),
 		fit(`${theme.muted("trend")} ${sparkline(history, Math.min(12, Math.max(1, history.length)), undefined, theme.direct)} ${trendText(breakdown, context.tokens)}`, width),
+		// The bar's largest segment is the provider's own share: show it by name, not just as a color.
+		...(breakdown.providerOwned ? [fit(residual(breakdown), width)] : []),
 	];
 }

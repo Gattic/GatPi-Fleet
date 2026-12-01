@@ -180,6 +180,34 @@ function missingRow() {
 	return store.ordered()[0];
 }
 
+test("a provider-owned request is labelled as the provider's, not as pi's prompt", () => {
+	const store = new Store(() => {});
+	store.setState(3, state(3, { context: { tokens: 93_000, window: 1_048_576, percent: 9, breakdown: {
+		// A provider that runs its own loop builds the prompt: pi's system part is empty and the
+		// provider's own prompt is the residual.
+		parts: { system: 0, tools: 0, injected: 9_000, user: 4_000, assistant: 6_000, toolResults: 14_000, summary: 0 },
+		unattributed: 60_000,
+		totalBasis: "measured",
+		imageTokens: 0,
+		counts: { user: 2, assistant: 3, toolResults: 4, injected: 1, imageBlocks: 0 },
+		compactAt: 1_032_192,
+		history: [93_000],
+		providerOwned: true,
+		at: Date.now(),
+	} } }));
+	const row = store.ordered()[0];
+	for (const width of [80, 100, 140]) {
+		const lines = contextLines(row, width);
+		assert.ok(lines.length <= 4, "the block stays bounded");
+		for (const line of lines) assert.ok(visibleWidth(line) <= width, `${width}: ${strip(line)}`);
+	}
+	const text = strip(contextLines(row, 120).join("\n"));
+	assert.match(text, /content est\./, "the shares are the content's, not the whole request's");
+	assert.match(text, /provider-owned \+60\.0k \(65%\)/);
+	assert.doesNotMatch(text, /system \d/, "pi's prompt is not presented as the request's");
+	assert.match(text, /prompt and tool schemas are built by the provider/);
+});
+
 test("the context view keeps live, ended, unknown and unbridged sessions visible and honest", () => {
 	const ctx = context();
 	// A running pi without a bridge.

@@ -52,6 +52,35 @@ test("scanBuffer extracts usage like pi's /session and ignores look-alike keys",
 	assert.deepEqual(meta, { sessionId: "s1", cwd: "/proj", name: "login fix", firstPrompt: "Fix the login bug" });
 });
 
+test("scanBuffer keeps a provider's own occupancy beside its billing total", () => {
+	const meta: FileMeta = {};
+	const records: UsageRecord[] = [];
+	const line = JSON.stringify({
+		type: "message",
+		id: "a1",
+		parentId: null,
+		timestamp: new Date(T0 + 2000).toISOString(),
+		message: {
+			role: "assistant",
+			content: [{ type: "text", text: "ok" }],
+			api: "antigravity-acp",
+			provider: "google-antigravity-acp",
+			model: "gemini-4-neon",
+			usage: { input: 327_947, output: 4_000, cacheRead: 0, cacheWrite: 0, totalTokens: 331_947, contextTokens: 65_906, cost: { total: 0.4 } },
+			stopReason: "stop",
+			timestamp: T0 + 2000,
+		},
+	});
+	scanBuffer(Buffer.from(`${line}\n`), meta, records);
+	assert.equal(records.length, 1);
+	assert.equal(records[0].context, 65_906, "the occupancy the provider reported for its request");
+	assert.equal(records[0].tokens, 331_947, "the billing total is still recorded");
+
+	records.length = 0;
+	scanBuffer(Buffer.from(`${line.replace(",\"contextTokens\":65906", "")}\n`), meta, records);
+	assert.equal(records[0].context, undefined, "a provider that reports no occupancy leaves it unknown");
+});
+
 test("UsageIndexer indexes incrementally, handles rewrites, and enforces retention", (t) => {
 	const root = mkdtempSync(join(tmpdir(), "pi-dash-usage-"));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -130,6 +159,34 @@ test("the indexer keeps the latest assistant context, peak, model and request co
 	writeFileSync(file, `${lines.slice(0, 1).join("\n")}\n${assistant("a5", T0 + 6000, 500, "anthropic/opus")}\n`);
 	indexer.scan(request, T0 + 10_000);
 	assert.deepEqual(indexer.files.get(file)?.context, { tokens: 500, at: T0 + 6000, model: "anthropic/opus", peak: 500, requests: 1 });
+});
+
+test("a provider's own occupancy sizes the context, its billing total does not", (t) => {
+	const root = mkdtempSync(join(tmpdir(), "pi-dash-acp-usage-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const sessions = join(root, "sessions");
+	const dir = join(sessions, "--proj--");
+	mkdirSync(dir, { recursive: true });
+	const file = join(dir, "s1.jsonl");
+	const message = (id: string, role: string, at: number, extra: object) => JSON.stringify({ type: "message", id, parentId: null, timestamp: new Date(at).toISOString(), message: { role, timestamp: at, ...extra } });
+	// An ACP server reports the occupancy of its own loop beside the sum of its internal calls.
+	const assistant = (id: string, at: number, occupancy: number, billing: number) => message(id, "assistant", at, {
+		content: [{ type: "text", text: "ok" }], api: "antigravity-acp", provider: "google-antigravity-acp", model: "gemini-4-neon",
+		usage: { input: billing - 4_000, output: 4_000, cacheRead: 0, cacheWrite: 0, totalTokens: billing, contextTokens: occupancy, cost: { total: 0.5 } }, stopReason: "stop",
+	});
+	const lines = [
+		JSON.stringify({ type: "session", version: 3, id: "s1", timestamp: new Date(T0).toISOString(), cwd: "/proj" }),
+		message("u1", "user", T0 + 1000, { content: "go" }),
+		assistant("a1", T0 + 2000, 67_000, 331_947),
+		assistant("a2", T0 + 3000, 66_298, 367_149),
+	];
+	writeFileSync(file, `${lines.join("\n")}\n`);
+	const indexer = new UsageIndexer();
+	indexer.scan({ sessionRoot: sessions, subagentCwds: [], retentionMs: 30 * 86_400_000 }, T0 + 10_000);
+	const indexed = indexer.files.get(file)!;
+	assert.deepEqual(indexed.context, { tokens: 66_298, at: T0 + 3000, model: "google-antigravity-acp/gemini-4-neon", peak: 67_000, requests: 2 }, "the request's occupancy, not the sum of the server's calls");
+	const buckets = Object.values(indexed.hours).flatMap((hour) => Object.values(hour));
+	assert.equal(buckets.reduce((sum, bucket) => sum + bucket.tokens, 0), 331_947 + 367_149, "the billing total is still what the session spent");
 });
 
 test("a version 1 usage cache is discarded rather than read without context", (t) => {
@@ -256,6 +313,33 @@ test("context windows are the ones pi's own catalog gives each model", async () 
 	for (const model of models) {
 		assert.equal(windows.window(`${model.provider}/${model.id}`), runtime.getModel(model.provider, model.id)?.contextWindow, `${model.provider}/${model.id}`);
 	}
+});
+
+test("context windows include the models an extension published, which a fresh catalog lacks", async (t) => {
+	const root = mkdtempSync(join(tmpdir(), "pi-dash-catalog-"));
+	const previous = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = root;
+	t.after(() => {
+		if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previous;
+		rmSync(root, { recursive: true, force: true });
+	});
+	writeFileSync(join(root, "models-store.json"), JSON.stringify({
+		"google-antigravity-acp": {
+			models: [
+				{ id: "gemini-4-neon", provider: "google-antigravity-acp", contextWindow: 1_048_576 },
+				{ id: "gemini-4-neon", provider: "google-antigravity-acp", contextWindow: 1 },
+				{ id: "no-window" },
+			],
+		},
+		broken: "not a provider",
+	}));
+	const runtime = await ModelRuntime.create({ refreshOnCreate: false, allowModelNetwork: false });
+	assert.equal(runtime.getModel("google-antigravity-acp", "gemini-4-neon"), undefined, "a fresh runtime has no extension provider");
+	const windows = new ContextWindows();
+	await windows.load();
+	assert.equal(windows.window("google-antigravity-acp/gemini-4-neon"), 1_048_576, "the window the extension published, first entry wins");
+	assert.equal(windows.window("google-antigravity-acp/no-window"), null, "a model without a window stays unknown");
 });
 
 test("UsageIndex folds subagent usage into the parent session", () => {

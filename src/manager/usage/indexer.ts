@@ -5,7 +5,9 @@ import { dirname, join } from "node:path";
 import { type FileMeta, scanBuffer, type UsageRecord } from "./extract.ts";
 import type { FileUsage, ScanRequest } from "./types.ts";
 
-const CACHE_VERSION = 2;
+// Version 3: a request's context is the provider's own occupancy (`contextTokens`) when it reports one,
+// not the billing total the older versions kept.
+const CACHE_VERSION = 3;
 /** One step of a scan reads this much (see `steps`): small, so that a step takes a millisecond or less. */
 const CHUNK_BYTES = 256 * 1024;
 const HOUR_MS = 3_600_000;
@@ -215,12 +217,15 @@ export class UsageIndexer {
 					bucket.prompt += usage.prompt;
 					// Tool and summary usage are nested LLM work, not requests that size the session's context.
 					if (usage.model.startsWith("(")) continue;
+					// A provider that runs its own loop reports the request's own occupancy beside a billing
+					// total; only the former is the context's size.
+					const context = usage.context ?? usage.tokens;
 					const previous = entry.context;
 					entry.context = {
-						tokens: usage.tokens,
+						tokens: context,
 						at: usage.ts,
 						model: usage.model,
-						peak: Math.max(previous?.peak ?? 0, usage.tokens),
+						peak: Math.max(previous?.peak ?? 0, context),
 						requests: (previous?.requests ?? 0) + 1,
 					};
 				}

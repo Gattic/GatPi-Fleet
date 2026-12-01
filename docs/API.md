@@ -6,7 +6,7 @@ TypeBox request schemas, exported by `npm run api:generate` to
 checked-in schemas and snapshot and usage fixtures with current projections; Android
 JVM tests decode those same fixtures. Responses are projected in `sessions.ts` and
 `usage.ts`, not raw bridge objects. Any incompatible wire change must change the API
-version and both clients. The local bridge protocol is separately versioned (currently 8).
+version and both clients. The local bridge protocol is separately versioned (currently 9).
 
 Every route, including WebSocket upgrade and info, requires
 `Authorization: Bearer DEVICE_TOKEN` over TLS. Tokens never appear in URLs.
@@ -39,6 +39,10 @@ status/since, attention transition key, bridge connected flag, model/thinking,
 contextPercent, plan, resource/usage aggregates, and per-command disabled reasons.
 Session state may also carry an optional `context.breakdown` with estimated parts, a residual and
 a bounded history; it is additive, and clients that do not understand it can ignore it.
+`breakdown.providerOwned` is true when the provider ran the request inside its own loop (an ACP
+server, for example): pi's own prompt and tool declarations are then not what the request carried,
+so they are left out of `parts` and the provider's own prompt is in `unattributed`, which the
+dashboard and the phone label `provider-owned`.
 Unknown values are null, not invented zero measurements. `resources.background` lists live
 `bg_run` jobs and subagents with `kind`, `label`, nullable `detail` (the recorded command or
 task, control-stripped and capped at 300 characters), `startedAt`, `cpu` and `memory`; an

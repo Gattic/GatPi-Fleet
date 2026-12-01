@@ -323,7 +323,8 @@ the cumulative card shows weighted mean fill, composition, sessions at or above 
 unbridged counts, and ended (fill-only) totals. `By host` and `By model` show the split. Totals are
 pi's measurements; parts are chars/4 estimates and are labelled as estimates. Unknown stays unknown,
 never zero; a positive residual is measured context the estimate did not place, and a negative one
-means the estimate overshot. Ended sessions fill only; a remote session needs an updated bridge for
+means the estimate overshot. A provider that builds the request inside its own loop (an ACP server)
+has no pi prompt in the request: its residual is labelled `provider-owned` instead of `unattributed`. Ended sessions fill only; a remote session needs an updated bridge for
 its composition and is marked `no breakdown` until then. Session detail's **Activity** tab also
 shows a per-session breakdown card. The tab is fetched when opened and with the refresh icon, only while the connection
 is live; it does not update by itself, and shows when it was made. No prompt or transcript text is

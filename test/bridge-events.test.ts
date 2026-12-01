@@ -49,6 +49,10 @@ function startBridge(t: TestContext, entries: unknown[] = [], catalogue: { scope
 			{ name: "pi-dash-reload", description: "Reload pi resources from pi-dash", source: "extension", sourceInfo: { path: join(root, "bridge"), source: "extension", scope: "user", origin: "top-level" } },
 		],
 		getSessionName: () => calls.names.at(-1),
+		getSettings: () => ({ compaction: { enabled: true, reserveTokens: 16_384 } }),
+		getSystemPrompt: () => "You are pi.",
+		getAllTools: () => [],
+		getActiveTools: () => [],
 		setSessionName: (name: string) => { calls.names.push(name); },
 		setThinkingLevel: (level: string) => { calls.thinking.push(level); },
 		setModel: async (model: { provider: string; id: string }) => { calls.models.push(model); return true; },
@@ -59,7 +63,7 @@ function startBridge(t: TestContext, entries: unknown[] = [], catalogue: { scope
 		getContextUsage: () => undefined,
 		compact: (options?: { customInstructions?: string }) => calls.compacted.push(options?.customInstructions),
 		shutdown: () => { calls.shutdown++; },
-		sessionManager: { getEntries: () => entries, getSessionId: () => session.id, getSessionFile: () => session.file },
+		sessionManager: { getEntries: () => entries, getLeafId: () => (entries.at(-1) as { id?: string } | undefined)?.id ?? null, getSessionId: () => session.id, getSessionFile: () => session.file },
 	} as unknown as ExtensionContext;
 	piDashBridge(pi);
 	t.after(() => {
@@ -303,6 +307,58 @@ test("tool runs restored from a transcript keep arguments and output", async (t)
 	const run = (await snapshot()).tools.at(-1)!;
 	assert.equal(run.arguments, '{"path":"README.md"}');
 	assert.equal(run.result, "hello");
+});
+
+test("a provider-executed turn shows its tool runs and occupancy while it streams", async (t) => {
+	let now = Date.now();
+	t.mock.method(Date, "now", () => now);
+	const { handlers, snapshot, ctx } = startBridge(t);
+	// An ACP server runs the model and its tools inside one message, and reports the occupancy of its
+	// own loop in `usage.contextTokens`; pi's own prompt and tools never reach it.
+	const window = 1_048_576;
+	(ctx as { model?: unknown }).model = { provider: "google-antigravity-acp", id: "gemini-3-pro", contextWindow: window };
+	const usage = { input: 300_000, output: 4_000, cacheRead: 27_000, cacheWrite: 0, contextTokens: 67_000, cost: { total: 0.4 } };
+	const call = (result?: string) => ({ type: "toolCall", id: "call-1", name: "acp_execute", arguments: { CommandLine: "npm test" }, providerExecuted: true, ...(result === undefined ? {} : { providerResult: { content: result, isError: false } }) });
+	const message = (content: unknown[]) => ({ role: "assistant", api: "acp", provider: "google-antigravity-acp", model: "gemini-3-pro", usage, content, stopReason: "toolUse", timestamp: now });
+	const update = (partial: ReturnType<typeof message>, stream: object) => handlers.get("message_update")!({ message: partial, assistantMessageEvent: stream });
+
+	handlers.get("agent_start")!({});
+	const partial = message([{ type: "thinking", thinking: "planning" }]);
+	update(partial, { type: "thinking_start", contentIndex: 0, partial });
+	assert.equal((await snapshot()).activity?.kind, "thinking");
+
+	// The server starts its call inside the stream: it is a run already, open and without output.
+	partial.content.push(call());
+	update(partial, { type: "toolcall_start", contentIndex: 1, partial });
+	let state = await snapshot();
+	const running = state.tools.find((run) => run.id === "call-1")!;
+	assert.equal(running.name, "acp_execute");
+	assert.equal(running.detail, "npm test");
+	assert.equal(running.endedAt, undefined, "the run stays open while the server runs it");
+	assert.equal(state.activity?.tool, "acp_execute");
+	assert.equal(state.tools.filter((run) => run.id === "call-1").length, 1, "the streaming call is one row");
+
+	// The occupancy the server reported sizes the context now, not after the turn.
+	assert.equal(state.context?.tokens, 67_000, "the provider's own occupancy, not the billing sum");
+	assert.equal(state.context?.window, window);
+	assert.equal(state.context?.breakdown?.providerOwned, true);
+	assert.equal(state.context?.breakdown?.parts.system, 0, "pi's prompt is not in the provider's request");
+	assert.equal(state.usage.direct.tokens, 331_000, "the in-flight usage grows with the stream");
+
+	// The server's output arrives with the call's end.
+	partial.content[1] = call("  all green\n");
+	update(partial, { type: "toolcall_end", contentIndex: 1, partial });
+	state = await snapshot();
+	assert.equal(state.tools.find((run) => run.id === "call-1")?.result, "all green");
+
+	// Pi settles the call after the message: that settles the row instead of adding a second one.
+	now += 1200;
+	handlers.get("tool_execution_start")!({ toolCallId: "call-1", toolName: "acp_execute", args: { CommandLine: "npm test" } });
+	state = await snapshot();
+	assert.equal(state.tools.filter((run) => run.id === "call-1").length, 1);
+	handlers.get("tool_execution_end")!({ toolCallId: "call-1", toolName: "acp_execute", result: { content: [{ type: "text", text: "all green" }] }, isError: false });
+	state = await snapshot();
+	assert.equal(state.tools.find((run) => run.id === "call-1")?.endedAt, now);
 });
 
 test("provider-executed calls are shown and do not hide the model's reply", async (t) => {
