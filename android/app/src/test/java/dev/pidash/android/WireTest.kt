@@ -173,6 +173,9 @@ class WireTest {
         assertEquals(200.0, context.breakdown!!.parts.tools, 0.0)
         assertEquals(500.0, context.breakdown!!.unattributed!!, 0.0)
         assertEquals("measured", context.breakdown!!.totalBasis)
+        assertEquals(false, context.breakdown!!.providerOwned, "an older host's breakdown is an ordinary request")
+        session.getJSONObject("context").getJSONObject("breakdown").put("providerOwned", true)
+        assertEquals(true, Detail.parse(session).context!!.breakdown!!.providerOwned)
     }
     @Test fun detailCarriesTheHostCatalogueBeyondTheSessionScopeAndToleratesOlderHosts() {
         val session = fixture().getJSONArray("sessions").getJSONObject(0)

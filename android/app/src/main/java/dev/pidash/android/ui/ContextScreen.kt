@@ -89,7 +89,8 @@ internal fun ContextScreen(vm: DashViewModel, fresh: Boolean) {
         item { RowsCard(selected) }
         item {
             Hint("The total is pi's measured context; parts are estimates from characters/4, not a token count. " +
-                "Unknown stays unknown, never zero; unattributed is measured context the estimate did not place. " +
+                "Unknown stays unknown, never zero; unattributed is measured context the estimate did not place, " +
+                "and provider-owned is the prompt and schemas a provider builds inside its own request. " +
                 "No prompt or transcript text leaves the host. 30 days kept; ended sessions fill only.")
         }
     }
@@ -130,7 +131,7 @@ private fun CumulativeCard(cumulative: CumulativeContext, scope: String, session
 }
 
 @Composable
-private fun ContextComposition(parts: ContextParts, unattributed: Double?, denominator: Double, compositionTokens: Double?) {
+private fun ContextComposition(parts: ContextParts, unattributed: Double?, denominator: Double, compositionTokens: Double?, providerOwned: Boolean = false) {
     if (parts.total <= 0 && (unattributed ?: 0.0) <= 0) {
         Meter(0.0, Pi.Dim)
         Hint("No projected parts.", icon = null)
@@ -139,11 +140,11 @@ private fun ContextComposition(parts: ContextParts, unattributed: Double?, denom
     val residual = (unattributed ?: 0.0).coerceAtLeast(0.0)
     ContextStackedBar(parts, residual, denominator)
     Spacer(Modifier.height(8.dp))
-    ContextLegend(parts, unattributed, compositionTokens)
+    ContextLegend(parts, unattributed, compositionTokens, providerOwned)
 }
 
 @Composable
-private fun ContextLegend(parts: ContextParts, unattributed: Double?, compositionTokens: Double?) {
+private fun ContextLegend(parts: ContextParts, unattributed: Double?, compositionTokens: Double?, providerOwned: Boolean = false) {
     val total = parts.total
     if (total <= 0) Hint("No projected parts.", icon = null)
     CONTEXT_PARTS.filter { it.value(parts) > 0 }.forEach { part ->
@@ -156,7 +157,9 @@ private fun ContextLegend(parts: ContextParts, unattributed: Double?, compositio
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.size(10.dp).background(MaterialTheme.colorScheme.outline, RoundedCornerShape(2.dp)))
-        Text("unattributed", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // A provider that owns the request builds the prompt itself, so the residual is its prompt and
+        // schemas rather than content this host failed to place.
+        Text(if (providerOwned) "provider-owned" else "unattributed", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val percent = compositionTokens?.takeIf { it > 0 }?.let { percentOf(unattributed ?: 0.0, it) }
         Text(unattributed?.let { signedTokens(it) + (percent?.let { p -> " ($p%)" } ?: "") } ?: "unknown", style = MaterialTheme.typography.labelSmall)
     }
@@ -193,6 +196,7 @@ private fun ContextRowItem(row: ContextRow) {
         val marks = buildList {
             if (row.unbridged) add("no bridge") else if (row.tokens == null) add("unknown")
             if (row.tokens != null && breakdown == null) add("no breakdown")
+            if (breakdown?.providerOwned == true) add("provider-owned prompt")
             if (!row.live) add("ended")
             if (row.compactAt != null) add("compact at ${tokens(row.compactAt)}")
         }
@@ -263,7 +267,9 @@ internal fun ContextBreakdownCard(context: SessionContext?) {
         }
         val residual = (breakdown.unattributed ?: 0.0).coerceAtLeast(0.0)
         val denominator = context.window ?: context.tokens ?: (breakdown.parts.total + residual)
-        ContextComposition(breakdown.parts, breakdown.unattributed, denominator, context.tokens)
+        ContextComposition(breakdown.parts, breakdown.unattributed, denominator, context.tokens, breakdown.providerOwned)
+        if (breakdown.providerOwned) Text("The provider builds the prompt and tool schemas inside its own request, so they sit in the provider-owned share.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (breakdown.counts.imageBlocks > 0) Text("${breakdown.counts.imageBlocks} image block${if (breakdown.counts.imageBlocks == 1) "" else "s"} included in the categories above.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Hint("Total is measured; parts are estimated from characters/4. Compact at ${breakdown.compactAt?.let(::tokens) ?: "unknown"}. No prompt or transcript text is sent to this device.", icon = null)

@@ -52,6 +52,7 @@ export function breakdownProjection(breakdown: ContextBreakdown) {
 		imageTokens: breakdown.imageTokens,
 		counts: breakdown.counts,
 		compactAt: breakdown.compactAt,
+		...(breakdown.providerOwned ? { providerOwned: true } : {}),
 	};
 }
 

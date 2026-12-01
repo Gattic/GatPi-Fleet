@@ -48,7 +48,10 @@ troubleshooting. This README remains the reference for current commands and beha
   window's share left and the time to its reset) in at most two rows; the usage page lists every window. Sessions on models without a price show tokens (`173Mt`) instead of an empty $.
 - **Context breakdown**: each session's model context as pi measures it (tokens, window, fill,
   compact threshold) plus an estimated composition (system prompt, tool declarations, injected,
-  user, assistant, tool results, summaries) and an explicit `unattributed` residual. The detail
+  user, assistant, tool results, summaries) and an explicit `unattributed` residual. A provider
+  that runs the request in its own loop (an ACP server, for example) builds the prompt and the tool
+  schemas itself: pi's system part is then empty and the residual is labelled `provider-owned`, so
+  the provider's own prompt is never presented as pi's. The detail
   view draws it as a stacked bar; the **context view** (`K`) adds per-session rows (with the
   headroom before compaction, the growth per request and the requests that leaves), a cumulative
   composition, weighted mean fill and `open` / `today` / `30d` scopes. The session under its cursor
@@ -62,7 +65,9 @@ troubleshooting. This README remains the reference for current commands and beha
   Markdown, full screen), and the suggested next prompt from the GatPi-Harness prompt suggestions.
   The detail view's **tools** list has a cursor: the run under it shows its arguments and its output
   beside it (as plain text, never as Markdown or terminal sequences), scrollable and full screen, and
-  follows the newest run until you move.
+  follows the newest run until you move. A provider that runs its tools inside its own request (an
+  ACP server) reports them as they start, so they appear live too, and the context and usage figures
+  follow the occupancy that provider reports for the request it is running.
 - **Ask a session about itself**: "what are you doing right now?", "why did you change X?". The
   session's own model answers from the same context its requests carry (system prompt, tools, the
   whole conversation since the last compaction with its summary, tool calls and their output) plus
@@ -493,3 +498,10 @@ machine show in that TUI as `? no bridge` rows; the test selects only its own an
 
 `scripts/screenshots.sh` regenerates the Linux TUI screenshots from the test fleet of
 `scripts/fleet-fixture.ts`; it needs `python3`, `firefox`, ImageMagick and the Source Code Pro font.
+
+The pi packages in `devDependencies` are pinned to the pi release the dashboard is developed and
+run against (`pi --version`), so the extension API, the TUI primitives and the session types are the
+ones in use. pi reads a request's context from a provider's own `usage.contextTokens` when it
+reports one; that field is not in the published types of that release, so pi-dash declares it in
+`src/protocol` and reads it there (`contextTokensOf`), keeping the dashboard's figures independent
+of which copy of pi's types happens to be installed.

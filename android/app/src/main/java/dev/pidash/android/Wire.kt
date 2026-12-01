@@ -205,13 +205,13 @@ data class ContextCounts(val user: Int, val assistant: Int, val toolResults: Int
     }
 }
 /** The host's estimate of what fills the window; [unattributed] is measured context its classifier did not place, null when unknown. */
-data class ContextBreakdown(val parts: ContextParts, val unattributed: Double?, val totalBasis: String, val imageTokens: Double, val counts: ContextCounts, val compactAt: Double?) {
+data class ContextBreakdown(val parts: ContextParts, val unattributed: Double?, val totalBasis: String, val imageTokens: Double, val counts: ContextCounts, val compactAt: Double?, val providerOwned: Boolean) {
     companion object {
         fun parse(j: JSONObject): ContextBreakdown {
             val basis = j.getString("totalBasis")
             require(basis == "measured" || basis == "estimate") { "Unsupported context total basis" }
             return ContextBreakdown(ContextParts.parse(j.getJSONObject("parts")), j.number("unattributed"), basis, j.getDouble("imageTokens"),
-                ContextCounts.parse(j.getJSONObject("counts")), j.number("compactAt"))
+                ContextCounts.parse(j.getJSONObject("counts")), j.number("compactAt"), j.optBoolean("providerOwned", false))
         }
     }
 }

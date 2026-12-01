@@ -31,9 +31,9 @@ class ContextScreenTest {
 
     private val at = 1_000_000_000_000L
     private val parts = ContextParts(12_000.0, 14_000.0, 30_000.0, 6_000.0, 16_000.0, 68_000.0, 2_000.0)
-    private val measured = ContextBreakdown(parts, 18_000.0, "measured", 0.0, ContextCounts(2, 3, 4, 1, 0), 183_616.0)
+    private val measured = ContextBreakdown(parts, 18_000.0, "measured", 0.0, ContextCounts(2, 3, 4, 1, 0), 183_616.0, false)
     private val estimate = ContextBreakdown(ContextParts(2_000.0, 3_000.0, 0.0, 1_000.0, 2_000.0, 2_000.0, 0.0), null, "estimate", 0.0,
-        ContextCounts(1, 1, 1, 0, 0), 183_616.0)
+        ContextCounts(1, 1, 1, 0, 0), 183_616.0, false)
 
     private fun row(label: String, tokens: Double?, window: Double?, percent: Double?, breakdown: ContextBreakdown?, live: Boolean = true, model: String? = null) =
         ContextRow("id-$label", label, null, model, tokens, window, percent, breakdown?.compactAt, live, false, at, breakdown)
