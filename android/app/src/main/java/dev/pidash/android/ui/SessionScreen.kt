@@ -112,10 +112,12 @@ internal fun SessionScreen(vm: DashViewModel, state: Dashboard, enabled: Boolean
     val tabs = rememberSaveableStateHolder()
     Column(Modifier.fillMaxSize()) {
         SessionHeader(session, can("dismiss")) { vm.dismiss(session) }
-        // Pending decisions are answered from any tab; the list is capped, and it scrolls so it cannot push
-        // the tabs off the screen.
-        Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
-            ApprovalsCard(detail.approvals, can("approval") && !state.detailStale) { approval, decision -> vm.approve(session, approval.id, decision) }
+        // Only a pending decision takes space here: an empty card would still shrink every tab.
+        if (detail.approvals.isNotEmpty()) {
+            // Answered from any tab; the list is capped and scrolls, so it cannot push the tabs off the screen.
+            Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                ApprovalsCard(detail.approvals, can("approval") && !state.detailStale) { approval, decision -> vm.approve(session, approval.id, decision) }
+            }
         }
         PrimaryTabRow(selectedTabIndex = tab.ordinal) {
             SessionTab.entries.forEach { entry ->
