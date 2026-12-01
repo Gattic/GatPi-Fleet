@@ -334,13 +334,16 @@ sessions are already shown.
 Remote sessions are listed as `name@host`. Everything in the table above works on them: commands
 and asks go to their bridge, `v` peeks and `a` attaches over ssh (`ssh -t HOST screen -rx`), `g`
 runs git on the host, and `n` first asks where the new session should run. The `HOSTS` rows show
-one cell per machine: its link (`●` online, `…` connecting, `✖` offline and for how long), CPU,
-memory and, where it has one, GPU use and memory. With many machines the cells shrink to
-`m93% g62% v80%` (memory, GPU use, GPU memory in use) before any machine is left out, and `h` opens
-the table with everything, including why an offline host is offline. pi-dash reconnects on its own,
-backing off up to a minute. While a host is unreachable its bridged sessions show `… reconnecting`.
-The jobs page reads each host's job and subagent records through its relay (relay v8), so hosts
-installed before it need `pi-dash-host add HOST` once; that does not touch their running pi sessions.
+one cell per machine: its link (`●` online, `…` connecting, `✖` offline and for how long) and a
+gauge each for memory (`mem`) and, where it has one, GPU use (`gpu`) and GPU memory (`vram`). How
+full is green, amber from 60 % and red from 85 %; how busy is blue. CPU has a gauge too where four
+fit, and a few machines on a wide terminal have their trends and figures beside the gauges. With
+many machines the gauges shorten, down to `m━━╸ g━╸━ v━━━` under their initials, before any machine
+is left out, and `h` opens the table with every figure, including why an offline host is offline.
+pi-dash reconnects on its own, backing off up to a minute. While a host is unreachable its bridged
+sessions show `… reconnecting`. The jobs page reads each host's job and subagent records through
+its relay (relay v8), so hosts installed before it need `pi-dash-host add HOST` once; that does not
+touch their running pi sessions.
 
 A host's relay runs as you on that host, like its bridges. pi-dash still treats what it sends as
 another machine's: text is shown without terminal control sequences, and a relay that sends

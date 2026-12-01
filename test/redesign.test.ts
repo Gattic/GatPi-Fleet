@@ -5,8 +5,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { FLEET_HOSTS, fleet, toolRuns } from "../scripts/fleet-fixture.ts";
+import { gauge } from "../src/dashboard/ui/charts.ts";
 import { columns, columnWidths, flow } from "../src/dashboard/ui/layout.ts";
 import { Cursor, Scroll } from "../src/dashboard/ui/list.ts";
+import { theme } from "../src/dashboard/ui/theme.ts";
 import { contextState, renderContext } from "../src/dashboard/ui/views/context.ts";
 import { contextLines } from "../src/dashboard/ui/views/context-parts.ts";
 import { detailState, renderDetail, toolText } from "../src/dashboard/ui/views/detail.ts";
@@ -115,8 +117,8 @@ function hostCells(lines: readonly string[]): Map<string, string> {
 
 test("O2: every host shows memory, and GPU where it has one, at any host count and width", () => {
 	const idle = { onState() {}, onBye() {}, onDisconnect() {}, onIncompatible() {}, onUsage() {}, onLost() {} };
-	const memory = /(\d+(\.\d)?[MG]?\/\d+(\.\d)?[MG]|m\d+%)/;
-	const gpu = /g\d+% +(\d+(\.\d)?[MG]?\/\d+(\.\d)?[MG]|v\d+%)|gpu [▁▂▃▄▅▆▇█ ]*\d+% +\d+(\.\d)?[MG]?\/\d+(\.\d)?[MG]/;
+	const memory = /\bm(em )?[━╸]{3,}/;
+	const gpu = /\bg(pu )?[━╸]{3,} +v(ram )?[━╸]{3,}/;
 	for (const machines of [10, 20]) {
 		const ctx = fleet();
 		for (let index = 10; index < machines; index++) {
@@ -136,18 +138,30 @@ test("O2: every host shows memory, and GPU where it has one, at any host count a
 					assert.match(cell, /^✖ spark2 +offline 3h00m/, "an offline host is shown as offline");
 					continue;
 				}
-				assert.match(cell, memory, `${name} at ${width} keeps a memory figure: ${cell}`);
+				assert.match(cell, memory, `${name} at ${width} keeps its memory gauge: ${cell}`);
 				if (withGpu.has(name)) assert.match(cell, gpu, `${name} at ${width} keeps its GPU use and GPU memory: ${cell}`);
-				else assert.doesNotMatch(cell, /g\d|gpu|v\d/, "no GPU is invented");
+				else assert.doesNotMatch(cell, /\b(g|gpu|v|vram) ?[━╸]/, "no GPU is invented");
+				assert.doesNotMatch(cell, /\d%|\d[MG]\b/, `${name} at ${width} has no figure among this many machines: ${cell}`);
 			}
 			// Ten machines never take more than three rows; twenty take what the tightest cells need.
 			assert.ok(rows.length <= (machines === 10 ? 3 : width >= 140 ? 4 : width >= 100 ? 5 : 7), `${machines} machines at ${width} take ${rows.length} rows`);
 		}
 	}
 	const ctx = fleet();
-	assert.match(text(hostGrid(ctx, 212)), /● spark0 +14% +115\/123G +g62% +98\/123G/, "ten machines in two rows of 212 columns: CPU, memory and GPU with their sizes");
-	assert.match(text(hostGrid(ctx, 100)), /● spark0 m93% g62% v80%/, "at 100 columns: how full memory is, how busy the GPU and how full its memory");
-	// With few machines there is room for trends and gauges.
+	const wide = hostGrid(ctx, 212);
+	assert.equal(wide.length, 2, "ten machines in two rows of 212 columns");
+	assert.match(text(wide), /● spark0 +mem [━╸]{6} +gpu [━╸]{6} +vram [━╸]{6}/, "a gauge each for memory, GPU use and GPU memory");
+	// A gauge is as full as what it measures: how full in the color of its level, how busy in the accent.
+	for (const [what, drawn] of [
+		["desk's memory, 8.3 of 15G", `${theme.muted("mem")} ${gauge(8.3 / 15, 6, theme.working)}`],
+		["spark0's memory, 115 of 123G", `${theme.muted("mem")} ${gauge(115 / 123, 6, theme.error)}`],
+		["spark0's GPU, 62% busy", `${theme.muted("gpu")} ${gauge(0.62, 6, theme.accent)}`],
+		["spark0's GPU memory, 98 of 123G", `${theme.muted("vram")} ${gauge(98 / 123, 6, theme.waiting)}`],
+	]) assert.ok(wide.join("\n").includes(drawn), what);
+	assert.match(text(hostGrid(ctx, 260)), /● spark0 +cpu [━╸]{4,} +mem [━╸]{4,} +gpu [━╸]{4,} +vram [━╸]{4,}/, "CPU has its gauge where four fit");
+	assert.match(text(hostGrid(ctx, 180)), /● spark0 +mem [━╸]{6} +gpu [━╸]{6} +vram [━╸]{6}/, "a third row before the gauges lose their names");
+	assert.match(text(hostGrid(ctx, 100)), /● spark0 m[━╸]{3} g[━╸]{3} v[━╸]{3}/, "at 100 columns: the same three gauges under their initials");
+	// With few machines there is room for trends and figures.
 	for (const name of FLEET_HOSTS.slice(2)) ctx.remotes.delete(name);
 	const few = text(hostGrid(ctx, 212));
 	assert.equal(few.split("\n").length, 1);
