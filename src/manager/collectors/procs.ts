@@ -2,9 +2,11 @@
 // into the pi process itself (direct) and everything it caused (indirect).
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, readlinkSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
-import { workIdentity } from "../jobs/records.ts";
+import { join } from "node:path";
+import { WINDOWS } from "../../platform/index.ts";
+import { detectBackground, type BackgroundInfo } from "./background.ts";
 import type { GpuSample } from "./gpu.ts";
+import { WindowsProcSampler } from "./procs-windows.ts";
 
 export interface ProcStat {
 	pid: number;
@@ -62,7 +64,6 @@ export interface Background {
 }
 
 /** The cached part of a [Background]; CPU and memory are measured each sample. */
-type BackgroundInfo = Omit<Background, "cpu" | "rss">;
 
 export interface ResourceSample {
 	directCpu: number;
@@ -136,13 +137,15 @@ function getconf(name: string, fallback: number): number {
 }
 
 /** A sample is sent every two seconds, so what labels its background work is kept short. */
-const BACKGROUND_LIMITS = { name: 120, detail: 300 };
 
 function procKey(stat: ProcStat): string {
 	return `${stat.pid}:${stat.starttime}`;
 }
 
 export class ProcSampler {
+	close(): void {
+		// /proc needs no resources of its own.
+	}
 	private readonly procRoot: string;
 	private readonly appSlice: string;
 	private readonly hz = getconf("CLK_TCK", 100);
@@ -424,27 +427,13 @@ export class ProcSampler {
 		const key = procKey(stat);
 		const cached = this.backgroundCache.get(key);
 		if (cached !== undefined) return cached ?? undefined;
-		const args = this.argsOf(stat);
-		const supervisor = args.findIndex((arg) => arg.endsWith("/managed-job-supervisor.js"));
-		const launch = supervisor >= 0 ? args[supervisor + 1] : undefined;
-		if (launch?.endsWith(".launch.json")) {
-			const record = launch.replace(/\.launch\.json$/, ".json");
-			const id = basename(record, ".json");
-			const identity = workIdentity("job", record, BACKGROUND_LIMITS);
-			const work: BackgroundInfo = { kind: "job", id, label: identity.name ?? id, detail: identity.detail, startedAt: this.startedAt(stat) };
-			// The job record is written just after the supervisor starts; look again until it has the name.
-			if (identity.name) this.backgroundCache.set(key, work);
-			return work;
-		}
-		const mode = args.indexOf("--mode");
-		if (mode < 0 || args[mode + 1] !== "rpc") {
+		const work = detectBackground(this.argsOf(stat), this.startedAt(stat));
+		if (!work) {
 			this.backgroundCache.set(key, null);
 			return undefined;
 		}
-		const sessionDir = args.includes("--session-dir") ? args[args.indexOf("--session-dir") + 1] : undefined;
-		const id = sessionDir ? basename(sessionDir) : undefined;
-		const identity = sessionDir && id ? workIdentity("subagent", join(dirname(dirname(sessionDir)), "records", `${id}.json`), BACKGROUND_LIMITS) : {};
-		const work: BackgroundInfo = { kind: "subagent", id, label: identity.name ?? id ?? "subagent", detail: identity.detail, startedAt: this.startedAt(stat) };
+		// The job record is written just after the supervisor starts; look again until it has the name.
+		if (work.kind === "job" && work.label === work.id) return work;
 		this.backgroundCache.set(key, work);
 		return work;
 	}
@@ -518,4 +507,16 @@ export class ProcSampler {
 			for (const key of cache.keys()) if (!this.prevProcs.has(key)) cache.delete(key);
 		}
 	}
+}
+
+/** What the runtime needs from a platform's process data. */
+export interface Sampler {
+	sample(targets: readonly SampleTarget[], gpu: GpuSample | undefined): Sample;
+	/** Stops anything the sampler started. */
+	close(): void;
+}
+
+/** This machine's process data: /proc and cgroups on POSIX, a streamed Win32_Process table on Windows. */
+export function createProcSampler(options: { procRoot?: string } = {}): Sampler {
+	return WINDOWS ? new WindowsProcSampler() : new ProcSampler(options);
 }

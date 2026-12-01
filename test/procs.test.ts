@@ -4,8 +4,11 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { after } from "node:test";
 import { parseStat, ProcSampler } from "../src/manager/collectors/procs.ts";
+import { posixTest } from "./platform.ts";
+
+const test = posixTest("/proc and cgroup fixtures");
 
 const children: ChildProcess[] = [];
 after(() => {

@@ -8,7 +8,7 @@ import { agentDir, RecoveryJournal, type InterruptedSession } from "./recovery.t
 import { ContextWindows } from "./context/windows.ts";
 import { BridgeHub, pidAlive } from "./collectors/bridges.ts";
 import { GpuMonitor } from "./collectors/gpu.ts";
-import { ProcSampler } from "./collectors/procs.ts";
+import { createProcSampler, type Sampler } from "./collectors/procs.ts";
 import { QuotaMonitor } from "./collectors/quota.ts";
 import { Dismissals, dismissalName } from "./dismissals.ts";
 import { WorkMonitor } from "./jobs/monitor.ts";
@@ -39,7 +39,7 @@ export class ManagerRuntime {
 	readonly recovery: RecoveryJournal;
 	private interrupted: InterruptedSession[] = [];
 	private readonly dismissals: Dismissals;
-	private readonly sampler: ProcSampler;
+	private readonly sampler: Sampler;
 	private readonly listeners = new Set<() => void>();
 	/** Remote hosts with a sample request in flight. */
 	private readonly sampling = new Set<string>();
@@ -51,7 +51,7 @@ export class ManagerRuntime {
 	 */
 	constructor(options: { agent?: string; runtimeDir?: string; cacheDir?: string; cacheName?: string; procRoot?: string; hosts?: readonly string[]; relay?: (host: string) => readonly string[] } = {}) {
 		const agent = options.agent ?? agentDir();
-		this.sampler = new ProcSampler({ procRoot: options.procRoot });
+		this.sampler = createProcSampler({ procRoot: options.procRoot });
 		this.sessionRoot = join(agent, "sessions");
 		this.recovery = new RecoveryJournal(agent);
 		this.runtimeDir = options.runtimeDir ?? socketDir();
@@ -228,6 +228,7 @@ export class ManagerRuntime {
 		for (const timer of this.timers) clearInterval(timer);
 		this.timers = [];
 		this.listeners.clear();
+		this.sampler.close();
 		this.hub.close();
 		for (const remote of this.network.remotes.values()) remote.close();
 		this.usage.close();

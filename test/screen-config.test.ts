@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test, type TestContext } from "node:test";
+import { type TestContext } from "node:test";
 import { screenConfig } from "../src/manager/actions/screen-config.ts";
 import { launchSession } from "../src/manager/actions/launch.ts";
+import { posixTest } from "./platform.ts";
+
+const test = posixTest("GNU screen and a shell script");
 
 function fixture(t: TestContext, version = "Screen version 4.09.01 (GNU) 20-Aug-23") {
 	const root = mkdtempSync(join(tmpdir(), "pi-dash-screen-config-"));

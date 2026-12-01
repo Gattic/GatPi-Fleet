@@ -6,9 +6,12 @@ import { syncBuiltinESMExports } from "node:module";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { afterEach, beforeEach, test } from "node:test";
+import { afterEach, beforeEach } from "node:test";
 import { launchReservation, launchSession } from "../src/manager/actions/launch.ts";
 import { processIdentity } from "../src/manager/recovery.ts";
+import { posixTest } from "./platform.ts";
+
+const test = posixTest("launches go through GNU screen and a shell script");
 
 const screenVersion = 'if [ "$1" = "--version" ]; then echo "Screen version 4.09.01 (GNU)"; exit 0; fi\n';
 

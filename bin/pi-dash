@@ -1,12 +1,49 @@
-#!/usr/bin/env sh
-# Runs the dashboard from dist/, the sources with their types already stripped (scripts/build.ts),
-# built here first when it is missing or a source is newer. Run from src/, Node would strip the
-# types itself, with a compiler that then stays in the dashboard's process: about 20 MB.
-root=$(dirname "$(readlink -f "$0")")/..
-if [ ! -e "$root/dist/.built" ] || [ -n "$(find "$root/src" "$root/scripts/build.ts" -newer "$root/dist/.built" | head -n 1)" ]; then
-	node "$root/scripts/build.ts" || exit
-fi
-# The dashboard's garbage is short-lived: the strings of the next frame, a few MB per second. By
-# default V8 grows the young generation to about 28 MB for it; with 4 MB semi-spaces (about one
-# scavenge per second) it stays at 8 MB.
-exec node --max-semi-space-size=4 "$root/dist/dashboard/main.js" "$@"
+#!/usr/bin/env -S node --max-semi-space-size=4
+// Runs the dashboard from dist/, the sources with their types already stripped (scripts/build.ts),
+// built here first when it is missing or a source is newer. Importing it in this process keeps one
+// Node process: stripping the types as they load would leave a compiler in the dashboard for good,
+// and starting a second process would cost more than the semi-space setting saves.
+//
+// Plain JavaScript, because Node strips types only from `.ts` files: this file has no extension and
+// is executed through its shebang. The shebang carries the V8 setting: npm's Windows shim and the
+// POSIX symlink both start this file with `node --max-semi-space-size=4`. Running `node bin/pi-dash`
+// directly skips it.
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+const stamp = join(root, "dist", ".built");
+
+/** Whether any file under `dir` is newer than `since`. */
+function newerThan(dir, since) {
+	let entries;
+	try {
+		entries = readdirSync(dir);
+	} catch {
+		return false;
+	}
+	for (const name of entries) {
+		const path = join(dir, name);
+		let info;
+		try {
+			info = statSync(path);
+		} catch {
+			continue;
+		}
+		if (info.isDirectory() ? newerThan(path, since) : info.mtimeMs > since) return true;
+	}
+	return false;
+}
+
+const built = existsSync(stamp) ? statSync(stamp).mtimeMs : 0;
+const buildScript = join(root, "scripts", "build.ts");
+const stale = built === 0 || !existsSync(buildScript) || statSync(buildScript).mtimeMs > built || newerThan(join(root, "src"), built);
+
+if (stale) {
+	const build = spawnSync(process.execPath, [buildScript], { stdio: "inherit" });
+	if (build.status !== 0) process.exit(build.status ?? 1);
+}
+
+void import(pathToFileURL(join(root, "dist", "dashboard", "main.js")).href);
