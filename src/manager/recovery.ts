@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { WINDOWS } from "../platform/index.ts";
+import { windowsProcessIdentity } from "../platform/processes.ts";
 import type { SessionState } from "../protocol/index.ts";
 
 export function agentDir(): string {
@@ -40,6 +42,7 @@ type IdentityReader = (pid: number) => string | undefined | null;
 
 /** undefined means gone; null means unknown (permissions etc.), which must not suggest recovery. */
 export function processIdentity(pid: number): string | undefined | null {
+	if (WINDOWS) return windowsProcessIdentity(pid);
 	try {
 		const boot = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
 		const stat = readFileSync(`/proc/${pid}/stat`, "utf8");

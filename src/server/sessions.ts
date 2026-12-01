@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { basename, isAbsolute, relative, sep } from "node:path";
+import { hostPath } from "../platform/index.ts";
 import { realpathSync } from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 import { hostRows, openCwds, rowCwd, rowIncarnation, rowLabel, type SessionRow } from "../manager/model/store.ts";
@@ -123,7 +124,7 @@ export function memoriesProjection(page: MemoryPage, readOnly: string | null) {
 }
 
 function choices(host: string | undefined, projects: readonly Project[]): ProjectChoice[] {
-	return projects.slice(0, 200).map(({ cwd }) => ({ id: ref(host === undefined ? cwd : `${host}:${cwd}`), host: host ?? null, label: basename(cwd), path: cwd }));
+	return projects.slice(0, 200).map(({ cwd }) => ({ id: ref(host === undefined ? cwd : `${host}:${cwd}`), host: host ?? null, label: host === undefined ? basename(cwd) : hostPath.basename(cwd), path: cwd }));
 }
 
 export class Sessions {

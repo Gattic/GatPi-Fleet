@@ -1,7 +1,8 @@
 // Root component: owns the current view, selection, overlays and user actions.
 import { existsSync, statSync, unlinkSync } from "node:fs";
 import { homedir, hostname } from "node:os";
-import { basename, join } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
+import { hostPath, WINDOWS } from "../../platform/index.ts";
 import { type Component, Key, matchesKey, type OverlayHandle, type OverlayOptions, type SelectItem, stripTerminalSequences, type TUI, type TuiMouseEvent, type TuiMouseEventResult, visibleWidth } from "@earendil-works/pi-tui";
 import { type Command, THINKING_LEVELS, type DeliverAs } from "../../protocol/index.ts";
 import { COMMIT_REVIEW_PROMPT, gitDirtySummary, gitHeadLabel, type GitBranch, type GitOperationResult, type GitService, type GitSummary, isGitSummaryClean } from "../../manager/actions/git.ts";
@@ -954,7 +955,7 @@ export class App implements Component {
 		const working = row.bridge?.phase === "working";
 		const message = `${recycle ? "Close and start a fresh session in the same project" : "Close"} ${label}?${working ? " It closes when the current run finishes (x aborts it)." : ""}`;
 		this.confirm(recycle ? "Recycle" : "Close", message, () => {
-			if (recycle && cwd) this.recycles.set(row.key, { host: row.host, cwd, label: basename(cwd) });
+			if (recycle && cwd) this.recycles.set(row.key, { host: row.host, cwd, label: row.host === undefined ? basename(cwd) : hostPath.basename(cwd) });
 			this.send(row, { kind: "shutdown" }, recycle ? `closing ${label}; a new session starts when it exits` : `closing ${label}`);
 		});
 	}
@@ -1035,7 +1036,7 @@ export class App implements Component {
 				extraItem: (filter) => (host === undefined ? localDirectoryItem(filter, items) : remoteDirectoryItem(host, filter, items)),
 				onSelect: (item) => {
 					this.closeOverlay();
-					this.launch(host, item.value, basename(item.value));
+					this.launch(host, item.value, host === undefined ? basename(item.value) : hostPath.basename(item.value));
 				},
 				onCancel: () => this.closeOverlay(),
 			}),
@@ -1051,11 +1052,11 @@ export class App implements Component {
 		if (!entries.length) return this.notify("No interrupted sessions recorded on connected hosts");
 		this.show(new Picker({
 			title: "Interrupted sessions · no graceful shutdown recorded",
-			items: entries.map((entry, index) => ({ value: String(index), label: `${entry.name || basename(entry.cwd)} · ${entry.sessionId}`, description: this.projectPath(entry.host, entry.cwd) })),
+			items: entries.map((entry, index) => ({ value: String(index), label: `${entry.name || (entry.host === undefined ? basename(entry.cwd) : hostPath.basename(entry.cwd))} · ${entry.sessionId}`, description: this.projectPath(entry.host, entry.cwd) })),
 			onSelect: (item) => {
 				const entry = entries[Number(item.value)];
 				this.show(new Picker({
-					title: `${entry.name || basename(entry.cwd)} · ${this.projectPath(entry.host, entry.cwd)}`,
+					title: `${entry.name || (entry.host === undefined ? basename(entry.cwd) : hostPath.basename(entry.cwd))} · ${this.projectPath(entry.host, entry.cwd)}`,
 					items: [
 						{ value: "resume", label: "Resume interrupted session", description: `pi --session ${entry.sessionFile}` },
 						{ value: "dismiss", label: "Dismiss recovery suggestion", description: "Keeps the saved conversation" },
@@ -1138,7 +1139,7 @@ export class App implements Component {
 					this.closeOverlay();
 					const blocked = resumeBlocked(hostRows(this.services.store.ordered(), row.host), cwd, item.value);
 					if (blocked) return this.notify(blocked, true);
-					this.launch(row.host, cwd, basename(cwd), item.value, row.exitedAt !== undefined ? row : undefined);
+					this.launch(row.host, cwd, row.host === undefined ? basename(cwd) : hostPath.basename(cwd), item.value, row.exitedAt !== undefined ? row : undefined);
 				},
 				onCancel: () => this.closeOverlay(),
 			}),
@@ -1147,7 +1148,7 @@ export class App implements Component {
 
 	private openPeek(row: SessionRow): void {
 		const sty = rowSty(row);
-		if (!sty || row.exitedAt !== undefined) return this.notify(`${rowLabel(row)} is not running inside screen`, true);
+		if (!sty || row.exitedAt !== undefined) return this.notify(this.noScreenReason(row), true);
 		const window = rowWindow(row);
 		let lines: string[] | undefined;
 		let refresh: () => void;
@@ -1260,9 +1261,15 @@ export class App implements Component {
 		);
 	}
 
+	/** Why a local session cannot be attached or peeked at, in this machine's own terms. */
+	private noScreenReason(row: SessionRow): string {
+		if (row.host === undefined && WINDOWS) return `${rowLabel(row)} runs in a Windows Terminal tab; attaching and peeking need GNU screen, which Windows does not have`;
+		return `${rowLabel(row)} is not running inside screen`;
+	}
+
 	private async attach(row: SessionRow): Promise<void> {
 		const sty = rowSty(row);
-		if (!sty || row.exitedAt !== undefined) return this.notify(`${rowLabel(row)} is not running inside screen`, true);
+		if (!sty || row.exitedAt !== undefined) return this.notify(this.noScreenReason(row), true);
 		const tui = this.services.tui;
 		this.attached = true;
 		tui.stop({ preserveScreen: true });
@@ -1280,8 +1287,9 @@ export class App implements Component {
 
 /** A typed directory on this machine that the project list does not have. */
 function localDirectoryItem(filter: string, items: readonly SelectItem[]): SelectItem | undefined {
-	const path = filter.startsWith("~") ? join(homedir(), filter.slice(1)) : filter;
-	if (!path.startsWith("/") || items.some((item) => item.value === path)) return undefined;
+	const expanded = filter.startsWith("~") ? join(homedir(), filter.slice(1)) : filter;
+	if (!isAbsolute(expanded) || items.some((item) => item.value === expanded)) return undefined;
+	const path = resolve(expanded);
 	try {
 		return existsSync(path) && statSync(path).isDirectory() ? { value: path, label: `open ${shortPath(path)}`, description: "directory" } : undefined;
 	} catch {

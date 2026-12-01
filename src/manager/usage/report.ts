@@ -1,5 +1,6 @@
 // Usage aggregates shown by the dashboard's usage view and served to the phone by the gateway.
 import { basename } from "node:path";
+import { hostPath } from "../../platform/index.ts";
 import type { RemoteHost } from "../remote/host.ts";
 import type { FileUsage, UsageBucket } from "./types.ts";
 import type { UsageIndex } from "./usage-index.ts";
@@ -81,6 +82,6 @@ export function indexing(index: UsageIndex, remotes: Iterable<RemoteHost>): bool
 
 /** How a session that is no longer open is named: by project (and host, as `project@host`) and its name (or first prompt), so sessions of one project stay apart. */
 export function sessionTitle(file: FileUsage): { project: string; title?: string } {
-	const project = file.cwd ? basename(file.cwd) : "unknown";
+	const project = file.cwd ? (file.host === undefined ? basename(file.cwd) : hostPath.basename(file.cwd)) : "unknown";
 	return { project: file.host === undefined ? project : `${project}@${file.host}`, title: file.name ?? file.firstPrompt };
 }

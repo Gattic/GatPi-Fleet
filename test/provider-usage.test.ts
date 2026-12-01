@@ -309,7 +309,8 @@ test("controllers share in-flight reservations and successful readings with priv
 	assert.deepEqual(restarted.snapshot(NOW), f.snapshot());
 	const dir = join(f.dir, "pi-dash", "quota");
 	assert.equal(statSync(dir).mode & 0o777, 0o700);
-	assert.deepEqual(readdirSync(dir).sort(), ["anthropic.json", "anthropic.json.lock"]);
+	// The lock is a transient file: an exclusive create, removed by the holder that made it.
+	assert.deepEqual(readdirSync(dir).sort(), ["anthropic.json"]);
 	assert.equal(statSync(join(dir, "anthropic.json")).mode & 0o777, 0o600);
 	assert.doesNotMatch(readFileSync(join(dir, "anthropic.json"), "utf8"), /secret-access|private-account|Authorization|Bearer/);
 	f.tick(10 * 60_000);
