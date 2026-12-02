@@ -3,6 +3,7 @@
 // latest snapshot synchronously. The same query, for one pid, gives a process identity: its
 // creation time, which a reused pid does not share.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import type { Socket } from "node:net";
 import { createInterface } from "node:readline";
 
 export interface WinProcess {
@@ -80,6 +81,9 @@ export class WindowsProcessTable {
 			{ stdio: ["ignore", "pipe", "ignore"], windowsHide: true },
 		);
 		this.child = child;
+		// The sampler is a helper, never a reason to stay alive: a process that forgot `stop()` still exits.
+		child.unref();
+		(child.stdout as Socket).unref();
 		const lines = createInterface({ input: child.stdout!, crlfDelay: Infinity });
 		lines.on("line", (line) => {
 			let parsed: unknown;

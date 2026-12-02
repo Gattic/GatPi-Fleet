@@ -85,6 +85,7 @@ function serve(): void {
 		},
 	});
 	const sampler = createProcSampler();
+	sampler.start?.();
 	const gpu = new GpuMonitor();
 	const git = new GitCli();
 	const peeks = new Set<string>();

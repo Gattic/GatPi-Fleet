@@ -30,7 +30,8 @@ export class WindowsProcSampler implements Sampler {
 	private prevHost: { idle: number; total: number } | undefined;
 	private readonly backgroundCache = new Map<string, BackgroundInfo | null>();
 
-	constructor() {
+	/** The streamed table starts with the manager, not with the sampler, so that building one costs no process. */
+	start(): void {
 		this.table.start();
 	}
 

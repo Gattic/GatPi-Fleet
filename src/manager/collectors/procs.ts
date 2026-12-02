@@ -512,6 +512,12 @@ export class ProcSampler {
 /** What the runtime needs from a platform's process data. */
 export interface Sampler {
 	sample(targets: readonly SampleTarget[], gpu: GpuSample | undefined): Sample;
+	/**
+	 * Starts whatever the sampler streams from, when the manager starts. A sampler that needs a
+	 * helper process must not start it when it is made: a manager that is only built (as every test
+	 * does) would then leave a process behind.
+	 */
+	start?(): void;
 	/** Stops anything the sampler started. */
 	close(): void;
 }

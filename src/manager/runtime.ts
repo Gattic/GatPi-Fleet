@@ -212,6 +212,7 @@ export class ManagerRuntime {
 		// This machine's session files; each remote host's relay indexes its own and pushes the result.
 		const usage = () => this.usage.scan([...new Set([...this.usage.cwds(), ...hostRows(this.store.ordered(), undefined).flatMap((row) => rowCwd(row) ?? [])])]);
 		for (const remote of this.network.remotes.values()) remote.start();
+		this.sampler.start?.();
 		this.hub.scan();
 		sample();
 		slow();
