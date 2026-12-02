@@ -1,0 +1,124 @@
+{
+  "tree": {
+    "leafId": "a5",
+    "matched": 14,
+    "rows": [
+      {
+        "id": "u1",
+        "parent": null,
+        "kind": "user",
+        "text": "Fix the relay test",
+        "label": null,
+        "active": true
+      },
+      {
+        "id": "t1",
+        "parent": "u1",
+        "kind": "tool",
+        "text": "bash: npm test",
+        "label": null,
+        "active": true
+      },
+      {
+        "id": "a2",
+        "parent": "t1",
+        "kind": "assistant",
+        "text": "The clock is read twice.",
+        "label": null,
+        "active": true
+      },
+      {
+        "id": "s1",
+        "parent": "a2",
+        "kind": "summary",
+        "text": "Tried one reading of the clock.",
+        "label": null,
+        "active": true
+      },
+      {
+        "id": "u3",
+        "parent": "s1",
+        "kind": "user",
+        "text": "Mock the clock instead",
+        "label": null,
+        "active": true
+      },
+      {
+        "id": "m1",
+        "parent": "u3",
+        "kind": "other",
+        "text": "model: claude-opus",
+        "label": null,
+        "active": true
+      },
+      {
+        "id": "a4",
+        "parent": "m1",
+        "kind": "assistant",
+        "text": "(aborted)",
+        "label": null,
+        "active": true
+      },
+      {
+        "id": "b1",
+        "parent": "a4",
+        "kind": "bash",
+        "text": "git status",
+        "label": null,
+        "active": true
+      },
+      {
+        "id": "x1",
+        "parent": "b1",
+        "kind": "message",
+        "text": "note: Remember the review",
+        "label": null,
+        "active": true
+      },
+      {
+        "id": "c1",
+        "parent": "x1",
+        "kind": "compaction",
+        "text": "12k tokens",
+        "label": null,
+        "active": true
+      },
+      {
+        "id": "a5",
+        "parent": "c1",
+        "kind": "assistant",
+        "text": "Mocked.",
+        "label": null,
+        "active": true
+      },
+      {
+        "id": "u2",
+        "parent": "a2",
+        "kind": "user",
+        "text": "Use one reading of the clock 界",
+        "label": "checkpoint",
+        "active": false
+      },
+      {
+        "id": "a3",
+        "parent": "u2",
+        "kind": "assistant",
+        "text": "Done: one reading.",
+        "label": null,
+        "active": false
+      },
+      {
+        "id": "l1",
+        "parent": "a3",
+        "kind": "other",
+        "text": "label: checkpoint",
+        "label": null,
+        "active": false
+      }
+    ]
+  },
+  "entry": {
+    "text": "Use one reading\nof the clock 界",
+    "clipped": false
+  }
+}

@@ -4,7 +4,7 @@ import Schema from "typebox/schema";
 import { MEMORY_TYPES } from "../manager/memory/entries.ts";
 import { MEMORY_CONTENT_LIMIT, MEMORY_SORTS, MEMORY_TITLE_LIMIT, MEMORY_WORD_LIMIT, MEMORY_WORDS_MAX } from "../manager/memory/query.ts";
 import { RECALL_SCOPES } from "../manager/memory/recall.ts";
-import { MAX_SUGGESTION_DIRECTION, THINKING_LEVELS } from "../protocol/index.ts";
+import { MAX_SUGGESTION_DIRECTION, THINKING_LEVELS, TREE_INSTRUCTIONS_LIMIT, TREE_LABEL_LIMIT } from "../protocol/index.ts";
 
 export const API_VERSION = 1;
 export const MAX_BODY = 128 * 1024;
@@ -19,6 +19,9 @@ const text = (max: number) => Type.String({ minLength: 1, maxLength: max, patter
 const object = <P extends Type.TProperties>(properties: P) => Type.Object(properties, { additionalProperties: false });
 export const Reference = Type.String({ pattern: "^[a-f0-9]{32}$" });
 export const RequestId = Type.String({ pattern: "^[a-f0-9-]{36}$" });
+/** An entry of a session's tree, by the id the tree lists it with: pi's own, so not a reference the gateway made. */
+export const ENTRY_ID = "[A-Za-z0-9_-]{1,64}";
+export const EntryId = Type.String({ pattern: `^${ENTRY_ID}$` });
 export const CommandSchema = Type.Union([
 	object({ kind: Type.Literal("prompt"), text: text(MAX_PROMPT), deliverAs: Type.Optional(Type.Union([Type.Literal("steer"), Type.Literal("followUp")])) }),
 	object({ kind: Type.Literal("ask"), question: text(4000) }),
@@ -30,6 +33,10 @@ export const CommandSchema = Type.Union([
 	object({ kind: Type.Literal("suggest"), direction: Type.Optional(text(MAX_SUGGESTION_DIRECTION)) }),
 	// Answers one pending approval by the id the bridge published.
 	object({ kind: Type.Literal("approval"), id: text(80), decision: Type.Union([Type.Literal("accept"), Type.Literal("deny")]) }),
+	// Moves the session to an entry of its tree; the branch it leaves is summarized first when asked.
+	object({ kind: Type.Literal("tree"), entryId: EntryId, summarize: Type.Boolean(), instructions: Type.Optional(text(TREE_INSTRUCTIONS_LIMIT)) }),
+	// An empty label removes the entry's label.
+	object({ kind: Type.Literal("label"), entryId: EntryId, label: Type.String({ maxLength: TREE_LABEL_LIMIT }) }),
 	// The managers act on these, not the bridge.
 	object({ kind: Type.Literal("restart") }), object({ kind: Type.Literal("dismiss") }),
 ]);

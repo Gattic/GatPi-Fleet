@@ -14,7 +14,8 @@ import { usageReport } from "../src/server/usage.ts";
 import { UncertainCommandError } from "../src/manager/collectors/bridges.ts";
 import { resumeBlocked } from "../src/manager/actions/launch.ts";
 import { sessionDirName } from "../src/manager/actions/sessions.ts";
-import { emptyUsage, encodeMessage, LineDecoder, PROTOCOL_VERSION, socketPath, type ClientMessage, type MemoryStoreChange, type SessionState } from "../src/protocol/index.ts";
+import { sessionTree, treeEntryText } from "../src/bridge/tree.ts";
+import { emptyUsage, encodeMessage, LineDecoder, PROTOCOL_VERSION, socketPath, type ClientMessage, type Command, type MemoryStoreChange, type QueryMessage, type SessionState } from "../src/protocol/index.ts";
 import { DeviceStore } from "../src/server/auth.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { type ApiError, CommandRequestSchema, GitRequestSchema, LaunchRequestSchema, MemoriesRequestSchema, MemoryChangeRequestSchema, SubscriptionSchema } from "../src/server/contract.ts";
@@ -26,6 +27,7 @@ import { usageFixture } from "../scripts/usage-fixture.ts";
 import { contextFixture } from "../scripts/context-fixture.ts";
 import { roadmapFixture } from "../scripts/roadmap-fixture.ts";
 import { memoriesFixture } from "../scripts/memories-fixture.ts";
+import { TREE_LEAF, treeEntries, treeNodes } from "../scripts/tree-fixture.ts";
 import { posixTest } from "./platform.ts";
 
 const test = posixTest("bridges listen on unix sockets");
@@ -66,6 +68,9 @@ test("HTTPS gateway authenticates, streams private projections, and never replay
 	let commands = 0;
 	// What the session is told to change in its own copy of the project's memories.
 	const memoryChanges: MemoryStoreChange[] = [];
+	// What the session is told about its tree, and the entries it answers for.
+	const treeCommands: Command[] = [];
+	const entries = treeEntries();
 	let bridgeSocket: Socket;
 	const bridge = createServer((s) => {
 		bridgeSocket = s;
@@ -74,9 +79,18 @@ test("HTTPS gateway authenticates, streams private projections, and never replay
 		const decoder = new LineDecoder(); s.setEncoding("utf8");
 		s.on("data", (chunk: string) => {
 			for (const m of decoder.push(chunk)) {
+				const { id, query } = m as QueryMessage;
+				if ((m as QueryMessage).type === "query") {
+					const entry = query.kind === "entry" ? entries.find((candidate) => candidate.id === query.id) : undefined;
+					if (query.kind === "tree") s.write(encodeMessage({ type: "result", id, ok: true, value: sessionTree(treeNodes(entries), entries, TREE_LEAF, query.filter) }));
+					else if (entry) s.write(encodeMessage({ type: "result", id, ok: true, value: treeEntryText(entry) }));
+					else s.write(encodeMessage({ type: "result", id, ok: false, error: "entry no longer exists; refresh the tree" }));
+					continue;
+				}
 				const command = m as ClientMessage;
 				assert.equal(command.target.instanceId, state.instanceId);
 				if (command.command.kind === "memory") memoryChanges.push(command.command.change);
+				else if (command.command.kind === "tree" || command.command.kind === "label") treeCommands.push(command.command);
 				else commands++;
 				s.write(encodeMessage({ type: "ack", id: command.id, ok: true }));
 			}
@@ -263,6 +277,32 @@ test("HTTPS gateway authenticates, streams private projections, and never replay
 	assert.equal((await get(route, { ...input, requestId: randomUUID(), epoch: randomUUID() })).status, 409);
 	assert.equal((await get(route, { ...input, requestId: randomUUID(), command: { kind: "shell", text: "bad" } })).status, 400);
 	assert.equal((await get(route, { ...input, requestId: randomUUID(), extra: true })).status, 400);
+
+	// The session's tree: its bridge answers each question, and what it says reaches the phone without terminal controls.
+	const treeRoute = `/api/v1/sessions/${id}/tree`;
+	for (const path of [`${treeRoute}/default`, `${treeRoute}/entries/t1`]) {
+		assert.equal((await get(path, undefined, "")).status, 401, path);
+		assert.equal((await get(path, undefined, auth, "https://evil.invalid")).status, 403, path);
+	}
+	assert.equal(info.capabilities.includes("tree"), true);
+	const prompts = (await get(`${treeRoute}/user-only`)).data;
+	assert.deepEqual([prompts.leafId, prompts.matched, prompts.rows.map((row: { id: string; parent: string | null; label: string | null; active: boolean }) => [row.id, row.parent, row.label, row.active])],
+		[TREE_LEAF, 3, [["u1", null, null, true], ["u3", "u1", null, true], ["u2", "u1", "checkpoint", false]]]);
+	assert.deepEqual((await get(`${treeRoute}/entries/t1`)).data, { text: "1 failing\nrelay.test.ts", clipped: false }, "an entry's text keeps its lines and loses its colours");
+	assert.deepEqual(await get(`${treeRoute}/entries/gone`), { status: 409, data: { error: "entry no longer exists; refresh the tree" } });
+	for (const path of [treeRoute, `${treeRoute}/newest`, `${treeRoute}/entries/a%20b`, `${treeRoute}/entries/u1/text`]) assert.equal((await get(path)).status, 404, path);
+	// Moving in the tree and labelling an entry are commands, with a receipt like any other.
+	const move = { ...input, requestId: randomUUID(), command: { kind: "tree", entryId: "u2", summarize: true, instructions: "Keep the test names" } };
+	const label = { ...input, requestId: randomUUID(), command: { kind: "label", entryId: "u2", label: "" } };
+	for (const accepted of [move, label]) {
+		assert.equal((await get(route, accepted)).status, 202);
+		await until(() => frames.find((f) => f.receipt?.requestId === accepted.requestId && f.receipt.state === "accepted"));
+	}
+	assert.deepEqual(treeCommands, [move.command, label.command]);
+	for (const invalid of [{ kind: "tree", entryId: "u2" }, { kind: "tree", entryId: "../u2", summarize: false }, { kind: "tree", entryId: "u2", summarize: false, instructions: " " }, { kind: "label", entryId: "u2", label: "x".repeat(101) }, { kind: "label", entryId: "u2" }]) {
+		assert.equal((await get(route, { ...input, requestId: randomUUID(), command: invalid })).status, 400, JSON.stringify(invalid));
+	}
+	assert.equal(treeCommands.length, 2);
 	const changed = { ...state, instanceId: randomUUID() };
 	bridgeSocket!.write(encodeMessage({ type: "snapshot", state: changed }));
 	await until(() => gateway.sessions.overview()[0].id !== id);
@@ -273,6 +313,7 @@ test("HTTPS gateway authenticates, streams private projections, and never replay
 	const stale = { ...input, requestId: randomUUID(), revision: fresh.revision };
 	bridgeSocket!.write(encodeMessage({ type: "patch", changes: { phase: "working", phaseSince: 100 } }));
 	await until(() => gateway.sessions.detail(newId).revision !== fresh.revision);
+	assert.equal(gateway.sessions.overview()[0].commands.tree, "Move in the session tree only while idle");
 	await get(`/api/v1/sessions/${newId}/commands`, stale);
 	await until(() => frames.find((f) => f.receipt?.requestId === stale.requestId && f.receipt.state === "failed"));
 	assert.equal(commands, 1);
@@ -630,6 +671,14 @@ test("mobile contract fixtures and projections keep missing metrics missing and 
 	assert.deepEqual(fixture.sessions[0], summary(row));
 	const schemas = JSON.parse(readFileSync(new URL("../api/requests.schema.json", import.meta.url), "utf8"));
 	assert.deepEqual(schemas, JSON.parse(JSON.stringify({ command: CommandRequestSchema, git: GitRequestSchema, launch: LaunchRequestSchema, memories: MemoriesRequestSchema, memoryChange: MemoryChangeRequestSchema, subscribe: SubscriptionSchema })));
+});
+
+test("a session that summarizes the branch it leaves says so, and takes no prompt and no other move meanwhile", () => {
+	const runtime = new ManagerRuntime();
+	runtime.store.setState(11, { pid: 11, instanceId: "incarnation", sessionId: "session", cwd: "/project", phase: "working", phaseSince: 1, lastEventAt: 1, activity: { kind: "summarizing", since: 1 }, usage: { direct: emptyUsage(), indirect: emptyUsage() }, usageMinutes: [], tools: [], timeline: [], models: [], asks: [], prompts: [], slashCommands: [] });
+	const overview = summary(runtime.store.rows.get("11")!);
+	assert.deepEqual([overview.status.kind, overview.status.label], ["working", "summarizing"]);
+	assert.deepEqual([overview.commands.prompt, overview.commands.tree, overview.commands.label], ["The session is moving in its tree; prompt when it has moved", "Move in the session tree only while idle", null]);
 });
 
 test("the phone gets a project's memories as the dashboard finds and recalls them", () => {

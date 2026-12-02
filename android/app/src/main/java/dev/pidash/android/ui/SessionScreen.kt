@@ -137,9 +137,9 @@ internal fun SessionScreen(vm: DashViewModel, state: Dashboard, enabled: Boolean
                         ContextBreakdownCard(detail.context)
                         ResourcesCard(session)
                     }
-                    SessionTab.Manage -> ManageTab(vm, state, detail, enabled, can) {
-                        if (vm.gitCommitPrompt(session)) { revealComposer = true; tab = SessionTab.Chat }
-                    }
+                    SessionTab.Manage -> ManageTab(vm, state, detail, enabled, can, { if (vm.gitCommitPrompt(session)) revealComposer = true }, {
+                        revealComposer = true; tab = SessionTab.Chat
+                    })
                 }
             }
         }
@@ -483,10 +483,13 @@ private fun AskItem(ask: Ask) {
     }
 }
 
-/** Changing the session: run control first, then its model, git, glasses display and name. */
+/**
+ * Changing the session: run control first, then its model, tree, git, glasses display and name. [onReviewCommit]
+ * and [onPrompt] both put text in the draft and show Chat, where it is edited before anything is sent.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ManageTab(vm: DashViewModel, state: Dashboard, detail: Detail, enabled: Boolean, can: (String) -> Boolean, onReviewCommit: () -> Unit) {
+private fun ManageTab(vm: DashViewModel, state: Dashboard, detail: Detail, enabled: Boolean, can: (String) -> Boolean, onReviewCommit: () -> Unit, onPrompt: () -> Unit) {
     val session = detail.session
     var name by remember(session.id) { mutableStateOf(session.label) }
     fun command(kind: String, build: JSONObject.() -> Unit = {}) = vm.run { vm.repository.command(session, JSONObject().put("kind", kind).apply(build)) }
@@ -516,6 +519,8 @@ private fun ManageTab(vm: DashViewModel, state: Dashboard, detail: Detail, enabl
                 }
             }
         }
+        // A tree is read from the session itself: without a bridge there is none to list.
+        if (session.connected && session.status != "exited") TreeCard(vm, session, can("tree") && state.fresh && !state.detailStale, can("label") && state.fresh, onPrompt)
         GitCard(vm, session, state, enabled, can("prompt"), onReviewCommit)
         SessionGlassesCard(vm, detail)
         SectionCard("Session name") {

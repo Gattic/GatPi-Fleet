@@ -261,7 +261,7 @@ Below it, four tabs split the detail by what you are doing:
 - **Ask**: side questions and their answers.
 - **Activity**: roadmap, recent tools, context breakdown and resources (CPU, RAM, GPU, live
   tokens, cost).
-- **Manage**: run control, model and thinking, git, glasses and the session name.
+- **Manage**: run control, model and thinking, session tree, git, glasses and the session name.
 
 Each tab keeps its scroll position and expanded rows while you look at another one.
 The **Jobs** chip on Sessions opens a read-only jobs page: every running
@@ -324,6 +324,27 @@ anything. Update GatPi-Harness and `/reload` sessions to publish nested detail. 
 labelled, not guessed. Snapshots include the first 500 entries / 64 KiB, with titles capped at
 500 characters and the latest three notes at 200 characters each. A snapshot-limit notice gives
 the displayed/total entries; this is a current-roadmap viewer, not an archive or editor.
+
+**Manage → Session tree → Open session tree** shows pi's `/tree`: the session's entries, each after the one it
+hangs under, with the branch the session is on listed first. Rows are indented as in pi's own selector — a single
+continuation stays in its column, a branch steps in — and `▸` marks the row the session is on, `├` a continuation
+beside another. Under a row's text comes its label (`label: …`) and what it is (`branch summary`, `tool`, `bash`,
+`compaction`, …). The chips ask for pi's other views: **Default** (everything but pi's bookkeeping entries), **No
+tools**, **Prompts**, **Labeled** and **All**. **Find in the tree** keeps the rows in which every word occurs — in
+the text, the label or what the entry is — and hangs them under the nearest listed row above. The count says how
+many entries the filter lists; when the session sends only the newest 1,000 it says how many it holds. A row that
+can put away what follows it shows `▾` and `▸`.
+
+Tap a row for its text and what may be done with it. **Go here** moves the session like choosing that entry in pi's
+`/tree`: going to a prompt (or to a message an extension injected) puts the session *before* it and puts its text
+back in the draft, so sending it again is another branch; going to any other entry puts the session *after* it.
+**Summarize first** adds a field for what the summary should keep — empty lets pi write it its own way — and moves
+only once pi has summarized the branch it leaves; the sheet closes and the session shows it summarizing.
+**Save label** labels the entry and **Remove label** clears it. Moving needs an idle session and a connected app;
+reading and labelling do not. Where the session already is, the buttons are disabled. Nothing is sent as a prompt:
+the restored prompt is a draft, and an unsent draft is never overwritten (the message then says the prompt is in
+pi's own editor instead). An entry that has gone meanwhile is refused with pi's reason. Update the gateway and
+remote relays before using it: an older gateway is named with "Update the host: it does not list session trees yet".
 
 When a session's extension asks for a decision (for example GatPi-Harness's policy enforcer in `approval`
 mode), session detail shows an **Approvals** card under the header, above the tabs so it is reachable

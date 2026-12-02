@@ -2,7 +2,7 @@
 // dashboard: LF-delimited JSON over a per-process endpoint: a unix socket, or a named pipe on Windows.
 import { cacheDir as platformCacheDir, endpointPath, pidFromEndpoint, runtimeDir } from "../platform/index.ts";
 
-export const PROTOCOL_VERSION = 10;
+export const PROTOCOL_VERSION = 11;
 
 /** Where the endpoints live: a directory of `<pid>.sock` files, or the named-pipe namespace. */
 export function socketDir(env: NodeJS.ProcessEnv = process.env): string {
@@ -90,7 +90,8 @@ export interface UsageMinute {
 	cost: number;
 }
 
-export type ActivityKind = "model" | "thinking" | "writing" | "tool" | "compacting" | "continuing";
+/** `summarizing`: the branch a tree navigation leaves is being summarized. */
+export type ActivityKind = "model" | "thinking" | "writing" | "tool" | "compacting" | "summarizing" | "continuing";
 
 export interface Activity {
 	kind: ActivityKind;
@@ -270,6 +271,53 @@ export const MAX_SUGGESTION_DIRECTION = 2000;
 export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 
+/** How pi's /tree narrows the entries it lists; `default` leaves out bookkeeping such as model changes and labels. */
+export const TREE_FILTERS = ["default", "no-tools", "user-only", "labeled-only", "all"] as const;
+export type TreeFilter = (typeof TREE_FILTERS)[number];
+
+/**
+ * What a listed entry is. Going to a `user` or `message` entry (an extension's injected message) puts the
+ * session before it, to send it again; going to any other puts the session after it. `other` is bookkeeping:
+ * model and thinking changes, labels, titles and extension data.
+ */
+export const TREE_ROW_KINDS = ["user", "assistant", "tool", "bash", "message", "compaction", "summary", "other"] as const;
+export type TreeRowKind = (typeof TREE_ROW_KINDS)[number];
+
+export interface TreeRow {
+	id: string;
+	/** The nearest listed entry above it; null for a root. */
+	parent: string | null;
+	kind: TreeRowKind;
+	/** One line, at most TREE_TEXT_LIMIT characters. */
+	text: string;
+	label?: string;
+	/** On the path from the root to the session's position. */
+	active?: boolean;
+}
+
+/** A session's entries as pi's /tree lists them: each branch after its parent, the session's own branch first. */
+export interface SessionTree {
+	/** The entry the next prompt continues from; null before the first. It need not be listed. */
+	leafId: string | null;
+	/** How many entries the filter lists; `rows` has the newest TREE_ROWS_MAX of them. */
+	matched: number;
+	rows: TreeRow[];
+}
+
+/** An entry's text: a message's, a tool's output, a command, a summary. `clipped` when it is longer than TREE_ENTRY_TEXT_LIMIT. */
+export interface TreeEntryText {
+	text: string;
+	clipped: boolean;
+}
+
+export const TREE_ROWS_MAX = 1000;
+export const TREE_TEXT_LIMIT = 200;
+/** As long as a prompt a phone can send, so a prompt it reads back can be sent again. */
+export const TREE_ENTRY_TEXT_LIMIT = 32_000;
+export const TREE_LABEL_LIMIT = 100;
+/** Characters in the instructions for summarizing the branch a navigation leaves. */
+export const TREE_INSTRUCTIONS_LIMIT = 2000;
+
 export interface SessionIdentity {
 	pid: number;
 	sessionId: string;
@@ -406,6 +454,9 @@ export type BridgeMessage =
 	| { type: "snapshot"; state: SessionState }
 	| { type: "patch"; changes: SessionPatch }
 	| { type: "ack"; id: number; ok: boolean; error?: string }
+	/** The answer to a query, or why there is none. */
+	| { type: "result"; id: number; ok: true; value: unknown }
+	| { type: "result"; id: number; ok: false; error: string }
 	| { type: "bye"; reason: string };
 
 export type DeliverAs = "steer" | "followUp";
@@ -428,15 +479,33 @@ export type Command =
 	/** Answers one pending approval by its id; unknown or expired ids are refused. */
 	| { kind: "approval"; id: string; decision: "accept" | "deny" }
 	/** Changes the project's memories through the session's memory service. Refused without one (`memoryWriter`). */
-	| { kind: "memory"; change: MemoryStoreChange };
+	| { kind: "memory"; change: MemoryStoreChange }
+	/**
+	 * Moves the session to an entry of its tree, like choosing it in pi's /tree; `summarize` first summarizes the branch
+	 * it leaves with the session's model, following `instructions` when given. Only while idle. Acknowledged when the
+	 * move starts: a move that fails afterwards is the session's `lastError`.
+	 */
+	| { kind: "tree"; entryId: string; summarize: boolean; instructions?: string }
+	/** Labels an entry of the session's tree; an empty label removes the one it has. */
+	| { kind: "label"; entryId: string; label: string };
 
 export type ClientMessage = { type: "command"; id: number; target: SessionIdentity; command: Command };
+
+/** A question a session answers from what it holds in memory; it changes nothing. */
+export type Query = { kind: "tree"; filter: TreeFilter } | { kind: "entry"; id: string };
+export interface QueryResults {
+	tree: SessionTree;
+	entry: TreeEntryText;
+}
+export type QueryOf<K extends Query["kind"]> = Extract<Query, { kind: K }>;
+
+export type QueryMessage = { type: "query"; id: number; target: SessionIdentity; query: Query };
 
 export function sameSession(a: SessionIdentity, b: SessionIdentity): boolean {
 	return a.pid === b.pid && a.sessionId === b.sessionId && a.instanceId === b.instanceId;
 }
 
-export function encodeMessage(message: BridgeMessage | ClientMessage): string {
+export function encodeMessage(message: BridgeMessage | ClientMessage | QueryMessage): string {
 	return `${JSON.stringify(message)}\n`;
 }
 

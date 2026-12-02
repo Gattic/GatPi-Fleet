@@ -6,7 +6,7 @@ TypeBox request schemas, exported by `npm run api:generate` to
 checked-in schemas and snapshot, usage and memories fixtures with current projections; Android
 JVM tests decode those same fixtures. Responses are projected in `sessions.ts` and
 `usage.ts`, not raw bridge objects. Any incompatible wire change must change the API
-version and both clients. The local bridge protocol is separately versioned (currently 9).
+version and both clients. The local bridge protocol is separately versioned (currently 11).
 
 Every route, including WebSocket upgrade and info, requires
 `Authorization: Bearer DEVICE_TOKEN` over TLS. Tokens never appear in URLs.
@@ -18,12 +18,14 @@ Errors use HTTP status plus `{ "error": "description" }`.
 
 | Method/path | Response |
 |---|---|
-| `GET /api/v1/info` | `version`, `epoch`, host `label`, `capabilities` (`sessions`, `commands`, `launch`, `usage`, `git`, `context`, `memories`, `memory-changes`, `g1-display`) |
+| `GET /api/v1/info` | `version`, `epoch`, host `label`, `capabilities` (`sessions`, `commands`, `launch`, `usage`, `git`, `context`, `memories`, `memory-changes`, `g1-display`, `tree`) |
 | `GET /api/v1/sessions` | `sessions` overview array (epoch is supplied by info/the stream) |
 | `GET /api/v1/sessions/:id` | Selected detail object |
 | `GET /api/v1/sessions/:id/git` | Git menu: `epoch`, `revision`, `location`, `head`, nullable `branch`/`upstream`/`pushRemote`, `ahead`/`behind`, `tree`, working-session `warning`, editable `commitPrompt`, and `actions` (`kind`, `label`, nullable `blocked`/`description`) |
 | `GET /api/v1/sessions/:id/git/branches` | `branches`: up to 1,000 local branches (`name`, `current`, nullable `upstream`) |
 | `GET /api/v1/sessions/:id/git/status` | `text`: control-stripped `git status` output, capped at 32,000 characters |
+| `GET /api/v1/sessions/:id/tree/:filter` | The session's entries as pi's /tree lists them under `filter` (below) |
+| `GET /api/v1/sessions/:id/tree/entries/:entryId` | One entry's text: `text`, `clipped` |
 | `GET /api/v1/projects` | `projects`: opaque `id`, `host` (remote host name, or null for the gateway's machine), `label`, `path`; per host (the gateway's machine, then `hosts.json` order) open projects first, then most recently active. `unreachable`: `host`, `error` for each remote host that did not answer |
 | `GET /api/v1/projects/:id/sessions` | `sessions`: opaque `id`, title, lastActive, blocked reason or null |
 | `POST /api/v1/projects/:id/memories` | A page of the project's memories: what a text and filters find, or what a pi session would recall for a prompt (below). A question with a body, answered with `200`; it reads only |
@@ -207,6 +209,32 @@ and the phone's card disappears. Answer with the `approval` command: it applies 
 acceptance is not a standing grant, and an unknown or expired id is refused. The projection
 is generated into [`api/fixtures/approvals.json`](../api/fixtures/approvals.json).
 
+`GET /api/v1/sessions/:id/tree/:filter` lists a session's entries as pi's `/tree` lists them: `{ leafId,
+matched, rows }`, where each row is `{ id, parent, kind, text, label, active }`. `filter` is one of
+`default` (everything but pi's bookkeeping entries), `no-tools` (also without tool results),
+`user-only` (the prompts), `labeled-only` (entries that carry a label) or `all` (everything pi
+writes, bookkeeping included). `id` names an entry of that session and is kept whole: 1–64 letters,
+digits, `_` or `-` (pi writes hex ids), so a listed id can always be asked for its text; `parent` is
+the nearest listed entry above it, or null. Rows come after the entry they hang under, and of an
+entry's continuations the one the session is on is listed first. `active` marks the rows on the
+path to where the session is, and `leafId` is that entry. `kind` is `user`, `assistant`, `tool`,
+`bash`, `message` (a custom message), `compaction`, `summary` (a branch summary) or `other`
+(model, thinking level, title, label and other bookkeeping entries). `text` is the line that
+stands for the entry, control-stripped and capped at 200 characters (a cut line ends in `…`);
+`label` is the entry's label or null. At most 1,000 rows are sent, keeping the newest;
+`rows.length < matched` means older listed entries are left out. A session's tree is read from
+the session itself, so it needs a connected bridge: an unreachable session is `503`, an unlisted
+one `404`, and a filter pi does not know `404`. `matched` counts what the filter lists, so
+`user-only` on a session with no prompts is an empty tree, not an error.
+
+`GET /api/v1/sessions/:id/tree/entries/:entryId` sends one entry's text, `{ text, clipped }`:
+line breaks kept, terminal controls stripped, capped at 32,000 characters, `clipped` true when
+the entry says more. An entry of another session, or one that is not in this session's file, is
+`404`. Prompts, replies and tool output appear here only, never in the overview or the stream;
+the phone shows this text as it is, not as Markdown. The `info` capability is `tree`.
+[`api/fixtures/tree.json`](../api/fixtures/tree.json) holds one tree under `default` and one
+entry, generated through the real projection and decoded by Android JVM tests.
+
 Selected detail adds a 200-character last-prompt preview, `prompts` (the session's
 earlier prompts to recall, oldest first), up to 32,000 characters of latest reply,
 Selected detail adds a 200-character last-prompt preview, `prompts` (the session's
@@ -274,7 +302,9 @@ and bounded socket/device counts. There is no credential-independent health data
 
 Typed commands: prompt (32k characters; `steer`/`followUp` required while working),
 ask (4k), approval (`id`, `accept` or `deny`), rename (120), model (`provider`, `id`), thinking (`level`), abort,
-shutdown, compact, reload, new, restart, suggest (optionally shaped by a `direction`), dismiss. No unknown properties/commands are accepted. Dismiss is
+shutdown, compact, reload, new, restart, suggest (optionally shaped by a `direction`), dismiss,
+tree (`entryId`, `summarize`, optional `instructions`) and label (`entryId`, `label`). No unknown
+properties/commands are accepted. Dismiss is
 the only command for an exited session and does not reach a bridge: it removes the
 session from the overview and from the dashboard (`d` there does the same for the
 gateway; both record dismissals in `$XDG_RUNTIME_DIR/pi-dash/dismissed/` on the session's host,
@@ -304,6 +334,20 @@ acceptance or an explicit error; a missing/older publisher fails the command. Ac
 starts generation, not an agent turn. The resulting `suggestion` arrives in session detail;
 no prompt, draft, or transcript is modified. Desktop Ctrl+R policy and editor gates apply.
 The bridge independently checks the exact target immediately before dispatch.
+
+`tree` moves a session like choosing an entry in pi's `/tree`: `{kind: "tree", entryId, summarize,
+instructions?}`. Going to a `user` entry, or to a `message` an extension injected, puts the session
+*before* it and restores its text into pi's own editor, so sending it again is another branch;
+going to any other entry puts the session *after* it. `entryId` must be an entry of that session,
+and the session's own position is refused ("Already at this point"). It requires an idle session
+and no active side question, and a prompt is refused while a summarized move runs
+(`summarizing`). With `summarize: true` pi first writes a summary of the branch it leaves, in its
+own way or following `instructions` (1–2,000 characters; refused with `summarize: false`), and
+only then moves; the move is pi's own, so the receipt means pi dispatched it, not that it has
+finished — read the tree again to see where the session is. An entry that has since gone is
+refused. `label` sets `label` (up to 100 characters; empty clears it) on `entryId` of that
+session; unlike a move it does not need an idle session. Neither writes a prompt: the restored
+text stays a draft in the session's editor.
 
 `POST /api/v1/sessions` launches a new session in a listed project, on that
 project's host: `{requestId, epoch, projectId}`. Include `sessionRef` from that

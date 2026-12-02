@@ -42,6 +42,8 @@ function activityLabel(activity: Activity | undefined): string {
 			return "writing";
 		case "compacting":
 			return "compacting";
+		case "summarizing":
+			return "summarizing";
 		case "continuing":
 			return "continuing";
 		default:

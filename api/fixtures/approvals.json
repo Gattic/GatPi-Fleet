@@ -33,7 +33,9 @@
     "restart": "Restart requires a saved conversation",
     "suggest": null,
     "dismiss": "Only exited sessions can be dismissed",
-    "approval": null
+    "approval": null,
+    "tree": null,
+    "label": null
   },
   "roadmap": null,
   "lastPrompt": null,

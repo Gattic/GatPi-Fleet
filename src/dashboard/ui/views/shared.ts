@@ -183,7 +183,7 @@ export function rule(width: number, label = ""): string {
 	return fit(theme.faint("──") + text + theme.faint("─".repeat(Math.max(0, width - 2 - visibleWidth(text)))), width);
 }
 
-const ACTIVITY_ICON: Record<string, string> = { tool: "⚙", thinking: "✎", writing: "✎", compacting: "⟳", continuing: "⟳", model: "…" };
+const ACTIVITY_ICON: Record<string, string> = { tool: "⚙", thinking: "✎", writing: "✎", compacting: "⟳", summarizing: "⟳", continuing: "⟳", model: "…" };
 
 export function statusCell(row: SessionRow, ctx: ViewContext): string {
 	const status = row.status;

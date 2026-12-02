@@ -23,13 +23,14 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
 import java.io.IOException
+import java.net.URLEncoder
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class GatewayFailure(val status: Int, message: String) : IOException(message)
 
-/** How long a memory change waits for the host to say whether it kept it. */
-private const val MEMORY_RECEIPT_MS = 8000L
+/** How long an action whose outcome the app acts on waits for the host to say how it ended. */
+private const val RECEIPT_MS = 8000L
 
 suspend fun gatewayJson(client: OkHttpClient, origin: String, token: String, path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
     val request = Request.Builder().url(origin + path).header("Authorization", "Bearer $token")
@@ -218,16 +219,27 @@ class GatewayRepository(private val scope: CoroutineScope, private val vault: Se
         MemoryPage.parse(read("/api/v1/projects/${project.id}/memories", query.request(offset)))
     /**
      * Adds, rewrites or removes a memory of [project]. Resolves to how it ended, or to null when the host has not said
-     * within [MEMORY_RECEIPT_MS]: its answer may follow its receipt by a moment, on the stream.
+     * within [RECEIPT_MS]: its answer may follow its receipt by a moment, on the stream.
      */
     suspend fun changeMemory(project: Project, change: MemoryChange): Outcome? {
         val pending = submit("/api/v1/projects/${project.id}/memories/changes", JSONObject().put("change", change.wire()), "${change.description} · ${project.label}")
-        return withTimeoutOrNull(MEMORY_RECEIPT_MS) { outcome.first { it?.id == pending.id } }
+        return withTimeoutOrNull(RECEIPT_MS) { outcome.first { it?.id == pending.id } }
     }
+    /** The entries of [session] as pi's /tree lists them under [filter], asked of the session itself. */
+    suspend fun tree(session: Session, filter: TreeFilter): SessionTree = SessionTree.parse(read("/api/v1/sessions/${session.id}/tree/${filter.wire}"))
+    /** The text of entry [id] of [session]'s tree. The id is the session's own, so it is sent as one path segment whatever it holds. */
+    suspend fun treeEntry(session: Session, id: String): TreeEntry =
+        TreeEntry.parse(read("/api/v1/sessions/${session.id}/tree/entries/${URLEncoder.encode(id, "UTF-8")}"))
     suspend fun history(project: Project): List<History> = read("/api/v1/projects/${project.id}/sessions").getJSONArray("sessions").objects().map { History(it.getString("id"), it.getString("title"), it.text("blocked")) }
-    suspend fun command(target: Session, command: JSONObject) {
+    suspend fun command(target: Session, command: JSONObject) { send(target, command) }
+    /** Like [command], and resolves to how it ended, or to null when the host has not said within [RECEIPT_MS]. */
+    suspend fun commandOutcome(target: Session, command: JSONObject): Outcome? {
+        val pending = send(target, command)
+        return withTimeoutOrNull(RECEIPT_MS) { outcome.first { it?.id == pending.id } }
+    }
+    private suspend fun send(target: Session, command: JSONObject): Pending {
         require(target.id == mutable.value.selected) { "Selection changed; review the action again" }
-        submit("/api/v1/sessions/${target.id}/commands", JSONObject().put("revision", target.revision).put("command", command), "${command.getString("kind")} · ${target.label}")
+        return submit("/api/v1/sessions/${target.id}/commands", JSONObject().put("revision", target.revision).put("command", command), "${command.getString("kind")} · ${target.label}")
     }
     suspend fun launch(project: Project, history: History?) {
         val body = JSONObject().put("projectId", project.id)

@@ -13,7 +13,7 @@ import { readHardcopy, requestHardcopy } from "../../src/manager/actions/peek.ts
 import { screenConfig } from "../../src/manager/actions/screen-config.ts";
 import { BridgeHub } from "../../src/manager/collectors/bridges.ts";
 import { RecoveryJournal } from "../../src/manager/recovery.ts";
-import { pidFromSocketName, type SessionState } from "../../src/protocol/index.ts";
+import { pidFromSocketName, type SessionState, type SessionTree, type TreeFilter } from "../../src/protocol/index.ts";
 
 const test = screenTest("a real pi runs in a detached GNU screen");
 
@@ -381,6 +381,57 @@ test("a memory change is made through the session's memory service, which stores
 	assert.deepEqual(saved(), [["mem_semantic_e2e", "Rewritten."]]);
 	await hub.send(current(), { kind: "memory", change: { kind: "remove", id: "mem_semantic_e2e", updatedAt: 2000 } });
 	assert.deepEqual(saved(), []);
+});
+
+test("the session answers for its tree; a move to an earlier prompt branches before it, with a summary of the branch left when asked", async () => {
+	const prompt = async (text: string) => {
+		const settled = current().lastSettledAt ?? 0;
+		await hub.send(current(), { kind: "prompt", text });
+		await waitFor(`the reply to "${text}"`, () => current().phase === "idle" && (current().lastSettledAt ?? 0) > settled && current().lastSaid === `echo: ${text}`);
+	};
+	const tree = (filter: TreeFilter) => hub.query(current(), { kind: "tree", filter });
+	/** The prompts at the end of the tree: what each says, whether the session is on it, and what it is listed under. */
+	const last = async (count: number) => (await tree("user-only")).rows.slice(-count).map((row) => [row.text, row.active ?? false, row.parent]);
+	const treeWhen = async (what: string, filter: TreeFilter, check: (tree: SessionTree) => boolean, timeoutMs = 15_000): Promise<SessionTree> => {
+		for (const deadline = Date.now() + timeoutMs; Date.now() < deadline; await new Promise((resolve) => setTimeout(resolve, 100))) {
+			const listed = await tree(filter);
+			if (check(listed)) return listed;
+		}
+		throw new Error(`timed out waiting for ${what}: ${current().lastError?.message ?? "no error"}`);
+	};
+
+	await prompt("first way");
+	await prompt("and on");
+	const before = await tree("user-only");
+	const [first, on] = before.rows.slice(-2);
+	assert.deepEqual(await last(2), [["first way", true, first.parent], ["and on", true, first.id]]);
+	assert.deepEqual(await hub.query(current(), { kind: "entry", id: first.id }), { text: "first way", clipped: false });
+	await assert.rejects(hub.send(current(), { kind: "tree", entryId: before.leafId!, summarize: false }), /Already at this point/);
+
+	// Going to a prompt puts the session before it: pi's own editor gets its text, and the next prompt is another branch.
+	await hub.send(current(), { kind: "tree", entryId: first.id, summarize: false });
+	await treeWhen("the move", "user-only", (listed) => listed.leafId !== before.leafId);
+	assert.deepEqual(await last(2), [["first way", false, first.parent], ["and on", false, first.id]]);
+	assert.equal(current().lastError, undefined);
+	execFileSync("screen", ["-S", screenName, "-p", "0", "-X", "stuff", "\x15"]);
+	await prompt("second way");
+	assert.deepEqual(await last(3), [["second way", true, first.parent], ["first way", false, first.parent], ["and on", false, first.id]], "the branch the session is on is listed first");
+
+	await hub.send(current(), { kind: "label", entryId: first.id, label: "first try" });
+	assert.deepEqual((await tree("labeled-only")).rows.map((row) => [row.id, row.label]), [[first.id, "first try"]]);
+
+	// Leaving the second branch with a summary: the session goes on from a summary of it, where it left the first.
+	// The scripted model writes the summary a word at a time, so the session is seen summarizing.
+	const tokens = current().usage.direct.tokens;
+	await hub.send(current(), { kind: "tree", entryId: on.id, summarize: true, instructions: "Keep it short" });
+	await waitFor("summarizing", () => current().phase === "working" && current().activity?.kind === "summarizing");
+	await assert.rejects(hub.send(current(), { kind: "prompt", text: "too early" }), /moving in its tree/);
+	const moved = await treeWhen("the summarized move", "default", (listed) => listed.rows.some((row) => row.kind === "summary" && row.id === listed.leafId), 60_000);
+	assert.equal(moved.rows.find((row) => row.id === moved.leafId)?.active, true);
+	assert.deepEqual(await last(3), [["first way", true, first.parent], ["and on", false, first.id], ["second way", false, first.parent]]);
+	await waitFor("idle after the move", () => current().phase === "idle" && current().activity === undefined && current().usage.direct.tokens > tokens);
+	assert.equal(current().lastError, undefined);
+	execFileSync("screen", ["-S", screenName, "-p", "0", "-X", "stuff", "\x15"]);
 });
 
 test("/new replaces the session: bye, then a fresh snapshot on the same pid", async () => {

@@ -11,11 +11,11 @@ import { UncertainCommandError } from "../manager/collectors/bridges.ts";
 import { memoryChangeBlocked } from "../manager/memory/change.ts";
 import { type MemoryPage, queryMemories } from "../manager/memory/query.ts";
 import type { ManagerRuntime } from "../manager/runtime.ts";
-import { MAX_APPROVALS, MAX_PROMPTS, MAX_SLASH_COMMANDS, SLASH_COMMAND_TEXT_LIMIT, type ContextBreakdown, type SessionState } from "../protocol/index.ts";
+import { MAX_APPROVALS, MAX_PROMPTS, MAX_SLASH_COMMANDS, SLASH_COMMAND_TEXT_LIMIT, TREE_ENTRY_TEXT_LIMIT, TREE_LABEL_LIMIT, TREE_ROWS_MAX, TREE_TEXT_LIMIT, type ContextBreakdown, type Query, type QueryOf, type QueryResults, type SessionState, type SessionTree, type TreeEntryText, type TreeFilter } from "../protocol/index.ts";
 import { ApiError, type CommandRequest, type LaunchRequest, MAX_PROMPT, type MemoriesRequest, type MemoryChangeRequest } from "./contract.ts";
 
 type CommandKind = CommandRequest["command"]["kind"];
-const COMMANDS = ["prompt", "ask", "abort", "shutdown", "compact", "rename", "model", "thinking", "reload", "new", "restart", "suggest", "dismiss", "approval"] as const satisfies readonly CommandKind[];
+const COMMANDS = ["prompt", "ask", "abort", "shutdown", "compact", "rename", "model", "thinking", "reload", "new", "restart", "suggest", "dismiss", "approval", "tree", "label"] as const satisfies readonly CommandKind[];
 
 /** A directory to start or resume pi in, on this machine (host null) or a remote host. */
 export interface ProjectChoice {
@@ -33,19 +33,28 @@ export function sessionRef(row: SessionRow): string {
 export function revision(row: SessionRow): string {
 	return ref(JSON.stringify([sessionRef(row), row.bridge?.phase, row.bridge?.phaseSince, row.bridge?.lastSettledAt, row.bridge?.model, row.bridge?.thinking, row.exitedAt]));
 }
-export function disabled(row: SessionRow, kind: CommandKind): string | null {
-	if (kind === "dismiss") return row.exitedAt === undefined ? "Only exited sessions can be dismissed" : null;
+/** The session's state when its bridge can be told or asked something now, else why it cannot. */
+function reachable(row: SessionRow): SessionState | string {
 	if (row.exitedAt !== undefined) return "Session exited";
 	if (row.incompatibleVersion !== undefined) return "Reload the bridge locally (/reload)";
 	if (!row.bridge) return "No bridge; reload this session locally";
 	if (!row.connected) return "Session bridge disconnected";
-	if (kind === "suggest" && row.bridge.phase !== "idle") return "Request a prompt suggestion only while idle";
-	if ((kind === "reload" || kind === "new" || kind === "restart") && row.bridge.phase !== "idle") return "Reload, new session and restart only while idle";
-	if ((kind === "reload" || kind === "new" || kind === "restart") && row.bridge.asks.some((ask) => ask.status === "answering")) return "A side question is still answering";
-	if (kind === "restart" && !row.bridge.sessionFile) return "Restart requires a saved conversation";
-	if (kind === "compact" && row.bridge.phase !== "idle") return "Compact only while idle";
-	if (kind === "ask" && row.bridge.asks.some((ask) => ask.status === "answering")) return "A side question is still answering";
-	if (kind === "approval" && !row.bridge.approvals?.length) return "No approval is pending";
+	return row.bridge;
+}
+export function disabled(row: SessionRow, kind: CommandKind): string | null {
+	if (kind === "dismiss") return row.exitedAt === undefined ? "Only exited sessions can be dismissed" : null;
+	const bridge = reachable(row);
+	if (typeof bridge === "string") return bridge;
+	if (kind === "suggest" && bridge.phase !== "idle") return "Request a prompt suggestion only while idle";
+	if ((kind === "reload" || kind === "new" || kind === "restart") && bridge.phase !== "idle") return "Reload, new session and restart only while idle";
+	if ((kind === "reload" || kind === "new" || kind === "restart") && bridge.asks.some((ask) => ask.status === "answering")) return "A side question is still answering";
+	if (kind === "restart" && !bridge.sessionFile) return "Restart requires a saved conversation";
+	if (kind === "compact" && bridge.phase !== "idle") return "Compact only while idle";
+	if (kind === "ask" && bridge.asks.some((ask) => ask.status === "answering")) return "A side question is still answering";
+	if (kind === "approval" && !bridge.approvals?.length) return "No approval is pending";
+	// pi takes no prompt while it summarizes the branch a move leaves.
+	if (kind === "prompt" && bridge.activity?.kind === "summarizing") return "The session is moving in its tree; prompt when it has moved";
+	if (kind === "tree" && bridge.phase !== "idle") return "Move in the session tree only while idle";
 	return null;
 }
 
@@ -123,6 +132,26 @@ export function memoriesProjection(page: MemoryPage, readOnly: string | null) {
 	};
 }
 
+/**
+ * A session's tree for the phone. The session already bounded its lines; an id names an entry of the session and is
+ * kept whole. `rows.length < matched` means the oldest listed entries are left out.
+ */
+export function treeProjection(tree: SessionTree) {
+	const id = (value: string | null) => (value === null ? null : clean(value, value.length));
+	return {
+		leafId: id(tree.leafId), matched: tree.matched,
+		rows: tree.rows.slice(0, TREE_ROWS_MAX).map((row) => ({
+			id: id(row.id), parent: id(row.parent), kind: row.kind,
+			text: clean(row.text, TREE_TEXT_LIMIT), label: clean(row.label, TREE_LABEL_LIMIT), active: row.active === true,
+		})),
+	};
+}
+
+/** An entry's text for the phone, with line breaks and without terminal controls. */
+export function treeEntryProjection(entry: TreeEntryText) {
+	return { text: clean(entry.text, TREE_ENTRY_TEXT_LIMIT), clipped: entry.clipped === true };
+}
+
 function choices(host: string | undefined, projects: readonly Project[]): ProjectChoice[] {
 	return projects.slice(0, 200).map(({ cwd }) => ({ id: ref(host === undefined ? cwd : `${host}:${cwd}`), host: host ?? null, label: host === undefined ? basename(cwd) : hostPath.basename(cwd), path: cwd }));
 }
@@ -183,6 +212,25 @@ export class Sessions {
 		if (command.kind === "restart") return this.runtime.restart(row);
 		if (command.kind === "prompt" && row.bridge!.phase === "working" && !command.deliverAs) throw new ApiError(400, "Choose steer or follow-up for a working session");
 		await this.runtime.network.send(row, command);
+	}
+	/** What the session answers to `query`: its bridge is asked on its host, and what it says is not kept. */
+	private async ask<K extends Query["kind"]>(id: string, query: QueryOf<K>): Promise<QueryResults[K]> {
+		const row = this.find(id);
+		const bridge = reachable(row);
+		if (typeof bridge === "string") throw new ApiError(409, bridge);
+		try {
+			return await this.runtime.network.query(row, query);
+		} catch (error) {
+			throw new ApiError(409, clean(error instanceof Error ? error.message : "The session did not answer")!);
+		}
+	}
+	/** The session's entries as pi's /tree lists them under `filter`. */
+	async tree(id: string, filter: TreeFilter) {
+		return treeProjection(await this.ask(id, { kind: "tree", filter }));
+	}
+	/** The text of one entry of the session's tree. */
+	async treeEntry(id: string, entryId: string) {
+		return treeEntryProjection(await this.ask(id, { kind: "entry", id: entryId }));
 	}
 	/** The dashboard's new-session picker choices, in its order: this machine's, then those of each remote host that answers. */
 	async projects(): Promise<{ projects: ProjectChoice[]; unreachable: { host: string; error: string }[] }> {

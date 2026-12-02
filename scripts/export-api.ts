@@ -8,6 +8,7 @@ import { gitFixture } from "./git-fixture.ts";
 import { roadmapFixture } from "./roadmap-fixture.ts";
 import { approvalsFixture, approvalsSessionState } from "./approvals-fixture.ts";
 import { memoriesFixture } from "./memories-fixture.ts";
+import { treeFixture } from "./tree-fixture.ts";
 process.env.TZ = "UTC";
 mkdirSync("api/fixtures", { recursive: true });
 writeFileSync("api/requests.schema.json", JSON.stringify({ command: CommandRequestSchema, git: GitRequestSchema, launch: LaunchRequestSchema, memories: MemoriesRequestSchema, memoryChange: MemoryChangeRequestSchema, subscribe: SubscriptionSchema }, null, 2) + "\n");
@@ -23,3 +24,4 @@ writeFileSync("api/fixtures/git.json", JSON.stringify(gitFixture(), null, 2) + "
 writeFileSync("api/fixtures/usage.json", JSON.stringify(usageFixture(), null, 2) + "\n");
 writeFileSync("api/fixtures/context.json", JSON.stringify(contextFixture(), null, 2) + "\n");
 writeFileSync("api/fixtures/memories.json", JSON.stringify(memoriesFixture(), null, 2) + "\n");
+writeFileSync("api/fixtures/tree.json", JSON.stringify(treeFixture(), null, 2) + "\n");
