@@ -588,6 +588,15 @@ Host gates: `npm run check`, `npm test`, `npm run test:e2e`.
 fixtures; Kotlin tests consume those actual fixtures. See [API](API.md) and
 [acceptance procedure](ANDROID-ACCEPTANCE.md) for the remaining gates.
 
+Recorded after the session-tree merge: `feat/android-session-tree` was merged into `main` as
+69f8ef7 (2026-12-02), and its worktree `.worktrees/android-session-tree` and the branch itself
+were removed once `main` held the work. On `main`, `npm run check`, `npm test` (375) and
+`npm run test:e2e` (53) passed, as did `./gradlew test assembleDebug`: 147 Android unit tests
+(108 in `app`, 39 in `g1`), each run for both debug and release variants — 294 runs — with no
+failures, and `app/build/outputs/apk/debug/app-debug.apk` was built. The instrumented
+`TreeSheetTest` cases were compiled into the androidTest APK but not run, because the build
+host has no `adb`.
+
 Git/Hermes parity, phone close-and-restart,
 SSH/tunnels, speech and camera/QR pairing are not added as
 speculative features. PLAN-5 identifies the first group as follow-on parity;
