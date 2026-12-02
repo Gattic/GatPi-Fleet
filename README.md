@@ -137,18 +137,27 @@ one to put it at the start of the draft.
 
 ## Requirements
 
-- Linux (`/proc`, cgroup v2), Node ≥ 22.19 (runs the TypeScript sources directly), GNU screen,
-  `flock` (util-linux) for shared Anthropic usage polling. `pi-dash` itself runs from `dist/`, the
+- **Linux** (`/proc`, cgroup v2) or **Windows 10/11**. On Linux, GNU screen hosts local sessions.
+  On Windows there is no screen: `n` opens the session in a new Windows Terminal tab, and attach
+  (`a`) and peek (`v`) report why they are unavailable for a local Windows session. Remote Linux
+  hosts keep every action, and a WSL distribution can be added as a host (see below).
+- Node ≥ 22.19 (runs the TypeScript sources directly). `pi-dash` itself runs from `dist/`, the
   sources with their types already stripped, which it builds on its first start and again
   whenever a source is newer: stripping them as it loads them would cost the dashboard about 20 MB.
-- pi ≥ 1.0 with the bridge extension installed (below).
+- pi ≥ 1.0 with the bridge extension installed (below). On Windows the bridge listens on a named
+  pipe; on Linux on a unix socket. Both are reachable by the current user only.
 - Remote hosts (optional): key-based ssh from this machine, and on the host GNU screen, pi, and
   Node ≥ 22.19 on its login PATH or under `~/.nvm` (see [Remote hosts](#remote-hosts)).
 - Optional: `nvidia-smi` for GPU stats, GatPi-Harness for roadmap progress and next-prompt
   suggestions, the harness's `multi-login` state for account cooldowns, `hermes` on PATH for the
   advisor's model-refined cards (local rule cards still work without it).
 
+State lives in the usual places: `~/.local/state`-style paths on Linux, and
+`%LOCALAPPDATA%\pi-dash` (runtime and cache) plus `%APPDATA%\pi-dash` (config) on Windows.
+
 ## Install
+
+Linux or macOS:
 
 ```sh
 cd ~/GatPi-Fleet && npm install          # dashboard dependencies
@@ -156,6 +165,31 @@ pi install ~/GatPi-Fleet                 # bridge extension, loaded by new pi se
 ln -s ~/GatPi-Fleet/bin/pi-dash ~/.local/bin/pi-dash
 ln -s ~/GatPi-Fleet/bin/pi-dash-host ~/.local/bin/pi-dash-host   # remote hosts
 ```
+
+Windows (PowerShell; no symbolic links, so `npm link` installs the commands):
+
+```powershell
+cd $HOME\GatPi-Fleet
+npm install
+pi install .
+npm link                                 # pi-dash and pi-dash-host on PATH
+pi-dash
+```
+
+The launcher is a Node script that rebuilds `dist/` when a source is newer, so no shell is
+involved. If PowerShell refuses `pi.ps1` because of its execution policy, run
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, or use `pi.cmd`.
+
+A WSL distribution is added like any other host, using `wsl:<distro>` as the name:
+
+```powershell
+pi-dash-host add wsl:Ubuntu
+```
+
+Its sessions appear as `name@Ubuntu`; commands run through `wsl.exe -d Ubuntu` instead of ssh.
+The install step copies pi-dash into the distribution's home, so the distro needs `tar`, `bash`,
+GNU screen, pi, and Node ≥ 22.19. Adding an ssh host from Windows needs the Windows OpenSSH
+client (`ssh.exe`), which is an optional Windows feature.
 
 GatPi-Fleet builds on the public [GatPi](https://github.com/Gattic/GatPi) runtime (the
 `@earendil-works/pi-*` packages) and the public

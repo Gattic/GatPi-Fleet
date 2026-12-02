@@ -3,9 +3,11 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
 import { GitCli, gitDirtySummary, gitHeadLabel, isGitSummaryClean, parseGitStatus } from "../src/manager/actions/git.ts";
 import { UncertainCommandError } from "../src/manager/collectors/bridges.ts";
+import { posixTest } from "./platform.ts";
+
+const test = posixTest("the fake git is a shell script");
 
 test("parseGitStatus reads branch, divergence, and working tree counts", () => {
 	const summary = parseGitStatus(

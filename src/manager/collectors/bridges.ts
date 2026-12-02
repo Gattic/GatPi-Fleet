@@ -1,7 +1,8 @@
 // Discovers bridge sockets, keeps one connection per pi process, and sends commands.
-import { readdirSync, statSync, unlinkSync } from "node:fs";
+import { readdirSync, unlinkSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { join } from "node:path";
+import { endpointIsFile, endpointRoot } from "../../platform/index.ts";
 import {
 	applyPatch,
 	type BridgeMessage,
@@ -30,8 +31,6 @@ interface Pending {
 
 interface Connection {
 	pid: number;
-	/** Inode of the socket file, which a reloaded bridge recreates. */
-	inode: number;
 	socket: Socket;
 	state?: SessionState;
 	pending: Map<number, Pending>;
@@ -52,8 +51,9 @@ export class UncertainCommandError extends Error {}
 
 export class BridgeHub {
 	private readonly connections = new Map<number, Connection>();
-	/** Sockets that spoke another protocol version, by pid: socket inode. */
-	private readonly incompatible = new Map<number, number>();
+	/** Instance ids of bridges that spoke another protocol version, by pid. */
+	/** Pids whose bridge spoke another version, and which version was last reported for each. */
+	private readonly incompatible = new Map<number, string>();
 	private nextId = 1;
 	private readonly dir: string;
 	private readonly events: BridgeEvents;
@@ -66,31 +66,25 @@ export class BridgeHub {
 	scan(): void {
 		let names: string[];
 		try {
-			names = readdirSync(this.dir);
+			names = readdirSync(endpointRoot(this.dir));
 		} catch {
 			return;
 		}
 		for (const name of names) {
 			const pid = pidFromSocketName(name);
 			if (pid === undefined || this.connections.has(pid)) continue;
-			const path = join(this.dir, name);
 			if (!pidAlive(pid)) {
-				// Left behind by a pi that crashed or was killed.
-				try {
-					unlinkSync(path);
-				} catch {}
+				// A socket file is left behind by a pi that crashed or was killed; a named pipe goes with its server.
+				if (endpointIsFile()) {
+					try {
+						unlinkSync(join(this.dir, name));
+					} catch {}
+				}
 				continue;
 			}
-			let inode: number;
-			try {
-				inode = statSync(path).ino;
-			} catch {
-				continue;
-			}
-			// An incompatible bridge is tried again once it is replaced (/reload loads the bridge anew).
-			if (this.incompatible.get(pid) === inode) continue;
-			this.incompatible.delete(pid);
-			this.open(pid, path, inode);
+			// A reloaded bridge recreates its endpoint with a new instance id, so a connect that only meets
+			// an incompatible instance again is cheap and harmless; the hello below decides.
+			this.open(pid, join(endpointRoot(this.dir), name));
 		}
 	}
 
@@ -118,9 +112,9 @@ export class BridgeHub {
 		this.connections.clear();
 	}
 
-	private open(pid: number, path: string, inode: number): void {
+	private open(pid: number, path: string): void {
 		const socket = connect(path);
-		const connection: Connection = { pid, inode, socket, pending: new Map() };
+		const connection: Connection = { pid, socket, pending: new Map() };
 		this.connections.set(pid, connection);
 		const decoder = new LineDecoder();
 		socket.setEncoding("utf8");
@@ -153,9 +147,13 @@ export class BridgeHub {
 		switch (message.type) {
 			case "hello":
 				if (message.version !== PROTOCOL_VERSION) {
-					this.incompatible.set(connection.pid, connection.inode);
-					this.events.onIncompatible(connection.pid, message.version);
+					// The same bridge answers every scan until it is reloaded; report it once per version.
+					const reported = this.incompatible.get(connection.pid);
+					this.incompatible.set(connection.pid, String(message.version));
+					if (reported !== String(message.version)) this.events.onIncompatible(connection.pid, message.version);
 					connection.socket.destroy();
+				} else {
+					this.incompatible.delete(connection.pid);
 				}
 				return;
 			case "snapshot":

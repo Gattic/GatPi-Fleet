@@ -1,12 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { accessSync, constants, lstatSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { configDir } from "../../platform/index.ts";
 
 /** Resolve on the launch host, not the dashboard host. Overrides contain settings, not windows. */
 export function screenConfig(env: NodeJS.ProcessEnv = process.env): { path: string; env: NodeJS.ProcessEnv } {
-	const custom = join(env.XDG_CONFIG_HOME || join(env.HOME || homedir(), ".config"), "pi-dash", "screenrc");
+	const custom = join(configDir(env), "screenrc");
 	if (lstatSync(custom, { throwIfNoEntry: false })) {
 		// A broken or unreadable override must not silently select different settings.
 		if (!statSync(custom).isFile()) throw new Error(`${custom}: expected a Screen configuration file`);

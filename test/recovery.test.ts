@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test, type TestContext } from "node:test";
+import { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { RecoveryJournal, processIdentity } from "../src/manager/recovery.ts";
 import { ManagerRuntime } from "../src/manager/runtime.ts";
@@ -12,6 +12,9 @@ import { emptyUsage } from "../src/protocol/index.ts";
 import type { RemoteHost } from "../src/manager/remote/host.ts";
 import { resumeBlocked } from "../src/manager/actions/launch.ts";
 import { Store } from "../src/manager/model/store.ts";
+import { posixTest } from "./platform.ts";
+
+const test = posixTest("fixtures use symlinks and shell scripts");
 
 function fixture(t: TestContext) {
 	const root = mkdtempSync(join(tmpdir(), "pi-dash-recovery-"));

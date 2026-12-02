@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { basename, dirname } from "node:path";
+import { hostPath } from "../../platform/index.ts";
 import type { DeliverAs } from "../../protocol/index.ts";
 import { rowCpu, rowCwd, rowLabel, type Store } from "../../manager/model/store.ts";
 
@@ -163,7 +164,7 @@ export function buildHermesSnapshot(store: Store, now: number = Date.now()): Her
 			session: row.key,
 			slot: row.slot,
 			label: rowLabel(row),
-			cwdName: cwd ? basename(cwd) : undefined,
+			cwdName: cwd ? (row.host === undefined ? basename(cwd) : hostPath.basename(cwd)) : undefined,
 			status: { kind: row.status.kind, label: row.status.label, sinceMs: row.status.since === undefined ? undefined : Math.max(0, now - row.status.since) },
 			connected: row.connected,
 			exited: row.exitedAt !== undefined,

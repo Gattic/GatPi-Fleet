@@ -1,10 +1,20 @@
 // Shared Anthropic polling state. Only normalized readings, deadlines and a one-way
 // credential fingerprint are persisted; Pi's auth and failover state remain untouched.
-import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { QuotaReading } from "./quota.ts";
+
+/** How long a waiter tries before giving up, as `flock -w 1` did. */
+const LOCK_WAIT_MS = 1000;
+/** A holder's critical section is a read and a write of one small file; an older lock is stale. */
+const LOCK_STALE_MS = 10_000;
+const LOCK_RETRY_MS = 20;
+
+/** Block the caller only, not the event loop's other work, between lock attempts. */
+function sleepSync(ms: number): void {
+	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
 
 interface PollState {
 	credentialKey: string;
@@ -63,15 +73,32 @@ export class SharedUsageState {
 
 	private locked<T>(provider: string, change: () => T): T {
 		mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-		const fd = openSync(`${this.path(provider)}.lock`, "a", 0o600);
+		const path = `${this.path(provider)}.lock`;
+		// An exclusive create is atomic on every platform, and a lock left by a killed process is
+		// taken over once its holder could not still be inside the short critical section.
+		const deadline = Date.now() + LOCK_WAIT_MS;
+		let fd: number;
+		for (;;) {
+			try {
+				fd = openSync(path, "wx", 0o600);
+				break;
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+				try {
+					if (Date.now() - statSync(path).mtimeMs > LOCK_STALE_MS) rmSync(path, { force: true });
+				} catch {
+					// Removed by its holder or by another waiter; the next create decides.
+				}
+				if (Date.now() >= deadline) throw new Error("Shared usage lock unavailable");
+				sleepSync(LOCK_RETRY_MS);
+			}
+		}
 		try {
-			// Linux flock locks the shared open-file description: the parent's fd keeps
-			// this lock after the helper exits. Closing it (including process death)
-			// releases the lock, so no stale-lock deletion or PID heuristics are needed.
-			const lock = spawnSync("flock", ["-w", "1", "3"], { stdio: ["ignore", "ignore", "pipe", fd], timeout: 2000 });
-			if (lock.error || lock.status !== 0) throw new Error("Shared usage lock unavailable");
 			return change();
-		} finally { closeSync(fd); }
+		} finally {
+			closeSync(fd);
+			rmSync(path, { force: true });
+		}
 	}
 
 	claim(provider: string, credentialKey: string, now: number, interval: number): { claimed: boolean; state: PollState } {

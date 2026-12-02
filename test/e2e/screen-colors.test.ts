@@ -5,8 +5,10 @@ import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { screenTest } from "./platform.ts";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
+const test = screenTest("GNU screen renders the colors");
 
 const repo = process.env.PI_DASH_TEST_REPO || fileURLToPath(new URL("../..", import.meta.url));
 const { launchSession }: typeof import("../../src/manager/actions/launch.ts") = await import(pathToFileURL(join(repo, "src/manager/actions/launch.ts")).href);

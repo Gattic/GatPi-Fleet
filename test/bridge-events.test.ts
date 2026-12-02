@@ -4,12 +4,15 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type TestContext, test } from "node:test";
+import { type TestContext } from "node:test";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import piDashBridge from "../src/bridge/index.ts";
 import { type ApprovalRequestData, emptyUsage, LineDecoder, MAX_PROMPTS, MAX_SUGGESTION_DIRECTION, socketPath, type BridgeMessage, type SessionState } from "../src/protocol/index.ts";
 import { RecoveryJournal } from "../src/manager/recovery.ts";
 import { roadmapFixture } from "../scripts/roadmap-fixture.ts";
+import { posixTest } from "./platform.ts";
+
+const test = posixTest("bridges listen on unix sockets");
 
 type Handler = (event: unknown, ctx?: ExtensionContext) => void;
 

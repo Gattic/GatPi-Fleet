@@ -7,13 +7,15 @@ import { tmpdir } from "node:os";
 import { connect } from "node:net";
 import { LineDecoder, encodeMessage, socketPath, type BridgeMessage } from "../../src/protocol/index.ts";
 import { join } from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, screenTest } from "./platform.ts";
 import { fileURLToPath } from "node:url";
 import { readHardcopy, requestHardcopy } from "../../src/manager/actions/peek.ts";
 import { screenConfig } from "../../src/manager/actions/screen-config.ts";
 import { BridgeHub } from "../../src/manager/collectors/bridges.ts";
 import { RecoveryJournal } from "../../src/manager/recovery.ts";
 import { pidFromSocketName, type SessionState } from "../../src/protocol/index.ts";
+
+const test = screenTest("a real pi runs in a detached GNU screen");
 
 const repo = fileURLToPath(new URL("../..", import.meta.url));
 const root = mkdtempSync(join(tmpdir(), "pi-dash-e2e-"));

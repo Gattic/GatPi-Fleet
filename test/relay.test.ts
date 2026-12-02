@@ -4,7 +4,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { sessionDirName } from "../src/manager/actions/sessions.ts";
 import { dismissalName } from "../src/manager/dismissals.ts";
@@ -21,6 +20,9 @@ import { type ClientMessage, emptyUsage, encodeMessage, LineDecoder, PROTOCOL_VE
 import { chunkUsage, type GitMethod, RELAY_VERSION } from "../src/relay/protocol.ts";
 import { RecoveryJournal } from "../src/manager/recovery.ts";
 import { ManagerRuntime } from "../src/manager/runtime.ts";
+import { posixTest } from "./platform.ts";
+
+const test = posixTest("bridges listen on unix sockets");
 
 const RELAY = fileURLToPath(new URL("../src/relay/main.ts", import.meta.url));
 
@@ -67,7 +69,7 @@ test("a remote host's bridges, samples, listings and commands go through the rel
 	let bridgeSocket: Socket | undefined;
 	const bridge: Server = createServer((socket) => {
 		bridgeSocket = socket;
-		socket.write(encodeMessage({ type: "hello", version: PROTOCOL_VERSION }));
+		socket.write(encodeMessage({ type: "hello", version: PROTOCOL_VERSION, instanceId: "test" }));
 		socket.write(encodeMessage({ type: "snapshot", state }));
 		const decoder = new LineDecoder();
 		socket.setEncoding("utf8");

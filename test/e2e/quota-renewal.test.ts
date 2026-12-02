@@ -10,10 +10,14 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { availableParallelism, constants as osConstants, tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, describe, test, type TestContext } from "node:test";
+import { describe, type TestContext } from "node:test";
+import { after, before, screenTest } from "./platform.ts";
+
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
+
+const test = screenTest("quota renewal drives a real pi in GNU screen");
 
 const repo = realpathSync(fileURLToPath(new URL("../..", import.meta.url)));
 const stubUrl = new URL("../fixtures/provider-stub.ts", import.meta.url).href;

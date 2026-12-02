@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { socketDir } from "../../protocol/index.ts";
 import { rowCwd, type SessionRow } from "../model/store.ts";
 import { processIdentity, sessionFileKey } from "../recovery.ts";
+import { WINDOWS } from "../../platform/index.ts";
+import { openTerminalTab } from "./hosting.ts";
 import { screenConfig } from "./screen-config.ts";
 
 interface ScreenSession {
@@ -156,7 +158,7 @@ function recordOwner(path: string, screen: string): void {
 	catch { /* The conservative claim still blocks a second writer. */ }
 }
 
-/** Reservation remains until its screen exits, including if this controller dies. */
+/** Reservation remains until its screen exits, or its Windows tab's session host, including if this controller dies. */
 export function launchSession(options: LaunchOptions, rows: readonly SessionRow[], runtimeDir = socketDir()): string {
 	const cwd = realpathSync(options.cwd);
 	const file = options.sessionFile ? realpathSync(options.sessionFile) : undefined;
@@ -164,7 +166,8 @@ export function launchSession(options: LaunchOptions, rows: readonly SessionRow[
 		const reason = resumeBlocked(rows, cwd, file);
 		if (reason) throw new Error(reason);
 	}
-	const { path: screenrc, env } = screenConfig();
+	// Resolved before a reservation exists: a broken or unreadable override must fail before any state is written.
+	const screen = WINDOWS ? undefined : screenConfig();
 	const slug = options.label.replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, 24) || "session";
 	const name = `pi-${slug}-${randomUUID().slice(0, 8)}`;
 	let reservation: string | undefined;
@@ -174,6 +177,19 @@ export function launchSession(options: LaunchOptions, rows: readonly SessionRow[
 		reservation = launchReservation(file, runtimeDir);
 		claimReservation(reservation, name);
 	}
+	if (WINDOWS) {
+		try {
+			openTerminalTab({ cwd, label: options.label, sessionFile: file, reservation });
+		} catch (error) {
+			if (reservation) rmSync(reservation, { force: true });
+			const reason = (error as NodeJS.ErrnoException).code === "ENOENT"
+				? "Windows Terminal (wt.exe) is not installed; install it from the Microsoft Store"
+				: (error instanceof Error ? error.message : String(error));
+			throw new Error(`Windows Terminal could not start pi: ${reason}`);
+		}
+		return name;
+	}
+	const { path: screenrc, env } = screen!;
 	delete env.TMUX;
 	delete env.TMUX_PANE;
 	try {

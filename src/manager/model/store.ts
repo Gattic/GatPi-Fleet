@@ -1,6 +1,7 @@
 // Dashboard state: one row per interactive pi process on this machine or a remote host, stable
 // slots, and rolling resource/activity history.
 import { basename } from "node:path";
+import { hostPath } from "../../platform/index.ts";
 import type { SessionState, TimelineEntry } from "../../protocol/index.ts";
 import type { GpuSample } from "../collectors/gpu.ts";
 import type { HostSample, PiProcess, ResourceSample, Sample, SampleTarget } from "../collectors/procs.ts";
@@ -95,7 +96,7 @@ export function hostRows(rows: readonly SessionRow[], host: string | undefined):
 
 export function rowLabel(row: SessionRow): string {
 	const cwd = rowCwd(row);
-	const label = row.bridge?.name || (cwd ? basename(cwd) : `pi ${row.pid}`);
+	const label = row.bridge?.name || (cwd ? (row.host === undefined ? basename(cwd) : hostPath.basename(cwd)) : `pi ${row.pid}`);
 	return row.host === undefined ? label : `${label}@${row.host}`;
 }
 

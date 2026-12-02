@@ -4,12 +4,15 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test, type TestContext } from "node:test";
+import { type TestContext } from "node:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { fleet } from "../scripts/fleet-fixture.ts";
 import { filterJobs, jobRows, jobsState, renderJobs } from "../src/dashboard/ui/views/jobs.ts";
 import { WorkMonitor } from "../src/manager/jobs/monitor.ts";
 import { WORK_LOG_MAX_BYTES, WORK_RECORDS_PER_PROJECT, workIdentity, workLog, workRecords } from "../src/manager/jobs/records.ts";
+import { posixTest } from "./platform.ts";
+
+const test = posixTest("/proc identity and symlinks");
 
 const strip = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, "");
 const HOUR = 3_600_000;

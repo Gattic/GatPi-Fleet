@@ -4,6 +4,7 @@
 // file that does not parse is skipped. The one reader, for this machine's dashboard and for a relay.
 import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
+import { processIdentity } from "../recovery.ts";
 import { safeLine, safeText } from "../text.ts";
 
 export interface WorkRecord {
@@ -89,14 +90,13 @@ function mtime(path: string): number | undefined {
 /** Whether `pid` still is the process that started at `startTime` (clock ticks since boot, as /proc reports it). */
 function sameProcess(pid: unknown, startTime: unknown): boolean {
 	if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0) return false;
-	try {
-		const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-		// The fields after the command name, which may itself hold spaces and parentheses.
-		const started = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
-		return startTime === undefined || startTime === null || String(startTime) === started;
-	} catch {
-		return false;
-	}
+	const identity = processIdentity(pid);
+	if (identity === undefined || identity === null) return false;
+	if (startTime === undefined || startTime === null) return true;
+	// A Windows identity is the creation time; a record written on Linux names start ticks instead,
+	// so on Windows only liveness is provable for it.
+	if (identity.startsWith("win32:")) return true;
+	return identity.endsWith(`:${startTime}`);
 }
 
 /** A job's name and command, or a subagent's role and task, from its record file: what a running one is labelled with. */

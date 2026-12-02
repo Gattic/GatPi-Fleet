@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Native Windows: pi-dash is a Node program that keeps its state under %LOCALAPPDATA% and talks to
+  # bridges over named pipes there. The same type check and suite as a POSIX machine run here, so a
+  # Windows-only regression shows on every push. Tests whose fixtures are unix sockets, /proc or shell
+  # scripts are recorded as skipped instead.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Type check
+        run: npm run check
+
+      - name: Test
+        run: npm test
+
+      # The end-to-end suite drives GNU screen, which Windows does not have: every case reports
+      # itself skipped with that reason instead of failing on a missing fixture.
+      - name: End-to-end (screen-only, reported skipped here)
+        run: npm run test:e2e

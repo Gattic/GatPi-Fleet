@@ -4,12 +4,15 @@ import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test, type TestContext } from "node:test";
+import { type TestContext } from "node:test";
 import { launchReservation } from "../src/manager/actions/launch.ts";
 import { restartSession } from "../src/manager/actions/restart.ts";
 import { BridgeHub, UncertainCommandError } from "../src/manager/collectors/bridges.ts";
 import { Store } from "../src/manager/model/store.ts";
 import { emptyUsage, type SessionIdentity, type Command } from "../src/protocol/index.ts";
+import { posixTest } from "./platform.ts";
+
+const test = posixTest("launches go through a shell script");
 
 function fixture(t: TestContext, pid: number) {
 	const root = mkdtempSync(join(tmpdir(), "pi-dash-restart-"));

@@ -1,7 +1,7 @@
 // Incremental usage index over pi session files: reads only bytes appended
 // since the last scan and keeps hourly buckets for a bounded retention window.
 import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { type FileMeta, scanBuffer, type UsageRecord } from "./extract.ts";
 import type { FileUsage, ScanRequest } from "./types.ts";
 
@@ -14,10 +14,11 @@ const HOUR_MS = 3_600_000;
 
 /**
  * `name` inside `dir`. A scan names every session file there is, each time, and `join` allocates
- * about 1 KB a call; `dir` is a normalized path here, so this is the same string.
+ * about 1 KB a call; `dir` is a normalized path here, so this is the same string. The separator is
+ * the platform's: these are this machine's files, and a key must equal what `join` gives for them.
  */
 function inside(dir: string, name: string): string {
-	return dir.endsWith("/") ? dir + name : `${dir}/${name}`;
+	return dir.endsWith(sep) ? dir + name : dir + sep + name;
 }
 
 function listJsonl(dir: string): string[] {
@@ -126,7 +127,7 @@ export class UsageIndexer {
 		for (const dir of listDirs(request.sessionRoot)) yield* this.scanDir(dir, "session", undefined, scan);
 		for (const cwd of request.subagentCwds) {
 			for (const dir of listDirs(join(cwd, ".pi", "subagents", "rpc-sessions"))) {
-				const id = dir.slice(dir.lastIndexOf("/") + 1);
+				const id = basename(dir);
 				if (!this.parents.has(dir)) this.parents.set(dir, subagentParent(cwd, id));
 				yield* this.scanDir(dir, "subagent", this.parents.get(dir), scan);
 			}

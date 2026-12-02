@@ -14,7 +14,7 @@ import { isProject, listProjects, listSessions } from "../manager/actions/sessio
 import { BridgeHub, pidAlive, UncertainCommandError } from "../manager/collectors/bridges.ts";
 import { Dismissals } from "../manager/dismissals.ts";
 import { GpuMonitor } from "../manager/collectors/gpu.ts";
-import { ProcSampler } from "../manager/collectors/procs.ts";
+import { createProcSampler } from "../manager/collectors/procs.ts";
 import { openProjects } from "../manager/jobs/monitor.ts";
 import { workLog, workRecords } from "../manager/jobs/records.ts";
 import { changeMemory } from "../manager/memory/change.ts";
@@ -84,7 +84,8 @@ function serve(): void {
 			});
 		},
 	});
-	const sampler = new ProcSampler();
+	const sampler = createProcSampler();
+	sampler.start?.();
 	const gpu = new GpuMonitor();
 	const git = new GitCli();
 	const peeks = new Set<string>();
@@ -189,6 +190,7 @@ function serve(): void {
 	// pi-dash ends the ssh session when it quits or loses the host; stdin closes then.
 	const stop = () => {
 		for (const timer of timers) clearInterval(timer);
+		sampler.close();
 		hub.close();
 		usage.close();
 		for (const file of peeks) {

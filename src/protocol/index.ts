@@ -1,28 +1,25 @@
 // Wire protocol between the in-process pi bridge extension and the pi-dash
-// dashboard: LF-delimited JSON over a per-process unix socket.
-import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+// dashboard: LF-delimited JSON over a per-process endpoint: a unix socket, or a named pipe on Windows.
+import { cacheDir as platformCacheDir, endpointPath, pidFromEndpoint, runtimeDir } from "../platform/index.ts";
 
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 
-/** Directory holding one `<pid>.sock` per bridged pi process (mode 0700). */
+/** Where the endpoints live: a directory of `<pid>.sock` files, or the named-pipe namespace. */
 export function socketDir(env: NodeJS.ProcessEnv = process.env): string {
-	const runtimeDir = env.XDG_RUNTIME_DIR;
-	return runtimeDir ? join(runtimeDir, "pi-dash") : join(tmpdir(), `pi-dash-${process.getuid?.() ?? "user"}`);
+	return runtimeDir(env);
 }
 
-/** pi-dash's cache directory (`~/.cache/pi-dash`). */
+/** pi-dash's cache directory (`~/.cache/pi-dash`, `%LOCALAPPDATA%\pi-dash\cache`). */
 export function cacheDir(env: NodeJS.ProcessEnv = process.env): string {
-	return join(env.XDG_CACHE_HOME || join(homedir(), ".cache"), "pi-dash");
+	return platformCacheDir(env);
 }
 
 export function socketPath(pid: number, dir: string = socketDir()): string {
-	return join(dir, `${pid}.sock`);
+	return endpointPath(pid, dir);
 }
 
 export function pidFromSocketName(name: string): number | undefined {
-	const match = /^(\d+)\.sock$/.exec(name);
-	return match ? Number(match[1]) : undefined;
+	return pidFromEndpoint(name);
 }
 
 export interface UsageTotals {
@@ -404,7 +401,8 @@ export interface SessionState extends SessionIdentity {
 export type SessionPatch = { [K in keyof SessionState]?: SessionState[K] | null };
 
 export type BridgeMessage =
-	| { type: "hello"; version: number }
+	/** `instanceId` names the bridge instance: a reload replaces it, and the hub reconnects to the new one. */
+	| { type: "hello"; version: number; instanceId: string }
 	| { type: "snapshot"; state: SessionState }
 	| { type: "patch"; changes: SessionPatch }
 	| { type: "ack"; id: number; ok: boolean; error?: string }

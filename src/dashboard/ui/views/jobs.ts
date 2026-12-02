@@ -1,6 +1,7 @@
 // The jobs page: the sessions' background jobs and subagents, those that run and those that ended in
 // the last day, with how they ended, their memory against its limit, and the log of the one under the cursor.
 import { basename } from "node:path";
+import { hostPath } from "../../../platform/index.ts";
 import { Key, matchesKey, type TuiMouseEvent, visibleWidth } from "@earendil-works/pi-tui";
 import type { LogTarget } from "../../../manager/jobs/monitor.ts";
 import type { WorkRecord } from "../../../manager/jobs/records.ts";
@@ -103,7 +104,7 @@ function plural(count: number, one: string, many: string): string {
 
 function sessionCell(row: JobRow): string {
 	const session = row.session;
-	if (!session) return theme.dim(`${row.cwd ? basename(row.cwd) : "?"}${row.host === undefined ? "" : `@${row.host}`} (ended)`);
+	if (!session) return theme.dim(`${row.cwd ? (row.host === undefined ? basename(row.cwd) : hostPath.basename(row.cwd)) : "?"}${row.host === undefined ? "" : `@${row.host}`} (ended)`);
 	return `${theme.text(`${session.slot !== undefined ? `${session.slot} ` : ""}${rowLabel(session)}`)}${row.shared ? theme.dim(` +${row.shared}`) : ""}`;
 }
 

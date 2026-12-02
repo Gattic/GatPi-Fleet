@@ -4,9 +4,11 @@ import { mkdtempSync, rmSync, unlinkSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
 import { BridgeHub } from "../src/manager/collectors/bridges.ts";
 import { emptyUsage, encodeMessage, PROTOCOL_VERSION, type SessionState, socketPath } from "../src/protocol/index.ts";
+import { posixTest } from "./platform.ts";
+
+const test = posixTest("bridges listen on unix sockets");
 
 function sleep(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
@@ -16,7 +18,7 @@ function sleep(ms: number): Promise<void> {
 function fakeBridge(path: string, version: number): Promise<Server> {
 	const state: SessionState = { pid: process.pid, cwd: "/p", sessionId: "s", instanceId: "instance", phase: "idle", phaseSince: 0, lastEventAt: 0, usage: { direct: emptyUsage(), indirect: emptyUsage() }, usageMinutes: [], tools: [], timeline: [], models: [], asks: [], prompts: [], slashCommands: [] };
 	const server = createServer((socket) => {
-		socket.write(encodeMessage({ type: "hello", version }));
+		socket.write(encodeMessage({ type: "hello", version, instanceId: "test" }));
 		socket.write(encodeMessage({ type: "snapshot", state }));
 		socket.on("error", () => {});
 	});
