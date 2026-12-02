@@ -191,10 +191,11 @@ test("a remote host's bridges, samples, listings and commands go through the rel
 	mkdirSync(join(idle, ".pi", "cognitive-automation"), { recursive: true });
 	mkdirSync(join(agent, "sessions", sessionDirName(idle)));
 	writeFileSync(join(idle, ".pi", "cognitive-automation", "cognitive-memory.json"), JSON.stringify(memoryFile));
-	const stored = (await remote.request("memories", { cwd: idle, query: { ...finding, text: "" } })).rows.find((row) => row.id === "mem_2")!;
-	const rewritten = (await remote.request("changeMemory", { cwd: idle, change: { kind: "update", id: "mem_2", updatedAt: stored.updatedAt, draft: { ...note, type: "episodic", title: "Debugging attempt", content: "The gateway refused a revoked device token." } } }))!;
+	// A change is checked against its own memory as it was listed, and the two were not stamped by one reading of the clock.
+	const writtenAt = new Map((await remote.request("memories", { cwd: idle, query: { ...finding, text: "" } })).rows.map((row) => [row.id, row.updatedAt]));
+	const rewritten = (await remote.request("changeMemory", { cwd: idle, change: { kind: "update", id: "mem_2", updatedAt: writtenAt.get("mem_2")!, draft: { ...note, type: "episodic", title: "Debugging attempt", content: "The gateway refused a revoked device token." } } }))!;
 	assert.deepEqual([rewritten.id, rewritten.content, rewritten.source], ["mem_2", "The gateway refused a revoked device token.", "user"]);
-	assert.equal(await remote.request("changeMemory", { cwd: idle, change: { kind: "remove", id: "mem_1", updatedAt: stored.updatedAt } }), null);
+	assert.equal(await remote.request("changeMemory", { cwd: idle, change: { kind: "remove", id: "mem_1", updatedAt: writtenAt.get("mem_1")! } }), null);
 	assert.deepEqual((await remote.request("memories", { cwd: idle, query: { ...finding, text: "" } })).rows.map((row) => [row.id, row.content]), [["mem_2", "The gateway refused a revoked device token."]]);
 	await assert.rejects(remote.request("changeMemory", { cwd: root, change: { kind: "add", draft: note } }), /pi has not run in this project on this host/);
 	assert.equal(received.length, commandsBefore + 1);
