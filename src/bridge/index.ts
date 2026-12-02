@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, unlinkSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { randomUUID } from "node:crypto";
 import { WINDOWS } from "../platform/index.ts";
-import { sameSession, type ClientMessage } from "../protocol/index.ts";
+import { sameSession, type ClientMessage, type QueryMessage } from "../protocol/index.ts";
 import type { Api, AssistantMessage, AssistantMessageEventStream, Context, Model, SimpleStreamOptions, Tool } from "@earendil-works/pi-ai";
 import { buildSessionContext, type ExtensionAPI, type ExtensionContext, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import {
@@ -33,6 +33,8 @@ import {
 	PROMPT_SUGGESTION_CHANGED_EVENT,
 	PROMPT_SUGGESTION_REQUEST_EVENT,
 	PROTOCOL_VERSION,
+	type Query,
+	type QueryResults,
 	ROADMAP_CHANGED_EVENT,
 	type SessionPatch,
 	type SessionState,
@@ -41,6 +43,9 @@ import {
 	THINKING_LEVELS,
 	TIMELINE_MS,
 	TOOL_TEXT_LIMIT,
+	TREE_FILTERS,
+	TREE_INSTRUCTIONS_LIMIT,
+	TREE_LABEL_LIMIT,
 	type TimelineEntry,
 	type TimelineState,
 	type ToolRun,
@@ -51,6 +56,8 @@ import {
 import { answerOf, buildAskContext, cacheBeforeQuestion, textOf } from "./ask.ts";
 import { computeContextBreakdown, contextHistory, type SystemMessage } from "./context.ts";
 import { DESKTOP_ONLY_SLASH_COMMANDS, parseSlashCommand, publishedSlashCommands } from "./slash.ts";
+import { clip, toolDetail, truncate } from "./text.ts";
+import { sessionTree, treeEntryText } from "./tree.ts";
 import { RecoveryJournal } from "../manager/recovery.ts";
 
 const FLUSH_INTERVAL_MS = 250;
@@ -60,7 +67,6 @@ const LIVE_CONTEXT_MS = 1000;
 const MAX_TOOL_RUNS = 20;
 const USAGE_MINUTES = 120;
 const TEXT_LIMIT = 200;
-const DETAIL_LIMIT = 80;
 /** Bounded tool input/output kept for the selected session's tool details, never in overview broadcasts. */
 const SAID_LIMIT = 32_000;
 const SUGGESTION_LIMIT = 2000;
@@ -72,11 +78,6 @@ const APPROVAL_DETAIL_LIMIT = 300;
 const APPROVAL_ID_LIMIT = 80;
 /** The longest a requester may wait for a remote decision; a longer request falls back to the requester's own UI. */
 const APPROVAL_WAIT_MS = 10 * 60_000;
-
-function clip(text: string, limit: number): string {
-	const line = text.replace(/\s+/g, " ").trim();
-	return line.length > limit ? `${line.slice(0, limit - 1)}…` : line;
-}
 
 /** Like clip, but keeps line breaks (Markdown). */
 function bound(text: string, limit: number): string {
@@ -125,21 +126,6 @@ function remember(prompts: readonly string[], text: string): string[] {
 		kept.unshift(all[index]);
 	}
 	return kept;
-}
-
-function toolDetail(args: unknown): string {
-	if (!args || typeof args !== "object") return "";
-	const record = args as Record<string, unknown>;
-	for (const key of ["command", "path", "file", "pattern", "query", "operation", "task"]) {
-		if (typeof record[key] === "string" && record[key]) return clip(record[key] as string, DETAIL_LIMIT);
-	}
-	const firstString = Object.values(record).find((value) => typeof value === "string" && value);
-	return typeof firstString === "string" ? clip(firstString, DETAIL_LIMIT) : "";
-}
-
-/** Truncates without rewriting the text, so displayed tool input and output stay as written. */
-function truncate(text: string, limit: number): string {
-	return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
 }
 
 /** The call's arguments as JSON, so the phone can show what the tool was asked to do. */
@@ -370,6 +356,32 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 			await commandCtx.newSession();
 		},
 	});
+	/** The move a `tree` command asked for, until the command below takes it. */
+	let navigation: Extract<Command, { kind: "tree" }> | undefined;
+	// Moving in the tree is command-context-only too. The move is not an argument: only pi-dash names one.
+	pi.registerCommand("pi-dash-tree", {
+		description: "Move in the session tree from pi-dash",
+		handler: async (_args, commandCtx) => {
+			const move = navigation;
+			navigation = undefined;
+			if (!move) throw new Error("pi-dash asked for no move; use /tree");
+			// pi reports nothing while it summarizes the branch being left, so the session says so itself.
+			if (move.summarize) {
+				setPhase("working");
+				setActivity({ kind: "summarizing" });
+			}
+			try {
+				const { cancelled } = await commandCtx.navigateTree(move.entryId, { summarize: move.summarize, customInstructions: move.instructions });
+				if (cancelled) throw new Error("the move was cancelled");
+				set({ lastError: undefined });
+			} catch (error) {
+				set({ lastError: { message: clip(`tree navigation failed: ${error instanceof Error ? error.message : String(error)}`, TEXT_LIMIT), at: Date.now() } });
+				throw error;
+			} finally {
+				if (move.summarize) settleWhenIdle();
+			}
+		},
+	});
 	const recovery = new RecoveryJournal();
 	let recoveryStartedAt = 0;
 	let recoveryMetadata: string | undefined;
@@ -588,9 +600,10 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 
 	/**
 	 * pi reports a compaction (and its failure) while it is still compacting, and no event follows when it
-	 * stops. A manual compaction leaves pi idle; look once pi has finished handling the current event.
+	 * stops; nor does one follow a summarized move in the tree. Both leave pi idle when nothing else runs;
+	 * look once pi has finished handling the current event.
 	 */
-	function settleAfterCompaction(): void {
+	function settleWhenIdle(): void {
 		setTimeout(() => {
 			if (!ctx?.isIdle()) return;
 			setActivity(undefined);
@@ -749,7 +762,7 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 			customInstructions,
 			onError: (error) => {
 				set({ lastError: { message: clip(`compaction failed: ${error.message}`, TEXT_LIMIT), at: Date.now() } });
-				settleAfterCompaction();
+				settleWhenIdle();
 			},
 		});
 	}
@@ -827,6 +840,8 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 			case "prompt": {
 				const text = command.text.trim();
 				if (!text) throw new Error("prompt is empty");
+				// pi refuses a prompt while it summarizes a branch, and would only tell its own terminal.
+				if (navigation || state.activity?.kind === "summarizing") throw new Error("The session is moving in its tree; send again when it has moved");
 				if (text.startsWith("/")) await runSlash(text, command, target, ctx, state);
 				else if (ctx.isIdle()) pi.sendUserMessage(text);
 				else pi.sendUserMessage(text, { deliverAs: command.deliverAs ?? "steer" });
@@ -905,8 +920,43 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 				settleApproval(command.id);
 				return;
 			}
+			case "tree": {
+				if (!ctx.isIdle() || state.phase !== "idle") throw new Error("Move in the session tree only while idle");
+				if (typeof command.summarize !== "boolean") throw new Error("a move says whether to summarize the branch it leaves");
+				if (command.instructions !== undefined && (!command.summarize || typeof command.instructions !== "string" || command.instructions.length > TREE_INSTRUCTIONS_LIMIT)) throw new Error("invalid summary instructions");
+				if (!ctx.sessionManager.getEntry(command.entryId)) throw new Error("entry no longer exists; refresh the tree");
+				if (command.entryId === ctx.sessionManager.getLeafId()) throw new Error("Already at this point");
+				navigation = command;
+				deferExtensionCommand("pi-dash-tree", target);
+				return;
+			}
+			case "label": {
+				if (typeof command.label !== "string" || command.label.length > TREE_LABEL_LIMIT) throw new Error(`a label has at most ${TREE_LABEL_LIMIT} characters`);
+				if (!ctx.sessionManager.getEntry(command.entryId)) throw new Error("entry no longer exists; refresh the tree");
+				pi.setLabel(command.entryId, clip(command.label, TREE_LABEL_LIMIT) || undefined);
+				return;
+			}
 			default:
 				throw new Error(`unknown command ${(command as { kind?: unknown }).kind}`);
+		}
+	}
+
+	/** Answers from what pi holds of the session; the entries are pi's own, so nothing is read from disk. */
+	function runQuery(query: Query, target: QueryMessage["target"]): QueryResults[Query["kind"]] {
+		if (!ctx || !state) throw new Error("session is not ready");
+		if (!target || !sameSession(state, target)) throw new Error("session changed; refresh");
+		const session = ctx.sessionManager;
+		switch (query.kind) {
+			case "tree":
+				if (!TREE_FILTERS.includes(query.filter)) throw new Error(`unknown tree filter ${String(query.filter)}`);
+				return sessionTree(session.getTree(), session.getEntries(), session.getLeafId(), query.filter);
+			case "entry": {
+				const entry = session.getEntry(query.id);
+				if (!entry) throw new Error("entry no longer exists; refresh the tree");
+				return treeEntryText(entry);
+			}
+			default:
+				throw new Error(`unknown query ${(query as { kind?: unknown }).kind}`);
 		}
 	}
 
@@ -928,9 +978,18 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 				return;
 			}
 			for (const message of messages) {
-				if (!message || typeof message !== "object" || !("type" in message) || message.type !== "command" || !("id" in message) || !Number.isSafeInteger(message.id)) {
+				if (!message || typeof message !== "object" || !("type" in message) || (message.type !== "command" && message.type !== "query") || !("id" in message) || !Number.isSafeInteger(message.id)) {
 					socket.destroy();
 					return;
+				}
+				if (message.type === "query") {
+					const { id, query, target } = message as QueryMessage;
+					try {
+						socket.write(encodeMessage({ type: "result", id, ok: true, value: runQuery(query, target) }));
+					} catch (error) {
+						socket.write(encodeMessage({ type: "result", id, ok: false, error: error instanceof Error ? error.message : String(error) }));
+					}
+					continue;
 				}
 				const { id, command, target } = message as ClientMessage;
 				runCommand(command, target).then(
@@ -982,6 +1041,7 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 		asking = undefined;
 		for (const entry of approvals.values()) clearTimeout(entry.timer);
 		approvals.clear();
+		navigation = undefined;
 		state = undefined;
 		ctx = undefined;
 		runningTools.clear();
@@ -1173,7 +1233,7 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 		set({ lastError: undefined });
 		setActivity(currentToolActivity());
 		refreshContext();
-		settleAfterCompaction();
+		settleWhenIdle();
 	});
 
 	pi.on("session_tree", (event) => {

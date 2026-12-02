@@ -58,7 +58,7 @@ test("deriveStatus distinguishes the states the board shows", () => {
 });
 
 test("remote model work is not stalled merely because events and local CPU are quiet", () => {
-	for (const kind of [undefined, "model", "thinking", "writing", "compacting", "continuing"] as const) {
+	for (const kind of [undefined, "model", "thinking", "writing", "compacting", "summarizing", "continuing"] as const) {
 		const since = NOW - STALL_MS * 10;
 		const state = bridge({ phase: "working", phaseSince: since, lastEventAt: since, activity: kind ? { kind, since } : undefined });
 		assert.equal(deriveStatus({ bridge: state, connected: true, cpu: 0, childProcesses: 0 }, NOW).kind, "working", `${kind ?? "unknown"} can wait on remote work`);

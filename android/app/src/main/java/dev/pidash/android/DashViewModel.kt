@@ -62,6 +62,10 @@ class DashViewModel @JvmOverloads constructor(
     val contextScope = MutableStateFlow(ContextReport.SCOPES.first())
     val git = MutableStateFlow<GitView?>(null)
     private var gitVisit = 0
+    /** The session tree sheet of the session it was opened for; null while it is closed. */
+    val tree = MutableStateFlow<TreeView?>(null)
+    private var treeRequest: Job? = null
+    private var treeEntryRequest: Job? = null
     /** The Memories page of the project it was opened for; null while it is closed. */
     val memories = MutableStateFlow<MemoriesView?>(null)
     private var memoriesRequest: Job? = null
@@ -95,11 +99,11 @@ class DashViewModel @JvmOverloads constructor(
             }
         }
     }
-    fun select(session: Session) { closeGit(); repository.select(session.id); drafts.open(); ask.value = ""; screen.value = Screen.Session }
+    fun select(session: Session) { closeGit(); closeTree(); repository.select(session.id); drafts.open(); ask.value = ""; screen.value = Screen.Session }
     /** Leaves session detail (or any other screen) for the overview, ending the detail subscription. A project's memories lead back to the projects. */
     fun back() {
         if (screen.value == Screen.Memories) { closeMemories(); return }
-        closeGit(); screen.value = Screen.Sessions; repository.select(null)
+        closeGit(); closeTree(); screen.value = Screen.Sessions; repository.select(null)
     }
     fun resetDrafts() { drafts.clear(); ask.value = "" }
     fun run(action: suspend () -> Unit) {
@@ -206,6 +210,95 @@ class DashViewModel @JvmOverloads constructor(
         closeGit()
         repository.message("Review the draft in Chat, then Send prompt. Nothing has been sent.")
         return true
+    }
+    /** Opens the tree of [session] as pi's /tree first lists it. */
+    fun openTree(session: Session) {
+        closeTree()
+        tree.value = TreeView(session.id)
+        askTree(session)
+    }
+    fun closeTree() {
+        treeRequest?.cancel()
+        treeEntryRequest?.cancel()
+        tree.value = null
+    }
+    /** Lists the tree under another of pi's filters. */
+    fun treeFilter(session: Session, filter: TreeFilter) {
+        val view = tree.value?.takeIf { it.sessionId == session.id && it.filter != filter } ?: return
+        // The rows of another filter are not this one's: show none until they arrive.
+        tree.value = view.copy(filter = filter, tree = null)
+        askTree(session)
+    }
+    fun refreshTree(session: Session) = askTree(session)
+    /** The latest question wins: an answer still on its way to an earlier one is dropped. */
+    private fun askTree(session: Session) {
+        val view = tree.value?.takeIf { it.sessionId == session.id } ?: return
+        treeRequest?.cancel()
+        tree.value = view.copy(loading = true, error = null)
+        treeRequest = viewModelScope.launch {
+            val answer = try { repository.tree(session, view.filter) } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                // A gateway that predates the tree knows no such route.
+                val outdated = e is GatewayFailure && e.status == 404 && e.message == "Unknown endpoint"
+                tree.value = tree.value?.copy(loading = false, error = if (outdated) "Update the host: it does not list session trees yet" else e.message ?: "The session tree could not be loaded")
+                return@launch
+            }
+            // The entry being looked at is shown as the tree now lists it (its label may have changed).
+            tree.value = tree.value?.let { current -> current.copy(tree = answer, loading = false, entry = current.entry?.let { open -> answer.rows.firstOrNull { it.id == open.id } ?: open }) }
+        }
+    }
+    /** Opens [row] of the tree and asks the host for its whole text. */
+    fun openTreeEntry(session: Session, row: TreeRow) {
+        val view = tree.value?.takeIf { it.sessionId == session.id } ?: return
+        treeEntryRequest?.cancel()
+        tree.value = view.copy(entry = row, text = null, textError = null)
+        treeEntryRequest = viewModelScope.launch {
+            val text = try { repository.treeEntry(session, row.id) } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                tree.value = tree.value?.copy(textError = e.message ?: "The entry's text could not be loaded")
+                return@launch
+            }
+            tree.value = tree.value?.copy(text = text)
+        }
+    }
+    fun closeTreeEntry() {
+        treeEntryRequest?.cancel()
+        tree.value = tree.value?.copy(entry = null, text = null, textError = null)
+    }
+    /**
+     * Moves [session] to the open entry of its tree, like choosing it in pi's /tree; with [summarize], pi first
+     * summarizes the branch it leaves, following [instructions] when given. Going to a prompt puts its text in the
+     * draft, unless a draft is being written, and calls [onPrompt] to show it. Nothing is sent as a prompt.
+     */
+    fun treeGo(session: Session, summarize: Boolean, instructions: String, onPrompt: () -> Unit) {
+        val view = tree.value?.takeIf { it.sessionId == session.id } ?: return
+        val row = view.entry ?: return
+        val command = JSONObject().put("kind", "tree").put("entryId", row.id).put("summarize", summarize)
+        if (summarize && instructions.isNotBlank()) command.put("instructions", instructions.trim())
+        run {
+            // What the host refuses, or has not answered, is already said in the status line; the tree stays open.
+            if (repository.commandOutcome(session, command)?.accepted != true) return@run
+            closeTree()
+            val moved = if (summarize) "pi is summarizing the branch it leaves, then moves" else "Moved in the session tree"
+            val prompt = view.text?.takeIf { row.restoresPrompt && !it.clipped && it.text.isNotBlank() }
+            when {
+                prompt == null -> repository.message("$moved.")
+                drafts.text.value.isNotBlank() -> repository.message("$moved. Your unsent draft was kept; the prompt you went back to is in pi's own editor.")
+                else -> {
+                    drafts.edit(prompt.text)
+                    onPrompt()
+                    repository.message("$moved. Edit the prompt in Chat, then Send prompt. Nothing has been sent.")
+                }
+            }
+        }
+    }
+    /** Labels the open entry of [session]'s tree; an empty [label] removes the label it has. */
+    fun treeLabel(session: Session, label: String) {
+        val row = tree.value?.takeIf { it.sessionId == session.id }?.entry ?: return
+        run {
+            val command = JSONObject().put("kind", "label").put("entryId", row.id).put("label", label.trim())
+            if (repository.commandOutcome(session, command)?.accepted == true) askTree(session)
+        }
     }
     fun openProjects() {
         screen.value = Screen.Projects

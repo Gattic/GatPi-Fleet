@@ -2,7 +2,7 @@
 // sends requests, and reconnects with backoff when the link drops or stops answering.
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { stripVTControlCharacters } from "node:util";
-import { applyPatch, type Command, LineDecoder, PROTOCOL_VERSION, sameSession, type SessionIdentity, type SessionState } from "../../protocol/index.ts";
+import { applyPatch, type Command, LineDecoder, PROTOCOL_VERSION, type Query, type QueryOf, type QueryResults, sameSession, type SessionIdentity, type SessionState } from "../../protocol/index.ts";
 import { encodeRelay, type GpuSummary, parseRelayMessage, RELAY_VERSION, type RelayMessage, type RelayOp, type RelayOps, type RelayRequest } from "../../relay/protocol.ts";
 import { UncertainCommandError } from "../collectors/bridges.ts";
 import type { MachineInfo } from "../collectors/machine.ts";
@@ -114,6 +114,14 @@ export class RemoteHost {
 		if (!state || this.status.kind !== "online") return Promise.reject(new Error("session is not connected"));
 		if (!sameSession(state, target)) return Promise.reject(new Error("session changed; refresh before sending"));
 		return this.request("command", { target, command }).then(() => undefined);
+	}
+
+	/** What the session answers to `query`, like BridgeHub.query. */
+	query<K extends Query["kind"]>(target: SessionIdentity, query: QueryOf<K>): Promise<QueryResults[K]> {
+		const state = this.states.get(target.pid);
+		if (!state || this.status.kind !== "online") return Promise.reject(new Error("session is not connected"));
+		if (!sameSession(state, target)) return Promise.reject(new Error("session changed; refresh before sending"));
+		return this.request("query", { target, query }) as Promise<QueryResults[K]>;
 	}
 
 	async sample(targets: SampleTarget[]): Promise<Sample> {

@@ -8,7 +8,8 @@ import { WebSocket, WebSocketServer } from "ws";
 import type { ManagerRuntime } from "../manager/runtime.ts";
 import { DeviceStore } from "./auth.ts";
 import { Audit } from "./audit.ts";
-import { API_VERSION, ApiError, MAX_BODY, MAX_FRAME, commandRequest, gitRequest, launchRequest, memoriesRequest, memoryChangeRequest, parseJson, subscription } from "./contract.ts";
+import { TREE_FILTERS, type TreeFilter } from "../protocol/index.ts";
+import { API_VERSION, ApiError, ENTRY_ID, MAX_BODY, MAX_FRAME, commandRequest, gitRequest, launchRequest, memoriesRequest, memoryChangeRequest, parseJson, subscription } from "./contract.ts";
 import type { ServerConfig } from "./config.ts";
 import { Receipts, type Receipt } from "./receipts.ts";
 import { Sessions } from "./sessions.ts";
@@ -42,6 +43,9 @@ async function body(req: IncomingMessage): Promise<unknown> {
 	}
 	return parseJson(Buffer.concat(chunks).toString("utf8"));
 }
+
+const TREE_PATH = new RegExp(`^/api/v1/sessions/[a-f0-9]{32}/tree/(${TREE_FILTERS.join("|")})$`);
+const TREE_ENTRY_PATH = new RegExp(`^/api/v1/sessions/[a-f0-9]{32}/tree/entries/${ENTRY_ID}$`);
 
 /** How often an address not on any interface yet is tried again: a VPN not connected yet, a laptop away from its LAN. */
 const RETRY_MS = 2000;
@@ -125,6 +129,10 @@ export class Gateway {
 	private limit(req: IncomingMessage): void {
 		if (!this.rate.allow(`ip:${req.socket.remoteAddress}`, 240)) throw new ApiError(429, "Request rate exceeded");
 	}
+	/** A question that makes a host or a session work for the answer; a device asks at most 120 a minute. */
+	private question(device: string): void {
+		if (!this.rate.allow(`queries:${device}`, 120)) throw new ApiError(429, "Query rate exceeded");
+	}
 	private json(res: ServerResponse, status: number, value: unknown): void {
 		res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
 		res.end(JSON.stringify(value));
@@ -138,12 +146,14 @@ export class Gateway {
 		const path = url.pathname;
 		if (req.method === "GET") {
 			let result: unknown;
-			if (path === "/api/v1/info") result = { version: API_VERSION, epoch: this.epoch, label: this.config.label, capabilities: ["sessions", "commands", "launch", "usage", "git", "context", "memories", "memory-changes", "g1-display"] };
+			if (path === "/api/v1/info") result = { version: API_VERSION, epoch: this.epoch, label: this.config.label, capabilities: ["sessions", "commands", "launch", "usage", "git", "context", "memories", "memory-changes", "tree", "g1-display"] };
 			else if (path === "/api/v1/sessions") result = { sessions: this.sessions.overview() };
 			else if (path === "/api/v1/context") result = contextReport(this.sessions.runtime);
 			else if (/^\/api\/v1\/sessions\/[a-f0-9]{32}\/git$/.test(path)) result = { epoch: this.epoch, ...await this.git.menu(path.split("/")[4]) };
 			else if (/^\/api\/v1\/sessions\/[a-f0-9]{32}\/git\/branches$/.test(path)) result = await this.git.branches(path.split("/")[4]);
 			else if (/^\/api\/v1\/sessions\/[a-f0-9]{32}\/git\/status$/.test(path)) result = await this.git.status(path.split("/")[4]);
+			else if (TREE_PATH.test(path)) { this.question(device.id); result = await this.sessions.tree(path.split("/")[4], path.split("/")[6] as TreeFilter); }
+			else if (TREE_ENTRY_PATH.test(path)) { this.question(device.id); result = await this.sessions.treeEntry(path.split("/")[4], path.split("/")[7]); }
 			else if (path === "/api/v1/usage") result = usageReport(this.sessions.runtime);
 			else if (path === "/api/v1/projects") result = await this.sessions.projects();
 			else if (/^\/api\/v1\/projects\/[a-f0-9]{32}\/sessions$/.test(path)) result = { sessions: await this.sessions.history(path.split("/")[4]) };
@@ -155,7 +165,7 @@ export class Gateway {
 		if (req.method !== "POST") throw new ApiError(405, "Method not allowed");
 		// A question with a body: it only reads, so it has no receipt and is not counted as a command.
 		if (/^\/api\/v1\/projects\/[a-f0-9]{32}\/memories$/.test(path)) {
-			if (!this.rate.allow(`queries:${device.id}`, 120)) throw new ApiError(429, "Query rate exceeded");
+			this.question(device.id);
 			const query = await body(req);
 			this.devices.authenticate(req.headers.authorization);
 			if (!memoriesRequest.Check(query)) throw new ApiError(400, "Invalid memories request");

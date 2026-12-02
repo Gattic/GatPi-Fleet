@@ -210,6 +210,8 @@ private fun DashNavigation(screen: Screen, fresh: Boolean, vm: DashViewModel) {
             NavigationBarItem(
                 selected = screen == destination.screen,
                 onClick = {
+                    // The tree sheet belongs to session detail; leaving it closes the sheet rather than reopening it later.
+                    vm.closeTree()
                     when (destination.screen) {
                         Screen.Projects -> vm.openProjects()
                         Screen.Usage -> vm.openUsage()

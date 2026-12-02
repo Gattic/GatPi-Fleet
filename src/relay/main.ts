@@ -105,6 +105,7 @@ function serve(): void {
 			await hub.send(target, command);
 			return null;
 		},
+		query: ({ target, query }) => hub.query(target, query),
 		sample: ({ targets }) => {
 			const sample = sampler.sample(targets, gpu.latest);
 			const latest = gpu.latest;

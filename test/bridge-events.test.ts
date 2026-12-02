@@ -5,11 +5,12 @@ import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext } from "node:test";
-import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import piDashBridge from "../src/bridge/index.ts";
 import { type ApprovalRequestData, emptyUsage, LineDecoder, MAX_PROMPTS, MAX_SUGGESTION_DIRECTION, socketPath, type BridgeMessage, type SessionState } from "../src/protocol/index.ts";
 import { RecoveryJournal } from "../src/manager/recovery.ts";
 import { roadmapFixture } from "../scripts/roadmap-fixture.ts";
+import { TREE_LEAF, treeEntries, treeNodes } from "../scripts/tree-fixture.ts";
 import { posixTest } from "./platform.ts";
 
 const test = posixTest("bridges listen on unix sockets");
@@ -36,6 +37,7 @@ function startBridge(t: TestContext, entries: unknown[] = [], catalogue: { scope
 		thinking: [] as string[],
 		names: [] as string[],
 		models: [] as { provider: string; id: string }[],
+		labels: [] as [string, string | undefined][],
 		shutdown: 0,
 	};
 	const pi = {
@@ -57,6 +59,7 @@ function startBridge(t: TestContext, entries: unknown[] = [], catalogue: { scope
 		getAllTools: () => [],
 		getActiveTools: () => [],
 		setSessionName: (name: string) => { calls.names.push(name); },
+		setLabel: (id: string, label: string | undefined) => { calls.labels.push([id, label]); },
 		setThinkingLevel: (level: string) => { calls.thinking.push(level); },
 		setModel: async (model: { provider: string; id: string }) => { calls.models.push(model); return true; },
 	} as unknown as ExtensionAPI;
@@ -66,7 +69,10 @@ function startBridge(t: TestContext, entries: unknown[] = [], catalogue: { scope
 		getContextUsage: () => undefined,
 		compact: (options?: { customInstructions?: string }) => calls.compacted.push(options?.customInstructions),
 		shutdown: () => { calls.shutdown++; },
-		sessionManager: { getEntries: () => entries, getLeafId: () => (entries.at(-1) as { id?: string } | undefined)?.id ?? null, getSessionId: () => session.id, getSessionFile: () => session.file },
+		sessionManager: {
+			getEntries: () => entries, getLeafId: () => (entries.at(-1) as { id?: string } | undefined)?.id ?? null, getSessionId: () => session.id, getSessionFile: () => session.file,
+			getEntry: (id: string) => (entries as SessionEntry[]).find((entry) => entry.id === id), getTree: () => treeNodes(entries as SessionEntry[]),
+		},
 	} as unknown as ExtensionContext;
 	piDashBridge(pi);
 	t.after(() => {
@@ -107,6 +113,24 @@ function startBridge(t: TestContext, entries: unknown[] = [], catalogue: { scope
 				for (const message of decoder.push(String(chunk)) as BridgeMessage[]) if (message.type === "ack") return message;
 			}
 			throw new Error("bridge closed before acknowledgement");
+		} finally {
+			const closed = once(socket, "close");
+			socket.destroy();
+			await closed;
+		}
+	}
+	/** What the bridge answers to a question about the session; `as` asks as a controller that holds that identity of it. */
+	async function query(query: object, as?: object) {
+		const target = as ?? await snapshot();
+		const socket = connect(socketPath(process.pid));
+		socket.setEncoding("utf8");
+		const decoder = new LineDecoder();
+		try {
+			socket.write(JSON.stringify({ type: "query", id: 1, target, query }) + "\n");
+			for await (const chunk of socket.iterator({ destroyOnReturn: false })) {
+				for (const message of decoder.push(String(chunk)) as BridgeMessage[]) if (message.type === "result") return message;
+			}
+			throw new Error("bridge closed before it answered");
 		} finally {
 			const closed = once(socket, "close");
 			socket.destroy();
@@ -157,7 +181,7 @@ function startBridge(t: TestContext, entries: unknown[] = [], catalogue: { scope
 			},
 		};
 	}
-	return { commands, sent, bus, command, handlers, snapshot, stream, root, session, ctx, calls, setIdle: (value: boolean) => { idle = value; }, publish: (data: unknown) => bus.get("roadmap:changed")!(data) };
+	return { commands, sent, bus, command, query, handlers, snapshot, stream, root, session, ctx, calls, setIdle: (value: boolean) => { idle = value; }, publish: (data: unknown) => bus.get("roadmap:changed")!(data) };
 }
 
 test("a scoped session reports the models it could still switch to", async (t) => {
@@ -667,4 +691,100 @@ test("a session whose harness published its memory service takes memory changes 
 	assert.equal((await snapshot()).memoryWriter, true);
 	bus.get("cognitive-memory:service")!({ apply: "yes" });
 	assert.equal((await snapshot()).memoryWriter, undefined);
+});
+
+test("a session answers for its tree and for an entry's text, and only as the session it is asked as", async (t) => {
+	const { query, snapshot } = startBridge(t, treeEntries());
+	const tree = await query({ kind: "tree", filter: "user-only" });
+	assert.deepEqual(tree, { type: "result", id: 1, ok: true, value: { leafId: TREE_LEAF, matched: 3, rows: [
+		{ id: "u1", parent: null, kind: "user", text: "Fix the relay test", active: true },
+		{ id: "u3", parent: "u1", kind: "user", text: "Mock the clock instead", active: true },
+		{ id: "u2", parent: "u1", kind: "user", text: "Use one reading of the clock 界", label: "checkpoint" },
+	] } });
+	assert.deepEqual(await query({ kind: "entry", id: "u2" }), { type: "result", id: 1, ok: true, value: { text: "Use one reading\nof the clock 界", clipped: false } });
+	assert.deepEqual(await query({ kind: "entry", id: "gone" }), { type: "result", id: 1, ok: false, error: "entry no longer exists; refresh the tree" });
+	for (const unknown of [{ kind: "tree", filter: "newest" }, { kind: "transcript" }]) {
+		const refused = await query(unknown);
+		assert.equal(refused.ok, false, JSON.stringify(unknown));
+		assert.match(refused.ok ? "" : refused.error, /unknown/);
+	}
+	const earlier = await query({ kind: "tree", filter: "default" }, { ...(await snapshot()), instanceId: "an earlier incarnation" });
+	assert.deepEqual(earlier, { type: "result", id: 1, ok: false, error: "session changed; refresh" });
+});
+
+test("a move in the tree is acknowledged, then made through the command context, never as a prompt", async (t) => {
+	const { commands, sent, command, ctx } = startBridge(t, treeEntries());
+	const moves: unknown[][] = [];
+	const context = { ...ctx, navigateTree: async (...args: unknown[]) => { moves.push(args); return { cancelled: false }; } } as unknown as ExtensionCommandContext;
+	assert.deepEqual(await command({ kind: "tree", entryId: "u2", summarize: false }), { type: "ack", id: 1, ok: true });
+	await new Promise<void>((resolve) => setImmediate(resolve));
+	assert.deepEqual(sent, [{ text: "/pi-dash-tree", options: { deliverAs: "followUp", expandPromptTemplates: true } }], "the move is not in the text: only pi-dash names one");
+	await commands.get("pi-dash-tree")!.handler("", context);
+	assert.deepEqual(moves, [["u2", { summarize: false, customInstructions: undefined }]]);
+	await assert.rejects(commands.get("pi-dash-tree")!.handler("u1", context), /no move/, "typed at the desktop, the command moves nowhere");
+	assert.equal(moves.length, 1);
+
+	for (const [refused, reason] of [
+		[{ kind: "tree", entryId: "gone", summarize: false }, /no longer exists/],
+		[{ kind: "tree", entryId: TREE_LEAF, summarize: false }, /Already at this point/],
+		[{ kind: "tree", entryId: "u2", summarize: false, instructions: "Keep the test names" }, /instructions/],
+		[{ kind: "tree", entryId: "u2" }, /summarize/],
+	] as const) {
+		const ack = await command(refused);
+		assert.equal(ack.ok, false, JSON.stringify(refused));
+		assert.match(ack.error!, reason);
+	}
+	t.mock.method(ctx, "isIdle", () => false);
+	assert.match((await command({ kind: "tree", entryId: "u2", summarize: false })).error!, /only while idle/);
+	await new Promise<void>((resolve) => setImmediate(resolve));
+	assert.equal(sent.length, 1, "a refused move is never dispatched");
+});
+
+test("a summarized move shows as summarizing and takes no prompt until it ends; one that fails is the session's error", async (t) => {
+	const { commands, command, snapshot, ctx } = startBridge(t, treeEntries());
+	let finish!: (result: { cancelled: boolean } | Error) => void;
+	const moves: unknown[][] = [];
+	const context = { ...ctx, navigateTree: (...args: unknown[]) => {
+		moves.push(args);
+		return new Promise((resolve, reject) => { finish = (result) => (result instanceof Error ? reject(result) : resolve(result)); });
+	} } as unknown as ExtensionCommandContext;
+	const settled = () => new Promise<void>((resolve) => setTimeout(resolve, 5));
+
+	assert.equal((await command({ kind: "tree", entryId: "u2", summarize: true, instructions: "Keep the test names" })).ok, true);
+	assert.match((await command({ kind: "prompt", text: "hello" })).error!, /moving in its tree/, "between the acknowledgement and the move");
+	const moving = commands.get("pi-dash-tree")!.handler("", context);
+	const during = await snapshot();
+	assert.deepEqual([during.phase, during.activity?.kind], ["working", "summarizing"]);
+	assert.deepEqual(moves, [["u2", { summarize: true, customInstructions: "Keep the test names" }]]);
+	assert.match((await command({ kind: "prompt", text: "hello" })).error!, /moving in its tree/, "pi would refuse it and tell only its own terminal");
+	assert.match((await command({ kind: "tree", entryId: "u1", summarize: false })).error!, /only while idle/);
+	finish({ cancelled: false });
+	await moving;
+	await settled();
+	const after = await snapshot();
+	assert.deepEqual([after.phase, after.activity, after.lastError], ["idle", undefined, undefined]);
+	assert.equal((await command({ kind: "prompt", text: "hello" })).ok, true);
+
+	for (const [result, reason] of [[new Error("No model available for summarization"), /No model available/], [{ cancelled: true }, /cancelled/]] as const) {
+		assert.equal((await command({ kind: "tree", entryId: "u2", summarize: true })).ok, true);
+		const failing = commands.get("pi-dash-tree")!.handler("", context);
+		finish(result);
+		await assert.rejects(failing, reason, "pi shows the reason at the desktop too");
+		await settled();
+		const failed = await snapshot();
+		assert.deepEqual([failed.phase, failed.activity], ["idle", undefined]);
+		assert.match(failed.lastError!.message, reason);
+		assert.match(failed.lastError!.message, /^tree navigation failed: /);
+	}
+});
+
+test("a label is set on an entry of the tree, and an empty one removes it", async (t) => {
+	const { command, calls } = startBridge(t, treeEntries());
+	assert.equal((await command({ kind: "label", entryId: "u2", label: "  try \n later " })).ok, true);
+	assert.equal((await command({ kind: "label", entryId: "u2", label: " " })).ok, true);
+	assert.deepEqual(calls.labels, [["u2", "try later"], ["u2", undefined]], "a label is one line");
+	assert.match((await command({ kind: "label", entryId: "gone", label: "x" })).error!, /no longer exists/);
+	assert.match((await command({ kind: "label", entryId: "u2", label: "x".repeat(101) })).error!, /at most 100/);
+	assert.match((await command({ kind: "label", entryId: "u2" })).error!, /at most 100/);
+	assert.equal(calls.labels.length, 2);
 });

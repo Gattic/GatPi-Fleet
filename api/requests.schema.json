@@ -287,6 +287,57 @@
           {
             "type": "object",
             "required": [
+              "kind",
+              "entryId",
+              "summarize"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "tree"
+              },
+              "entryId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              },
+              "summarize": {
+                "type": "boolean"
+              },
+              "instructions": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "pattern": "\\S"
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "entryId",
+              "label"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "label"
+              },
+              "entryId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 100
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
               "kind"
             ],
             "properties": {

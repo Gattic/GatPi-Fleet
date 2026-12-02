@@ -17,7 +17,7 @@ import { type HostStatus, RemoteHost, type RemoteEvents } from "../src/manager/r
 import { loadHosts, saveHosts, shellQuote, sshCommand } from "../src/manager/remote/hosts.ts";
 import type { UsageDelta } from "../src/manager/usage/types.ts";
 import { UsageIndex } from "../src/manager/usage/usage-index.ts";
-import { type ClientMessage, emptyUsage, encodeMessage, LineDecoder, PROTOCOL_VERSION, type SessionState, socketPath } from "../src/protocol/index.ts";
+import { type ClientMessage, emptyUsage, encodeMessage, LineDecoder, PROTOCOL_VERSION, type QueryMessage, type SessionState, socketPath } from "../src/protocol/index.ts";
 import { chunkUsage, type GitMethod, RELAY_VERSION } from "../src/relay/protocol.ts";
 import { RecoveryJournal } from "../src/manager/recovery.ts";
 import { ManagerRuntime } from "../src/manager/runtime.ts";
@@ -75,7 +75,11 @@ test("a remote host's bridges, samples, listings and commands go through the rel
 		const decoder = new LineDecoder();
 		socket.setEncoding("utf8");
 		socket.on("data", (chunk: string) => {
-			for (const message of decoder.push(chunk) as ClientMessage[]) {
+			for (const message of decoder.push(chunk) as (ClientMessage | QueryMessage)[]) {
+				if (message.type === "query") {
+					socket.write(encodeMessage({ type: "result", id: message.id, ok: true, value: { leafId: "a1", matched: 1, rows: [{ id: "a1", parent: null, kind: "user", text: `${message.query.kind} \x1b[31mhi` }] } }));
+					continue;
+				}
 				received.push(message);
 				const failed = message.command.kind === "abort";
 				socket.write(encodeMessage({ type: "ack", id: message.id, ok: !failed, error: failed ? "nothing to abort" : undefined }));
@@ -112,6 +116,10 @@ test("a remote host's bridges, samples, listings and commands go through the rel
 	assert.equal(received.at(-1)?.target.instanceId, "one");
 	await assert.rejects(remote.send(states[1], { kind: "abort" }), (error: Error) => error.message === "nothing to abort" && !(error instanceof UncertainCommandError));
 	await assert.rejects(remote.send({ ...states[1], instanceId: "old" }, { kind: "abort" }), /session changed/);
+
+	// A question to a session is answered by its bridge, through the relay; its text is drawn here, so without controls.
+	assert.deepEqual(await remote.query(states[1], { kind: "tree", filter: "default" }), { leafId: "a1", matched: 1, rows: [{ id: "a1", parent: null, kind: "user", text: "tree hi" }] });
+	await assert.rejects(remote.query({ ...states[1], instanceId: "old" }, { kind: "tree", filter: "default" }), /session changed/);
 
 	const sample = await remote.sample([{ key: String(process.pid), pid: process.pid, sessionId: "session" }]);
 	assert.ok(sample.resources.get(String(process.pid)), "a live target has resources");

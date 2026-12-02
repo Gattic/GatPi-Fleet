@@ -11,6 +11,9 @@ import {
 	LineDecoder,
 	PROTOCOL_VERSION,
 	pidFromSocketName,
+	type Query,
+	type QueryOf,
+	type QueryResults,
 	type SessionState,
 	type SessionIdentity,
 	sameSession,
@@ -24,9 +27,11 @@ export interface BridgeEvents {
 }
 
 interface Pending {
-	resolve: () => void;
+	resolve: (value: unknown) => void;
 	reject: (error: Error) => void;
 	timer: NodeJS.Timeout;
+	/** A command may have run although no answer came; a query changes nothing. */
+	command: boolean;
 }
 
 interface Connection {
@@ -89,17 +94,28 @@ export class BridgeHub {
 	}
 
 	send(target: SessionIdentity, command: Command): Promise<void> {
+		return this.request(target, { command }).then(() => undefined);
+	}
+
+	/** What the session answers to `query`. It reads only, so no answer is a failure that may be asked again. */
+	query<K extends Query["kind"]>(target: SessionIdentity, query: QueryOf<K>): Promise<QueryResults[K]> {
+		return this.request(target, { query }) as Promise<QueryResults[K]>;
+	}
+
+	private request(target: SessionIdentity, body: { command: Command } | { query: Query }): Promise<unknown> {
 		const connection = this.connections.get(target.pid);
 		if (!connection?.state) return Promise.reject(new Error("session is not connected"));
 		if (!sameSession(connection.state, target)) return Promise.reject(new Error("session changed; refresh before sending"));
 		const id = this.nextId++;
+		const identity = { pid: target.pid, sessionId: target.sessionId, instanceId: target.instanceId };
+		const command = "command" in body;
 		return new Promise((resolve, reject) => {
 			const timer = setTimeout(() => {
 				connection.pending.delete(id);
-				reject(new UncertainCommandError("No acknowledgement; execution outcome is unknown"));
+				reject(command ? new UncertainCommandError("No acknowledgement; execution outcome is unknown") : new Error("session did not answer"));
 			}, COMMAND_TIMEOUT_MS);
-			connection.pending.set(id, { resolve, reject, timer });
-			connection.socket.write(encodeMessage({ type: "command", id, target: { pid: target.pid, sessionId: target.sessionId, instanceId: target.instanceId }, command }));
+			connection.pending.set(id, { resolve, reject, timer, command });
+			connection.socket.write(encodeMessage(command ? { type: "command", id, target: identity, command: body.command } : { type: "query", id, target: identity, query: body.query }));
 		});
 	}
 
@@ -137,7 +153,7 @@ export class BridgeHub {
 			if (this.connections.get(pid) === connection) this.connections.delete(pid);
 			for (const pending of connection.pending.values()) {
 				clearTimeout(pending.timer);
-				pending.reject(new UncertainCommandError("Session disconnected before acknowledgement; execution outcome is unknown"));
+				pending.reject(pending.command ? new UncertainCommandError("Session disconnected before acknowledgement; execution outcome is unknown") : new Error("session disconnected before it answered"));
 			}
 			if (connection.state) this.events.onDisconnect(pid);
 		});
@@ -170,8 +186,17 @@ export class BridgeHub {
 				if (!pending) return;
 				connection.pending.delete(message.id);
 				clearTimeout(pending.timer);
-				if (message.ok) pending.resolve();
+				if (message.ok) pending.resolve(undefined);
 				else pending.reject(new Error(message.error ?? "command failed"));
+				return;
+			}
+			case "result": {
+				const pending = connection.pending.get(message.id);
+				if (!pending) return;
+				connection.pending.delete(message.id);
+				clearTimeout(pending.timer);
+				if (message.ok) pending.resolve(message.value);
+				else pending.reject(new Error(message.error));
 				return;
 			}
 			case "bye":

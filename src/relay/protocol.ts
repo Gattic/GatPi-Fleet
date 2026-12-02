@@ -11,10 +11,10 @@ import type { WorkRecord } from "../manager/jobs/records.ts";
 import type { MemoryChange } from "../manager/memory/change.ts";
 import type { MemoryPage, MemoryQuery, MemoryRow } from "../manager/memory/query.ts";
 import type { FileUsage, UsageDelta } from "../manager/usage/types.ts";
-import type { Command, SessionIdentity, SessionPatch, SessionState } from "../protocol/index.ts";
+import type { Command, Query, QueryResults, SessionIdentity, SessionPatch, SessionState } from "../protocol/index.ts";
 
 /** Bumped on any change to these messages; the bridge protocol version is checked separately. */
-export const RELAY_VERSION = 11;
+export const RELAY_VERSION = 12;
 
 export interface GpuSummary {
 	utilization: number;
@@ -41,6 +41,8 @@ export type GitMethod = (typeof GIT_METHODS)[number];
 export interface RelayOps {
 	/** Resolves once the bridge acknowledges, like BridgeHub.send. */
 	command: { params: { target: SessionIdentity; command: Command }; result: null };
+	/** What the session answers to a question about itself, like BridgeHub.query. */
+	query: { params: { target: SessionIdentity; query: Query }; result: QueryResults[Query["kind"]] };
 	sample: { params: { targets: SampleTarget[] }; result: WireSample };
 	/** The screen capture requested by the previous peek of this session (null on the first), and a new request. */
 	peek: { params: { pid: number; sty: string; window?: string }; result: string[] | null };

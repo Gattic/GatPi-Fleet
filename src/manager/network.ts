@@ -1,5 +1,5 @@
-// Where a session's commands go: this machine's bridges, or the relay of the remote host it runs on.
-import type { Command } from "../protocol/index.ts";
+// Where a session's commands and queries go: this machine's bridges, or the relay of the remote host it runs on.
+import type { Command, Query, QueryOf, QueryResults } from "../protocol/index.ts";
 import type { BridgeHub } from "./collectors/bridges.ts";
 import type { SessionRow } from "./model/store.ts";
 import type { RemoteHost } from "./remote/host.ts";
@@ -22,6 +22,12 @@ export class Network {
 		if (!row.bridge) throw new Error("session has no bridge");
 		if (row.host === undefined) return this.local.send(row.bridge, command);
 		return this.remote(row.host).send(row.bridge, command);
+	}
+
+	async query<K extends Query["kind"]>(row: SessionRow, query: QueryOf<K>): Promise<QueryResults[K]> {
+		if (!row.bridge) throw new Error("session has no bridge");
+		if (row.host === undefined) return this.local.query(row.bridge, query);
+		return this.remote(row.host).query(row.bridge, query);
 	}
 
 	remote(host: string): RemoteHost {
