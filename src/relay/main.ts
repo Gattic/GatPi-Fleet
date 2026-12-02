@@ -14,6 +14,7 @@ import { isProject, listProjects, listSessions } from "../manager/actions/sessio
 import { BridgeHub, pidAlive, UncertainCommandError } from "../manager/collectors/bridges.ts";
 import { Dismissals } from "../manager/dismissals.ts";
 import { GpuMonitor } from "../manager/collectors/gpu.ts";
+import { machineInfo } from "../manager/collectors/machine.ts";
 import { createProcSampler } from "../manager/collectors/procs.ts";
 import { openProjects } from "../manager/jobs/monitor.ts";
 import { workLog, workRecords } from "../manager/jobs/records.ts";
@@ -112,7 +113,7 @@ function serve(): void {
 			const key = names.join(",");
 			const dismissed = key === reportedDismissed ? undefined : names;
 			reportedDismissed = key;
-			return { resources: [...sample.resources], piProcesses: sample.piProcesses, interrupted: recovery.list(), host: sample.host, gpu: latest && { utilization: latest.utilization, memUsed: latest.memUsed, memTotal: latest.memTotal }, dismissed };
+			return { resources: [...sample.resources], piProcesses: sample.piProcesses, interrupted: recovery.list(), host: sample.host, gpu: latest && { utilization: latest.utilization, memUsed: latest.memUsed, memTotal: latest.memTotal, names: latest.names }, dismissed };
 		},
 		peek: ({ pid, sty, window }) => {
 			// The pid names a file in the private runtime directory.
@@ -217,7 +218,7 @@ function serve(): void {
 	// pi-dash disconnects when stdout closes; a write error then is expected.
 	process.stdout.on("error", stop);
 
-	write({ type: "hello", version: RELAY_VERSION, bridge: PROTOCOL_VERSION, hostname: hostname() });
+	write({ type: "hello", version: RELAY_VERSION, bridge: PROTOCOL_VERSION, hostname: hostname(), machine: machineInfo() });
 	hub.scan();
 	void gpu.poll();
 	usage.start();

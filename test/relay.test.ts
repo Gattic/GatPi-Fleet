@@ -12,6 +12,7 @@ import type { MemoryDraft } from "../src/manager/memory/change.ts";
 import { MemoryMonitor } from "../src/manager/memory/monitor.ts";
 import { Store } from "../src/manager/model/store.ts";
 import { UncertainCommandError } from "../src/manager/collectors/bridges.ts";
+import { machineInfo } from "../src/manager/collectors/machine.ts";
 import { type HostStatus, RemoteHost, type RemoteEvents } from "../src/manager/remote/host.ts";
 import { loadHosts, saveHosts, shellQuote, sshCommand } from "../src/manager/remote/hosts.ts";
 import type { UsageDelta } from "../src/manager/usage/types.ts";
@@ -94,6 +95,10 @@ test("a remote host's bridges, samples, listings and commands go through the rel
 	await until(() => remote.status.kind === "online" && states.length);
 	assert.equal(states[0].lastSaid, "hello");
 	assert.ok(remote.isConnected(process.pid));
+	// The relay says what its host is when it greets: here, this machine.
+	const local = machineInfo();
+	assert.deepEqual({ ...remote.machine, bootedAt: local.bootedAt }, local);
+	assert.ok(Math.abs(remote.machine!.bootedAt - local.bootedAt) < 60_000, "and it started when this machine did");
 
 	// Later states travel as patches against the last one.
 	bridgeSocket!.write(encodeMessage({ type: "patch", changes: { phase: "working", lastSaid: null } }));
@@ -403,7 +408,7 @@ test("usage goes out in messages that stay under the receiver's line limit", () 
 	assert.deepEqual(chunkUsage([], limit), [[]], "even nothing is one message: its flags still matter");
 });
 
-const HELLO = { type: "hello", version: RELAY_VERSION, bridge: PROTOCOL_VERSION, hostname: "box" };
+const HELLO = { type: "hello", version: RELAY_VERSION, bridge: PROTOCOL_VERSION, hostname: "box", machine: { os: "Debian GNU/Linux 13 (trixie)", kernel: "Linux 6.12.48+deb13-amd64", arch: "x86_64", cpu: "AMD EPYC 7543P 32-Core Processor", bootedAt: 1 } };
 
 /** A stand-in relay: prints `lines` (as JSON, or raw text) and stays up for `lifeMs`. */
 function fakeRelay(lines: unknown[], lifeMs: number): string[] {
@@ -421,21 +426,27 @@ test("a host whose relay goes away is reported lost and offline, with the reason
 	t.after(() => remote.close());
 	remote.start();
 	await until(() => remote.status.kind === "online");
+	assert.deepEqual(remote.machine, HELLO.machine);
 	const pending = assert.rejects(remote.request("projects", { live: [] }), /lost the connection to box/, "open requests fail with the link");
 	const status = await until(() => remote.status.kind === "offline" && remote.status);
 	assert.match((status as Extract<HostStatus, { kind: "offline" }>).error, /exited/);
+	assert.equal(remote.machine, undefined, "what the machine is is not known while its link is down");
 	assert.deepEqual(log, ["lost"]);
 	await pending;
 });
 
 test("a relay of another version is not used and says how to update it", async (t) => {
-	const { log, events } = recorder();
-	const remote = new RemoteHost("box", events, fakeRelay([{ ...HELLO, version: RELAY_VERSION + 1 }], 5000));
-	t.after(() => remote.close());
-	remote.start();
-	const status = await until(() => remote.status.kind === "offline" && remote.status);
-	assert.match((status as Extract<HostStatus, { kind: "offline" }>).error, /run pi-dash-host add box/);
-	assert.deepEqual(log, [], "it was never online");
+	// A relay from before v11 does not say what its machine is; its greeting is still read for its version.
+	const older = { type: "hello", version: RELAY_VERSION - 1, bridge: PROTOCOL_VERSION, hostname: "box" };
+	for (const hello of [{ ...HELLO, version: RELAY_VERSION + 1 }, older]) {
+		const { log, events } = recorder();
+		const remote = new RemoteHost("box", events, fakeRelay([hello], 5000));
+		t.after(() => remote.close());
+		remote.start();
+		const status = await until(() => remote.status.kind === "offline" && remote.status);
+		assert.match((status as Extract<HostStatus, { kind: "offline" }>).error, new RegExp(`box runs relay v${hello.version} .* run pi-dash-host add box`));
+		assert.deepEqual(log, [], "it was never online");
+	}
 });
 
 test("a relay that sends something malformed, or speaks before greeting, loses its link instead of crashing pi-dash", async (t) => {
@@ -445,6 +456,7 @@ test("a relay that sends something malformed, or speaks before greeting, loses i
 		["a snapshot for another pid", [HELLO, { type: "snapshot", pid: 8, state }], true],
 		["a result without an id", [HELLO, { type: "result", ok: true, value: 1 }], true],
 		["a snapshot before hello", [{ type: "snapshot", pid: 7, state }, HELLO], false],
+		["a greeting that does not say what the machine is", [{ ...HELLO, machine: { ...HELLO.machine, bootedAt: "yesterday" } }], false],
 		["usage that is not a number", [HELLO, { type: "usage", reset: true, scanned: true, removed: [], changed: [{ path: "/a", kind: "session", hours: { 1: { "p/m": { tokens: "many", cost: 0, cacheRead: 0, prompt: 0 } } } }] }], true],
 		["usage without hours", [HELLO, { type: "usage", reset: true, scanned: true, removed: [], changed: [{ path: "/a", kind: "session" }] }], true],
 		["usage in an hour that is not a number", [HELLO, { type: "usage", reset: true, scanned: true, removed: [], changed: [{ path: "/a", kind: "session", hours: { soon: { "p/m": { tokens: 1, cost: 1, cacheRead: 0, prompt: 0 } } } }] }], true],
@@ -464,13 +476,14 @@ test("a relay that sends something malformed, or speaks before greeting, loses i
 test("text from a remote host reaches this terminal without control sequences", async (t) => {
 	const state = { pid: 7, cwd: "/p", sessionId: "s", instanceId: "i", name: "\x1b]52;c;aGk=\x07\x1b[31mred\x1b[0m\r", lastSaid: "line one\n\tline two\x07", phase: "idle", phaseSince: 1, lastEventAt: 1, usage: { direct: emptyUsage(), indirect: emptyUsage() }, usageMinutes: [], tools: [], timeline: [], models: [], asks: [], prompts: [], slashCommands: [] };
 	const { states, events } = recorder();
-	const remote = new RemoteHost("box", events, fakeRelay([{ ...HELLO, hostname: "box\x1b[2J" }, { type: "snapshot", pid: 7, state }], 5000));
+	const remote = new RemoteHost("box", events, fakeRelay([{ ...HELLO, hostname: "box\x1b[2J", machine: { ...HELLO.machine, os: "Debian\x1b[2J GNU/Linux\x07" } }, { type: "snapshot", pid: 7, state }], 5000));
 	t.after(() => remote.close());
 	remote.start();
 	await until(() => states.length);
 	assert.equal(states[0].name, "red");
 	assert.equal(states[0].lastSaid, "line one\n\tline two", "newlines and tabs stay");
 	assert.equal(remote.status.kind === "online" && remote.status.hostname, "box");
+	assert.equal(remote.machine?.os, "Debian GNU/Linux");
 });
 
 test("usage text from a remote host reaches this terminal without control sequences", async (t) => {

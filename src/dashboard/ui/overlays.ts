@@ -841,6 +841,7 @@ export class Help implements Component {
 			["QUOTA", `${theme.muted("one chip per account: each window's share")} ${theme.text("left")}${theme.muted(", and")} ${theme.text("↻")} ${theme.muted("the time to its reset; the usage page lists every window")}`],
 			["HOSTS", `${theme.text("name@host")} ${theme.muted("runs on a remote host (pi-dash-host add HOST)")}   ${theme.working("●")} ${theme.dim("online")}  ${theme.dim("… connecting")}  ${theme.error("✖")} ${theme.dim("offline")}`],
 			["", `${theme.muted("a cell: CPU, memory used / total, GPU use and memory. Many hosts:")} ${theme.text("m")} ${theme.muted("memory in use,")} ${theme.text("g")} ${theme.muted("GPU use,")} ${theme.text("v")} ${theme.muted("GPU memory in use")}`],
+			["", `${theme.text("click")} ${theme.muted("a machine for its details: its system, uptime and models, every figure, and why it is offline")}`],
 			["ROADMAP", `${theme.working("✔")} done  ${theme.accent("▶")} active  ${theme.error("⚠")} blocked  ${theme.waiting("Ⅱ")} paused  ${theme.dim("↷ skipped  ▣ shelved")}  ${theme.muted("○ pending")}`],
 			["JOBS", `${theme.working("⠹")} running  ${theme.working("✔")} exit 0  ${theme.error("✖")} failed  ${theme.waiting("⚠")} stopped (by request or by its memory guard)  ${theme.waiting("?")} ended, outcome unknown`],
 			["NOTES", theme.muted("$ is API-equivalent cost. Stale quota readings are labelled; cooldowns are separate local timers.")],

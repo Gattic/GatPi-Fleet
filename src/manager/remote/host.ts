@@ -5,6 +5,7 @@ import { stripVTControlCharacters } from "node:util";
 import { applyPatch, type Command, LineDecoder, PROTOCOL_VERSION, sameSession, type SessionIdentity, type SessionState } from "../../protocol/index.ts";
 import { encodeRelay, type GpuSummary, parseRelayMessage, RELAY_VERSION, type RelayMessage, type RelayOp, type RelayOps, type RelayRequest } from "../../relay/protocol.ts";
 import { UncertainCommandError } from "../collectors/bridges.ts";
+import type { MachineInfo } from "../collectors/machine.ts";
 import type { HostSample, Sample, SampleTarget } from "../collectors/procs.ts";
 import { Series } from "../model/series.ts";
 import { relayCommand } from "./hosts.ts";
@@ -70,6 +71,8 @@ export class RemoteHost {
 	/** The host's dismissed incarnation file names, from its latest sample. */
 	dismissed = new Set<string>();
 	status: HostStatus = { kind: "connecting", since: Date.now() };
+	/** What the machine is, from its relay's greeting; absent while the link is down. */
+	machine?: MachineInfo;
 	/** From the latest sample. */
 	vitals?: { host: HostSample; gpu?: GpuSummary };
 	/** CPU and GPU use of the latest samples, for the trends among the hosts. */
@@ -213,6 +216,7 @@ export class RemoteHost {
 				}
 				clearTimeout(this.helloTimer);
 				this.status = { kind: "online", since: Date.now(), hostname: message.hostname };
+				this.machine = message.machine;
 				this.retryMs = RETRY_MS.min;
 				// Dismissals requested while the host was unreachable go out with the new link.
 				for (const incarnation of [...this.pendingDismissals]) void this.dismiss(incarnation);
@@ -262,6 +266,7 @@ export class RemoteHost {
 		clearTimeout(this.helloTimer);
 		const wasOnline = this.status.kind === "online";
 		this.status = { kind: "offline", since: Date.now(), error };
+		this.machine = undefined;
 		this.vitals = undefined;
 		this.interrupted = [];
 		this.dismissed.clear();

@@ -1,10 +1,12 @@
-// NVIDIA GPU utilisation and per-process VRAM via nvidia-smi (absent → disabled).
+// NVIDIA GPU models, utilisation and per-process VRAM via nvidia-smi (absent → disabled).
 import { execFile } from "node:child_process";
 
 export interface GpuSample {
 	utilization: number;
 	memUsed: number;
 	memTotal: number;
+	/** Each device's model. */
+	names: string[];
 	/** Per-pid VRAM in bytes. */
 	processes: Map<number, number>;
 }
@@ -21,19 +23,24 @@ export function parseGpuQuery(deviceCsv: string, appsCsv: string): GpuSample {
 	let utilization = 0;
 	let memUsed = 0;
 	let memTotal = 0;
+	const names: string[] = [];
 	const devices = deviceCsv.trim().split("\n").filter(Boolean);
 	for (const line of devices) {
-		const [util, used, total] = line.split(",").map((part) => Number(part.trim()));
+		// The model comes last: it is the one field that may hold a comma.
+		const fields = line.split(",");
+		const [util, used, total] = fields.slice(0, 3).map((part) => Number(part.trim()));
 		utilization += Number.isFinite(util) ? util / 100 : 0;
 		memUsed += (Number.isFinite(used) ? used : 0) * MIB;
 		memTotal += (Number.isFinite(total) ? total : 0) * MIB;
+		const name = fields.slice(3).join(",").trim();
+		if (name) names.push(name);
 	}
 	const processes = new Map<number, number>();
 	for (const line of appsCsv.trim().split("\n").filter(Boolean)) {
 		const [pid, used] = line.split(",").map((part) => Number(part.trim()));
 		if (Number.isFinite(pid) && Number.isFinite(used)) processes.set(pid, (processes.get(pid) ?? 0) + used * MIB);
 	}
-	return { utilization: devices.length ? utilization / devices.length : 0, memUsed, memTotal, processes };
+	return { utilization: devices.length ? utilization / devices.length : 0, memUsed, memTotal, names, processes };
 }
 
 export class GpuMonitor {
@@ -46,7 +53,7 @@ export class GpuMonitor {
 		this.busy = true;
 		try {
 			const [device, apps] = await Promise.all([
-				run(["--query-gpu=utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"]),
+				run(["--query-gpu=utilization.gpu,memory.used,memory.total,name", "--format=csv,noheader,nounits"]),
 				run(["--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"]),
 			]);
 			this.latest = parseGpuQuery(device, apps);

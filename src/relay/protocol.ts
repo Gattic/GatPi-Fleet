@@ -5,6 +5,7 @@ import type { GitService } from "../manager/actions/git.ts";
 import type { RecoveryRecord } from "../manager/recovery.ts";
 import type { LaunchOptions } from "../manager/actions/launch.ts";
 import type { Project, SessionSummary } from "../manager/actions/sessions.ts";
+import type { MachineInfo } from "../manager/collectors/machine.ts";
 import type { HostSample, PiProcess, ResourceSample, SampleTarget } from "../manager/collectors/procs.ts";
 import type { WorkRecord } from "../manager/jobs/records.ts";
 import type { MemoryChange } from "../manager/memory/change.ts";
@@ -13,12 +14,14 @@ import type { FileUsage, UsageDelta } from "../manager/usage/types.ts";
 import type { Command, SessionIdentity, SessionPatch, SessionState } from "../protocol/index.ts";
 
 /** Bumped on any change to these messages; the bridge protocol version is checked separately. */
-export const RELAY_VERSION = 10;
+export const RELAY_VERSION = 11;
 
 export interface GpuSummary {
 	utilization: number;
 	memUsed: number;
 	memTotal: number;
+	/** Each device's model. */
+	names: string[];
 }
 
 /** A process sample of the relay's host. Resources are keyed like the targets they were asked for. */
@@ -68,7 +71,8 @@ export type RelayOp = keyof RelayOps;
 export type RelayRequest = { [K in RelayOp]: { type: "request"; id: number; op: K; params: RelayOps[K]["params"] } }[RelayOp];
 
 export type RelayMessage =
-	| { type: "hello"; version: number; bridge: number; hostname: string }
+	/** `machine`: what the relay's host is. */
+	| { type: "hello"; version: number; bridge: number; hostname: string; machine: MachineInfo }
 	| { type: "snapshot"; pid: number; state: SessionState }
 	| { type: "patch"; pid: number; changes: SessionPatch }
 	| { type: "bye"; pid: number; reason: string }
@@ -108,6 +112,10 @@ export function chunkUsage(files: readonly FileUsage[], maxChars: number): FileU
 	return messages;
 }
 
+function isMachineInfo(value: unknown): boolean {
+	return isRecord(value) && [value.os, value.kernel, value.arch, value.cpu].every((text) => typeof text === "string") && Number.isFinite(value.bootedAt);
+}
+
 function optionalString(value: unknown): boolean {
 	return value === undefined || typeof value === "string";
 }
@@ -131,7 +139,9 @@ export function parseRelayMessage(value: unknown): RelayMessage | undefined {
 	const message = value as RelayMessage;
 	switch (value.type) {
 		case "hello":
-			return typeof value.version === "number" && typeof value.bridge === "number" && typeof value.hostname === "string" ? message : undefined;
+			if (typeof value.version !== "number" || typeof value.bridge !== "number" || typeof value.hostname !== "string") return undefined;
+			// A relay of another version is answered with how to update it, whatever else it sends.
+			return value.version !== RELAY_VERSION || isMachineInfo(value.machine) ? message : undefined;
 		case "snapshot": {
 			const state = value.state;
 			return isId(value.pid) && isRecord(state) && state.pid === value.pid && typeof state.sessionId === "string" && typeof state.instanceId === "string" ? message : undefined;

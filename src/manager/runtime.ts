@@ -8,6 +8,7 @@ import { agentDir, RecoveryJournal, type InterruptedSession } from "./recovery.t
 import { ContextWindows } from "./context/windows.ts";
 import { BridgeHub, pidAlive } from "./collectors/bridges.ts";
 import { GpuMonitor } from "./collectors/gpu.ts";
+import { type MachineInfo, machineInfo } from "./collectors/machine.ts";
 import { createProcSampler, type Sampler } from "./collectors/procs.ts";
 import { QuotaMonitor } from "./collectors/quota.ts";
 import { Dismissals, dismissalName } from "./dismissals.ts";
@@ -29,6 +30,8 @@ export class ManagerRuntime {
 	readonly hub: BridgeHub;
 	readonly network: Network;
 	readonly gpu = new GpuMonitor();
+	/** What this machine is. */
+	readonly machine: MachineInfo = machineInfo();
 	readonly quota: QuotaMonitor;
 	readonly usage: UsageIndex;
 	readonly windows = new ContextWindows();

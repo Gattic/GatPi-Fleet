@@ -1,5 +1,6 @@
 import { visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { GpuMonitor } from "../../../manager/collectors/gpu.ts";
+import type { MachineInfo } from "../../../manager/collectors/machine.ts";
 import type { ContextWindows } from "../../../manager/context/windows.ts";
 import type { WorkMonitor } from "../../../manager/jobs/monitor.ts";
 import type { MemoryMonitor } from "../../../manager/memory/monitor.ts";
@@ -29,6 +30,8 @@ export interface ViewContext {
 	memories: MemoryMonitor;
 	/** This machine's short name, for its cell among the hosts. */
 	localName: string;
+	/** What this machine is, for its details among the hosts. */
+	localMachine: MachineInfo;
 	now: number;
 	/** Current spinner frame for working sessions. */
 	spinner: string;

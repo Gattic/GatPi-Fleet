@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type TUI, visibleWidth } from "@earendil-works/pi-tui";
 import { GpuMonitor } from "../src/manager/collectors/gpu.ts";
+import { machineInfo } from "../src/manager/collectors/machine.ts";
 import { ContextWindows } from "../src/manager/context/windows.ts";
 import { QuotaMonitor } from "../src/manager/collectors/quota.ts";
 import { Store } from "../src/manager/model/store.ts";
@@ -101,7 +102,7 @@ function context(): ViewContext {
 	quota.providers = ["anthropic"];
 	quota.cooldowns = [];
 	const remotes = new Map<string, RemoteHost>();
-	return { store, remotes, usage, windows: new ContextWindows(), quota, gpu: new GpuMonitor(), work: new WorkMonitor({ store, remotes }), memories: new MemoryMonitor(remotes), localName: "local", now: Date.now(), spinner: "⠹", selected: store.ordered()[0] };
+	return { store, remotes, usage, windows: new ContextWindows(), quota, gpu: new GpuMonitor(), work: new WorkMonitor({ store, remotes }), memories: new MemoryMonitor(remotes), localName: "local", localMachine: machineInfo(), now: Date.now(), spinner: "⠹", selected: store.ordered()[0] };
 }
 
 test("views fit the terminal at 80, 100 and 140 columns and show each state", () => {

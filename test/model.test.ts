@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { release, tmpdir, type } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parseGpuQuery } from "../src/manager/collectors/gpu.ts";
+import { machineInfo, osReleaseName } from "../src/manager/collectors/machine.ts";
 import { dismissalName } from "../src/manager/dismissals.ts";
 import { Series } from "../src/manager/model/series.ts";
 import { deriveStatus, STALL_MS } from "../src/manager/model/status.ts";
@@ -319,9 +320,29 @@ test("Store fills a new row's activity lane from the bridge's timeline", () => {
 	assert.equal(store.rows.get("10")?.lane.length, before, "later states do not rebuild the lane");
 });
 
-test("parseGpuQuery sums devices and per-process VRAM", () => {
-	const sample = parseGpuQuery("37, 1024, 4096\n", "1234, 512\n1234, 128\n99, 64\n");
+test("parseGpuQuery sums devices and per-process VRAM, and names each device's model", () => {
+	const sample = parseGpuQuery("37, 1024, 4096, NVIDIA GeForce GTX 1050 with Max-Q Design\n", "1234, 512\n1234, 128\n99, 64\n");
 	assert.equal(sample.utilization, 0.37);
 	assert.equal(sample.memUsed, 1024 * 1024 * 1024);
 	assert.equal(sample.processes.get(1234), 640 * 1024 * 1024);
+	assert.deepEqual(sample.names, ["NVIDIA GeForce GTX 1050 with Max-Q Design"]);
+	// A device that does not report a figure counts as none of it, and a comma in a model moves no figure.
+	const two = parseGpuQuery("10, 100, 200, NVIDIA RTX A6000\n30, [N/A], 200, Vendor, Inc. Model X\n", "");
+	assert.deepEqual(two.names, ["NVIDIA RTX A6000", "Vendor, Inc. Model X"]);
+	assert.equal(two.utilization, 0.2);
+	assert.equal(two.memUsed, 100 * 1024 * 1024);
+	assert.equal(two.memTotal, 400 * 1024 * 1024);
+});
+
+test("a machine says what it is: its system, kernel, architecture, processor and when it started", () => {
+	assert.equal(osReleaseName('NAME="Fedora Linux"\nPRETTY_NAME="Fedora Linux 44 (Workstation Edition)"\nID=fedora\n'), "Fedora Linux 44 (Workstation Edition)");
+	assert.equal(osReleaseName("ID=alpine\nPRETTY_NAME=Alpine\n"), "Alpine", "a value needs no quotes");
+	assert.equal(osReleaseName("NAME=Linux\n"), undefined, "a system that gives itself no name has none");
+	const now = Date.now();
+	const info = machineInfo(now);
+	assert.ok(info.os, "the system has a name");
+	assert.equal(info.kernel, `${type()} ${release()}`);
+	assert.match(info.arch, /^[a-z0-9_]+$/);
+	assert.notEqual(info.cpu, "unknown", "a processor without a model has none, not a placeholder");
+	assert.ok(info.bootedAt < now, "it started before it was asked");
 });

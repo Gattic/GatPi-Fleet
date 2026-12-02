@@ -6,13 +6,13 @@ import { test } from "node:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { FLEET_HOSTS, fleet, toolRuns } from "../scripts/fleet-fixture.ts";
 import { gauge } from "../src/dashboard/ui/charts.ts";
-import { columns, columnWidths, flow } from "../src/dashboard/ui/layout.ts";
+import { columns, columnWidths, flow, flowPlaces } from "../src/dashboard/ui/layout.ts";
 import { Cursor, Scroll } from "../src/dashboard/ui/list.ts";
 import { theme } from "../src/dashboard/ui/theme.ts";
 import { contextState, renderContext } from "../src/dashboard/ui/views/context.ts";
 import { contextLines } from "../src/dashboard/ui/views/context-parts.ts";
 import { detailState, renderDetail, toolText } from "../src/dashboard/ui/views/detail.ts";
-import { hostGrid, hostsTable } from "../src/dashboard/ui/views/hosts.ts";
+import { hostGrid, hostInfo, hostSpotAt, hostsTable } from "../src/dashboard/ui/views/hosts.ts";
 import { jobsState, renderJobs } from "../src/dashboard/ui/views/jobs.ts";
 import { memoriesState, renderMemories } from "../src/dashboard/ui/views/memories.ts";
 import { overviewState, renderOverview } from "../src/dashboard/ui/views/overview.ts";
@@ -126,7 +126,7 @@ test("O2: every host shows memory, and GPU where it has one, at any host count a
 		for (let index = 10; index < machines; index++) {
 			const remote = new RemoteHost(`node${index}`, idle, ["true"]);
 			remote.status = { kind: "online", since: 1, hostname: remote.name };
-			remote.vitals = { host: { cpu: 0.5, cores: 16, memUsed: (10 + index) * GIB, memTotal: 64 * GIB, load1: 1 }, gpu: index % 4 === 0 ? { utilization: 0.4, memUsed: 20 * GIB, memTotal: 24 * GIB } : undefined };
+			remote.vitals = { host: { cpu: 0.5, cores: 16, memUsed: (10 + index) * GIB, memTotal: 64 * GIB, load1: 1 }, gpu: index % 4 === 0 ? { utilization: 0.4, memUsed: 20 * GIB, memTotal: 24 * GIB, names: ["NVIDIA GeForce RTX 3090"] } : undefined };
 			ctx.remotes.set(remote.name, remote);
 		}
 		const withGpu = new Set(["desk", "spark0", "spark1", "node12", "node16"].filter((name) => name === "desk" || ctx.remotes.has(name)));
@@ -175,6 +175,74 @@ test("O2: every host shows memory, and GPU where it has one, at any host count a
 	assert.match(table, /✖ spark2 +offline 3h00m .* ssh: connect to host spark/, "an offline host says why");
 	assert.match(text(hostsTable(fleet(), 90)), /✖ spark2 +offline 3h00m +ssh: connect to host spark2 port 22: Connection timed out/, "in a narrow table too");
 	assert.match(table, /● desk +this machine +34% +2\.7 +8 /);
+});
+
+test("the mouse finds each machine's cell among the hosts, however the grid is laid out", () => {
+	const ctx = fleet();
+	// 212 columns align the cells in columns; 100 and 60 have them flow, each as wide as what it says.
+	for (const width of [60, 100, 140, 212]) {
+		const rows = hostGrid(ctx, width).map(strip);
+		for (const name of ["desk", ...FLEET_HOSTS]) {
+			const cell = new RegExp(`[●✖…] ${name}\\b`);
+			const line = rows.findIndex((row) => cell.test(row));
+			const start = rows[line].search(cell);
+			const spot = hostSpotAt(ctx, width, start, line);
+			assert.deepEqual(spot && [spot.host, spot.line, spot.start], [name === "desk" ? undefined : name, line, start], `${name} at ${width}`);
+			assert.equal(hostSpotAt(ctx, width, spot!.end - 1, line), spot, `${name} at ${width}: to the end of what its cell says`);
+			assert.notEqual(hostSpotAt(ctx, width, spot!.end, line), spot, `${name} at ${width}: and no further`);
+			assert.equal(hostSpotAt(ctx, width, start - 1, line), undefined, `${name} at ${width}: the space before a cell is no machine's`);
+		}
+		assert.equal(hostSpotAt(ctx, width, 2, 0), undefined, "the label is no machine");
+		assert.equal(hostSpotAt(ctx, width, 10, rows.length), undefined, "nor is the line under the grid");
+	}
+	// A machine without a GPU leaves room in its column at 212: that room is not its cell.
+	const wide = hostGrid(ctx, 212).map(strip);
+	const bare = hostSpotAt(ctx, 212, wide[0].indexOf("● bigbox00"), 0)!;
+	assert.equal(wide[0].slice(bare.start, bare.end), wide[0].slice(bare.start).match(/^● bigbox00 +mem [━╸]+/)![0]);
+});
+
+test("a machine's details: what it is, how busy and how full it is, what runs on it, and why it is offline", () => {
+	const ctx = fleet();
+	/** The details as the popup has them, without the padding to its width. */
+	const details = (host: string | undefined, width = 58) => hostInfo(ctx, host, width).map((line) => strip(line).trimEnd()).join("\n");
+	const desk = details(undefined);
+	assert.match(desk, /^LINK +● this machine$/m);
+	assert.match(desk, /^OS +Fedora Linux 43 \(Workstation Edition\)$/m);
+	assert.match(desk, /^KERNEL +Linux 6\.17\.9-300\.fc43\.x86_64 · x86_64$/m);
+	assert.match(desk, /^UPTIME +1d13h$/m);
+	assert.match(desk, /^CPU +Intel\(R\) Core\(TM\) i7-10510U CPU @ 1\.80GHz\n +[▁▂▃▄▅▆▇█]{12} +34% of 8 cores · load 2\.7$/m, "the model, and under it the trend and the figures");
+	assert.match(desk, /^MEMORY +[━╸]{12} +8\.3\/15G · 55%$/m);
+	assert.match(desk, /^GPU +NVIDIA GeForce GTX 1050\n +▁{12} +0%$/m);
+	assert.match(desk, /^VRAM +━{12} +3M\/4\.0G · 0%$/m);
+	assert.match(desk, /^SESSIONS +3 open · ⠿ 2 working · ◆ 1 needs you$/m);
+	assert.match(desk, /^TODAY +\$[\d.]+$/m);
+
+	// A remote host says which machine it is and for how long it has been linked; one without a processor model has no line for it.
+	const spark = ctx.remotes.get("spark0")!;
+	for (const load of [0.1, 0.2, 0.4]) spark.cpu.push(load);
+	const remote = details("spark0");
+	assert.match(remote, /^LINK +● online 1h00m · spark0$/m);
+	assert.match(remote, /^KERNEL +Linux 6\.11\.0-1016-nvidia · aarch64$/m);
+	assert.match(remote, /^UPTIME +12d0h$/m);
+	assert.match(remote, /^CPU + {9}[▁▂▃▄▅▆▇█]{3} +14% of 32 cores · load 4\.5$/m, "a trend fills from the right as samples arrive");
+	assert.match(remote, /^MEMORY +[━╸]{12} +115\/123G · 93%$/m);
+	assert.match(remote, /^GPU +NVIDIA GB10\n.* 62%$/m);
+	assert.match(remote, /^VRAM +[━╸]{12} +98\/123G · 80%$/m);
+	assert.match(remote, /^SESSIONS +1 open · ◆ 1 needs you$/m, "only the states its sessions are in");
+	assert.match(remote, /^TODAY +\$[\d.]+ · indexing usage…$/m);
+	spark.vitals!.gpu!.names = ["NVIDIA RTX A6000", "NVIDIA T400", "NVIDIA RTX A6000"];
+	assert.match(details("spark0"), /^GPU +2× NVIDIA RTX A6000, NVIDIA T400$/m, "each model once, with how many of it there are");
+	assert.doesNotMatch(details("bigbox00"), /GPU|VRAM/, "no GPU is invented");
+
+	// An offline host has nothing but its link, and why it is down in full; a host that is connecting says for how long.
+	const offline = details("spark2", 40);
+	assert.match(offline, /^LINK +✖ offline 3h00m\n +ssh: connect to host spark2\n +port 22: Connection timed out$/m, "wrapped under the link, not cut");
+	assert.doesNotMatch(offline, /OS|CPU|MEMORY/);
+	assert.match(offline, /^SESSIONS +—\nTODAY +—$/m);
+	ctx.remotes.get("home")!.status = { kind: "connecting", since: ctx.now - 4000 };
+	assert.match(details("home"), /^LINK +… connecting 4s$/m);
+	for (const host of [undefined, ...FLEET_HOSTS]) for (const line of hostInfo(ctx, host, 40)) assert.ok(visibleWidth(line) <= 40, `${host}: ${strip(line)}`);
+	assert.throws(() => hostInfo(ctx, "nowhere", 58), /nowhere is not a configured host/);
 });
 
 test("O3: the session table scrolls to keep the selection in view when the sessions outnumber its rows", () => {
@@ -414,6 +482,7 @@ test("columns sit side by side at their widths, and chips flow into as many rows
 	assert.deepEqual(flow(["aaaa", "bbbb", "cccc"], 8, 1), ["aaaa", "bbbb", "cccc"]);
 	assert.deepEqual(flow(["a-chip-wider-than-the-row", "b"], 5, 2), ["a-chip-wider-than-the-row", "b"], "a chip wider than a row has one to itself");
 	assert.deepEqual(flow([], 10, 2), []);
+	assert.deepEqual(flowPlaces([4, 4, 4], 9, 1), [{ row: 0, start: 0 }, { row: 0, start: 5 }, { row: 1, start: 0 }], "where flow puts each chip");
 });
 
 test("text from a process loses every control sequence before it is drawn, and keeps its words", async () => {

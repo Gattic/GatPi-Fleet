@@ -1,13 +1,15 @@
 // The machines of the fleet: this one and the remote hosts, as the main page's grid (memory, and GPU
-// where a machine has one, at every size) and as the hosts table.
-import { visibleWidth } from "@earendil-works/pi-tui";
+// where a machine has one, at every size), as the hosts table, and one at a time with everything known about it.
+import { visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import type { MachineInfo } from "../../../manager/collectors/machine.ts";
 import type { HostSample } from "../../../manager/collectors/procs.ts";
+import type { SessionRow } from "../../../manager/model/store.ts";
 import type { RemoteHost } from "../../../manager/remote/host.ts";
 import { hostIndexing, hostUsage, startOfToday } from "../../../manager/usage/report.ts";
 import type { GpuSummary } from "../../../relay/protocol.ts";
 import { gauge, sparkline } from "../charts.ts";
 import { fit, fitRight, fmtBytes, fmtCost, fmtDuration, oneLine } from "../format.ts";
-import { flow } from "../layout.ts";
+import { flow, flowPlaces } from "../layout.ts";
 import { levelColor, type Paint, theme } from "../theme.ts";
 import { FIELD_WIDTH, field, type ViewContext } from "./shared.ts";
 
@@ -39,9 +41,14 @@ export interface Machine {
 	host?: string;
 	name: string;
 	link: RemoteHost["status"]["kind"];
-	/** Offline: since when, and why. */
+	/** A remote host: since when its link is as it is. */
 	since?: number;
+	/** Offline: why. */
 	error?: string;
+	/** A remote host that is online: the machine's own name. */
+	hostname?: string;
+	/** What the machine is; absent while it is not online. */
+	info?: MachineInfo;
 	/** Absent until the first sample, and while the machine is not online. */
 	vitals?: HostSample;
 	gpu?: GpuSummary;
@@ -54,6 +61,7 @@ export function machines(ctx: ViewContext): Machine[] {
 	const local: Machine = {
 		name: ctx.localName,
 		link: "online",
+		info: ctx.localMachine,
 		vitals: ctx.store.host,
 		gpu: ctx.gpu.available ? ctx.store.gpu : undefined,
 		cpuTrend: ctx.store.hostCpu.last(TREND_SAMPLES),
@@ -66,8 +74,10 @@ export function machines(ctx: ViewContext): Machine[] {
 			host: remote.name,
 			name: remote.name,
 			link: status.kind,
-			since: status.kind === "offline" ? status.since : undefined,
+			since: status.since,
 			error: status.kind === "offline" ? oneLine(status.error) : undefined,
+			hostname: online ? status.hostname : undefined,
+			info: online ? remote.machine : undefined,
 			vitals: online ? remote.vitals?.host : undefined,
 			gpu: online ? remote.vitals?.gpu : undefined,
 			cpuTrend: remote.cpu.last(TREND_SAMPLES),
@@ -179,24 +189,35 @@ function gridShapes(cells: readonly Cell[], count: number): Shape[] {
 	});
 }
 
+/** The cells as lines, and where each cell is in them: its line, its first column and the one after its last. */
+interface Grid {
+	lines: string[];
+	places: { line: number; start: number; end: number }[];
+}
+
 /** `cells` drawn in the columns `shapes`, their figures aligned with those above and below. */
-function gridRows(cells: readonly Cell[], shapes: readonly Shape[], gap: number): string[] {
-	const rows: string[] = [];
-	for (let start = 0; start < cells.length; start += shapes.length) {
-		const row = cells.slice(start, start + shapes.length).map((entry, column) => {
+function gridRows(cells: readonly Cell[], shapes: readonly Shape[], gap: number): Grid {
+	const grid: Grid = { lines: [], places: [] };
+	for (let first = 0; first < cells.length; first += shapes.length) {
+		let start = 0;
+		const row = cells.slice(first, first + shapes.length).map((entry, column) => {
 			const shape = shapes[column];
 			const figures = entry.note
 				? ` ${entry.note(shape.width - shape.head - 1)}`
 				: entry.parts.map((part, index) => `${" ".repeat(part.gap)}${part.right ? fitRight(part.text, shape.parts[index].width) : fit(part.text, shape.parts[index].width)}`).join("");
-			return fit(`${fit(entry.head, shape.head)}${figures}`, shape.width);
+			const text = `${fit(entry.head, shape.head)}${figures}`;
+			// A cell ends where what it says does, not where its column does: the room a machine without a GPU leaves is no part of it.
+			grid.places.push({ line: grid.lines.length, start, end: start + Math.min(shape.width, visibleWidth(text)) });
+			start += shape.width + gap;
+			return fit(text, shape.width);
 		});
-		rows.push(row.join(" ".repeat(gap)).trimEnd());
+		grid.lines.push(row.join(" ".repeat(gap)).trimEnd());
 	}
-	return rows;
+	return grid;
 }
 
 /** The grid in at most `maxRows` rows that are no wider than `width`, if the cells allow it. Nothing is drawn for a grid that does not fit. */
-function gridWithin(cells: readonly Cell[], width: number, gap: number, maxRows: number): string[] | undefined {
+function gridWithin(cells: readonly Cell[], width: number, gap: number, maxRows: number): Grid | undefined {
 	for (let rows = 1; rows <= Math.min(maxRows, cells.length); rows++) {
 		const shapes = gridShapes(cells, Math.ceil(cells.length / rows));
 		if (shapes.reduce((sum, shape) => sum + shape.width, 0) + gap * (shapes.length - 1) <= width) return gridRows(cells, shapes, gap);
@@ -220,30 +241,73 @@ function loose(entry: Cell): string {
 	return `${entry.head}${entry.note ? ` ${entry.note(0)}` : entry.parts.map((part) => `${" ".repeat(part.gap)}${part.text}`).join("")}`;
 }
 
+/** `cells` on their own, in the rows of `width` they need. */
+function looseGrid(cells: readonly Cell[], width: number, gap: number): Grid {
+	const chips = cells.map(loose);
+	const sizes = chips.map(visibleWidth);
+	return { lines: flow(chips, width, gap), places: flowPlaces(sizes, width, gap).map((place, index) => ({ line: place.row, start: place.start, end: place.start + sizes[index] })) };
+}
+
+/** Where a machine's cell is in the host grid, for the mouse. */
+export interface HostSpot {
+	/** The remote host's name in hosts.json; absent for this machine. */
+	host?: string;
+	/** The grid's line, the cell's first column in it and the one after its last. */
+	line: number;
+	start: number;
+	end: number;
+}
+
+interface HostLayout {
+	lines: string[];
+	spots: HostSpot[];
+}
+
 /** The grid as last drawn, and what it was drawn from: samples arrive every two seconds, frames several times a second. */
-let drawn: { inputs: unknown[]; lines: string[] } | undefined;
+let drawn: (HostLayout & { inputs: unknown[] }) | undefined;
 
 /**
  * One cell per machine. Space takes figures and trends, then CPU, then the gauges' names and length, then the alignment of the cells;
  * it never takes a machine's memory gauge, so many machines on a narrow terminal take the rows they need.
  */
-export function hostGrid(ctx: ViewContext, width: number): string[] {
+function hostLayout(ctx: ViewContext, width: number): HostLayout {
 	// A sample replaces the objects it changes; an offline host's time shows seconds.
 	const inputs: unknown[] = [width, Math.floor(ctx.now / 1000), ctx.localName, ctx.store.host, ctx.store.gpu, ctx.gpu.available, ctx.remotes.size];
 	for (const remote of ctx.remotes.values()) inputs.push(remote, remote.status, remote.vitals);
-	if (drawn && drawn.inputs.length === inputs.length && drawn.inputs.every((input, index) => input === inputs[index])) return drawn.lines;
+	if (drawn && drawn.inputs.length === inputs.length && drawn.inputs.every((input, index) => input === inputs[index])) return drawn;
 	const all = machines(ctx);
 	const room = Math.max(1, width - FIELD_WIDTH);
-	let grid: string[] | undefined;
+	let grid: Grid | undefined;
 	for (const [tier, rows, gaugeWidth] of GRID_STEPS) {
 		grid = gridWithin(all.map((machine) => cell(machine, ctx.now, tier, gaugeWidth)), room, GRID_GAP[tier], rows);
 		if (grid) break;
 	}
-	grid ??= flow(all.map((machine) => loose(cell(machine, ctx.now, 4))), room, GRID_GAP[4]);
+	grid ??= looseGrid(all.map((machine) => cell(machine, ctx.now, 4)), room, GRID_GAP[4]);
 	const label = field(all.length > 1 ? "HOSTS" : "HOST");
-	const lines = grid.map((line, index) => fit(`${index === 0 ? label : INDENT}${line}`, width));
-	drawn = { inputs, lines };
-	return lines;
+	const lines = grid.lines.map((line, index) => fit(`${index === 0 ? label : INDENT}${line}`, width));
+	const spots = grid.places.map((place, index): HostSpot => ({ host: all[index].host, line: place.line, start: FIELD_WIDTH + place.start, end: FIELD_WIDTH + place.end }));
+	drawn = { inputs, lines, spots };
+	return drawn;
+}
+
+/** The grid's lines, at most `width` wide. */
+export function hostGrid(ctx: ViewContext, width: number): string[] {
+	return hostLayout(ctx, width).lines;
+}
+
+/** The machine whose cell is at column `x` of line `line` of the grid drawn at `width`. */
+export function hostSpotAt(ctx: ViewContext, width: number, x: number, line: number): HostSpot | undefined {
+	return hostLayout(ctx, width).spots.find((spot) => spot.line === line && x >= spot.start && x < spot.end);
+}
+
+/** A machine's open sessions: how many there are, how many are at work and how many wait for the user. */
+function sessionCounts(open: readonly SessionRow[], host: string | undefined): { open: number; working: number; waiting: number } {
+	const mine = open.filter((row) => row.host === host);
+	return {
+		open: mine.length,
+		working: mine.filter((row) => row.status.kind === "working" || row.status.kind === "rate-limited" || row.status.kind === "stalled").length,
+		waiting: mine.filter((row) => row.status.kind === "needs-you" || row.status.kind === "error").length,
+	};
 }
 
 function count(value: number, paint: (text: string) => string, glyph: string): string {
@@ -271,9 +335,7 @@ export function hostsTable(ctx: ViewContext, width: number): string[] {
 	const none = theme.faint("—");
 	const lines = [theme.dim(line({ host: "HOST", link: "LINK", cpu: "CPU", load: "LOAD", cores: "CORES", memory: "MEMORY", gpu: "GPU", sessions: "SESSIONS", today: "TODAY $", note: "" }))];
 	for (const machine of all) {
-		const mine = rows.filter((row) => row.host === machine.host);
-		const working = mine.filter((row) => row.status.kind === "working" || row.status.kind === "rate-limited" || row.status.kind === "stalled").length;
-		const waiting = mine.filter((row) => row.status.kind === "needs-you" || row.status.kind === "error").length;
+		const sessions = sessionCounts(rows, machine.host);
 		const today = spend.get(machine.host) ?? 0;
 		const remote = machine.host === undefined ? undefined : ctx.remotes.get(machine.host);
 		const host = machine.vitals;
@@ -291,10 +353,76 @@ export function hostsTable(ctx: ViewContext, width: number): string[] {
 			cores: host ? theme.muted(String(host.cores)) : none,
 			memory: host ? `${full ? `${gauge(share(host.memUsed, host.memTotal), GAUGE_WIDTH)} ` : ""}${sizePair(host.memUsed, host.memTotal)}` : none,
 			gpu: gpu ? `${fitRight(theme.text(percent(gpu.utilization)), 4)} ${fullness(gpu.memUsed, gpu.memTotal)}` : none,
-			sessions: mine.length ? `${count(working, theme.working, "⠿")} ${count(waiting, theme.waiting, "◆")}` : none,
+			sessions: sessions.open ? `${count(sessions.working, theme.working, "⠿")} ${count(sessions.waiting, theme.waiting, "◆")}` : none,
 			today: today > 0 ? theme.text(fmtCost(today)) : none,
 			note: machine.link === "offline" ? theme.dim(machine.error ?? "") : remote && hostIndexing(ctx.usage, remote) ? theme.waiting("indexing usage…") : "",
 		}));
 	}
+	return lines;
+}
+
+/** Columns of the labels beside a machine's details. */
+const INFO_LABEL = 10;
+/** Columns of a trend or a gauge there. */
+const INFO_CHART = 12;
+
+/** `2× NVIDIA RTX A6000, NVIDIA T400`: each model once, with how many of it the machine has. */
+function gpuModels(names: readonly string[]): string {
+	const counts = new Map<string, number>();
+	for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+	return [...counts].map(([name, count]) => (count > 1 ? `${count}× ${name}` : name)).join(", ");
+}
+
+/**
+ * One machine (this one when `host` is undefined) with everything known about it: its link, what it is, how busy and how full
+ * it is, and what runs on it. Its system and its models are only here, and so is the whole of why an offline host is offline.
+ */
+export function hostInfo(ctx: ViewContext, host: string | undefined, width: number): string[] {
+	const machine = machines(ctx).find((entry) => entry.host === host);
+	if (!machine) throw new Error(`${host} is not a configured host`);
+	const lines: string[] = [];
+	const row = (label: string, text: string) => lines.push(fit(`${theme.dim(fit(label, INFO_LABEL))}${text}`, width));
+	const dot = theme.faint(" · ");
+	const filled = (used: number, total: number) => `${gauge(share(used, total), INFO_CHART)}  ${sizePair(used, total)}${dot}${theme.muted(percent(share(used, total)))}`;
+
+	const age = machine.since === undefined ? "" : ` ${fmtDuration(ctx.now - machine.since)}`;
+	if (machine.link === "offline") {
+		row("LINK", theme.error(`✖ offline${age}`));
+		if (machine.error) for (const line of wrapTextWithAnsi(machine.error, Math.max(1, width - INFO_LABEL))) row("", theme.muted(line));
+	} else if (machine.link === "connecting") row("LINK", theme.dim(`… connecting${age}`));
+	else if (host === undefined) row("LINK", `${theme.working("●")} ${theme.text("this machine")}`);
+	else row("LINK", `${theme.working("●")} ${theme.text(`online${age}`)}${machine.hostname ? `${dot}${theme.muted(machine.hostname)}` : ""}`);
+
+	const info = machine.info;
+	if (info) {
+		row("OS", theme.text(info.os));
+		row("KERNEL", `${theme.text(info.kernel)}${dot}${theme.muted(info.arch)}`);
+		row("UPTIME", theme.text(fmtDuration(ctx.now - info.bootedAt)));
+	}
+
+	const vitals = machine.vitals;
+	if (vitals) {
+		lines.push("");
+		// A model has a line to itself, and what the machine is doing is read under it.
+		if (info?.cpu) row("CPU", theme.text(info.cpu));
+		row(info?.cpu ? "" : "CPU", `${sparkline(machine.cpuTrend, INFO_CHART, 1)}  ${theme.text(percent(vitals.cpu))} ${theme.muted(`of ${vitals.cores} cores`)}${dot}${theme.muted(`load ${vitals.load1.toFixed(1)}`)}`);
+		row("MEMORY", filled(vitals.memUsed, vitals.memTotal));
+		const gpu = machine.gpu;
+		if (gpu) {
+			const models = gpuModels(gpu.names);
+			if (models) row("GPU", theme.text(models));
+			row(models ? "" : "GPU", `${sparkline(machine.gpuTrend, INFO_CHART, 1)}  ${theme.text(percent(gpu.utilization))}`);
+			row("VRAM", filled(gpu.memUsed, gpu.memTotal));
+		}
+	}
+
+	lines.push("");
+	const sessions = sessionCounts(ctx.store.ordered().filter((entry) => entry.exitedAt === undefined), host);
+	const states = [theme.text(`${sessions.open} open`), sessions.working ? theme.working(`⠿ ${sessions.working} working`) : "", sessions.waiting ? theme.waiting(`◆ ${sessions.waiting} needs you`) : ""];
+	row("SESSIONS", sessions.open ? states.filter(Boolean).join(dot) : theme.faint("—"));
+	const today = ctx.usage.byHost(startOfToday(ctx.now)).get(host)?.cost ?? 0;
+	const remote = host === undefined ? undefined : ctx.remotes.get(host);
+	const spend = [today > 0 ? theme.text(`$${fmtCost(today)}`) : theme.faint("—"), remote && hostIndexing(ctx.usage, remote) ? theme.waiting("indexing usage…") : ""];
+	row("TODAY", spend.filter(Boolean).join(dot));
 	return lines;
 }
