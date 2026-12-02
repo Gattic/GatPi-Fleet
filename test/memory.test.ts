@@ -21,8 +21,11 @@ import { recall, type RecallScope } from "../src/manager/memory/recall.ts";
 import { rowLabel, type SessionRow, Store } from "../src/manager/model/store.ts";
 import type { Command } from "../src/protocol/index.ts";
 import { SessionMemory } from "./fixtures/memory-service.ts";
+import { WINDOWS } from "./platform.ts";
 
 const strip = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, "");
+/** The page's title row names the project's directory, which lies under the temp directory; a longer one (Windows, macOS) needs that much more width. */
+const room = (width: number) => width + Math.max(0, tmpdir().length - "/tmp".length);
 const MINUTE = 60_000;
 
 interface RecallCase {
@@ -315,9 +318,9 @@ test("the memories page finds, filters, sorts and recalls with its keys", (t) =>
 	const page = new MemoriesPage();
 	const ui = pageHost(ctx);
 	assert.equal(page.sessionCommands, false, "the cursor is on a memory: session commands do not act here");
-	assert.match(strip(page.render(ctx, 160, 40).join("\n")), /Reading…/, "nothing is read before the page is entered");
+	assert.match(strip(page.render(ctx, room(160), 40).join("\n")), /Reading…/, "nothing is read before the page is entered");
 	page.enter(ui.host);
-	const frame = () => strip(page.render(ctx, 160, 40).join("\n"));
+	const frame = () => strip(page.render(ctx, room(160), 40).join("\n"));
 	const listed = () => frame().split("\n").filter((line) => /^[▌ ] +(\d+ +\d\.\d+ +)?(episodic|semantic|procedural|strategic) /.test(line));
 	const press = (key: string) => page.handleInput(key, ui.host);
 
@@ -420,7 +423,7 @@ test("a long list is read a window at a time around the cursor, which stays on i
 	const page = new MemoriesPage();
 	const ui = pageHost(ctx);
 	page.enter(ui.host);
-	const frame = () => strip(page.render(ctx, 120, 40).join("\n"));
+	const frame = () => strip(page.render(ctx, room(120), 40).join("\n"));
 	const wheel = (delta: number) => page.handleMouse({ type: "wheel", button: "none", x: 10, y: 10, screenX: 10, screenY: 10, width: 120, height: 40, shift: false, alt: false, ctrl: false, wheelDelta: delta }, ui.host);
 	assert.match(frame(), / 450 memories · saved 21m ago +1–\d+ of 450 /);
 	assert.deepEqual(memoryQuery(page.state), find());
@@ -721,7 +724,7 @@ test("a project without an open session has its file changed, as the harness wou
 	const draft: MemoryDraft = { type: "semantic", title: "Memory file", content: "Sessions write their copy over it.", tags: ["architecture"], verification: "verified", confidence: 0.9 };
 	const added = (await changeMemory(root, { kind: "add", draft }, NOW, elsewhere.ordered(), never))!;
 	assert.deepEqual([added.title, added.source, added.updatedAt], ["Memory file", "user", NOW]);
-	assert.equal(statSync(file).mode & 0o777, 0o600, "private, like the harness's");
+	if (!WINDOWS) assert.equal(statSync(file).mode & 0o777, 0o600, "private, like the harness's"); // Windows has no mode bits to compare
 	assert.match(readFileSync(file, "utf8"), /^\{\n  "version": 1,\n/, "and indented as it writes it");
 	assert.deepEqual([stored().version, stored().lastConsolidatedAt, stored().entries.length], [1, 7, 35]);
 	assert.deepEqual(stored().entries.slice(0, 34), before, "every other entry is as it was");
@@ -744,7 +747,7 @@ test("a project without an open session has its file changed, as the harness wou
 	const fresh = project(t);
 	await changeMemory(fresh, { kind: "add", draft }, NOW, [], never);
 	assert.equal(queryMemories(fresh, find(), NOW).total, 1);
-	assert.equal(statSync(join(fresh, ".pi", "cognitive-automation")).mode & 0o777, 0o700);
+	if (!WINDOWS) assert.equal(statSync(join(fresh, ".pi", "cognitive-automation")).mode & 0o777, 0o700);
 	const parted = project(t);
 	saveInParts(parted, FIXTURE.memory, 4096);
 	await changeMemory(parted, { kind: "add", draft }, NOW, [], never);

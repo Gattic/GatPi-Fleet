@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, w
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { WINDOWS } from "./platform.ts";
 import { renewLoginWithPi, type RenewLogin } from "../src/manager/collectors/oauth-renewal.ts";
 import { fetchProviderUsage, parseUsage, UsageFetchError, xaiUserIdFromAccessToken } from "../src/manager/collectors/provider-usage.ts";
 import { QuotaMonitor } from "../src/manager/collectors/quota.ts";
@@ -308,10 +309,10 @@ test("controllers share in-flight reservations and successful readings with priv
 	assert.equal(calls, 1, "a new controller cannot bypass the interval");
 	assert.deepEqual(restarted.snapshot(NOW), f.snapshot());
 	const dir = join(f.dir, "pi-dash", "quota");
-	assert.equal(statSync(dir).mode & 0o777, 0o700);
+	if (!WINDOWS) assert.equal(statSync(dir).mode & 0o777, 0o700); // Windows has no mode bits to compare
 	// The lock is a transient file: an exclusive create, removed by the holder that made it.
 	assert.deepEqual(readdirSync(dir).sort(), ["anthropic.json"]);
-	assert.equal(statSync(join(dir, "anthropic.json")).mode & 0o777, 0o600);
+	if (!WINDOWS) assert.equal(statSync(join(dir, "anthropic.json")).mode & 0o777, 0o600);
 	assert.doesNotMatch(readFileSync(join(dir, "anthropic.json"), "utf8"), /secret-access|private-account|Authorization|Bearer/);
 	f.tick(10 * 60_000);
 	const next = f.quota.refresh();

@@ -15,6 +15,7 @@ import { Gateway } from "../src/server/gateway.ts";
 import { ApiError } from "../src/server/contract.ts";
 import { gitMenu, SessionGit } from "../src/server/git.ts";
 import { Sessions } from "../src/server/sessions.ts";
+import { posixTest } from "./platform.ts";
 
 const base: GitSummary = { cwd: "/project", root: "/project", branch: "main", headOid: "a".repeat(40), ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, remotes: ["origin"] };
 test("git menu matches the TUI guards, warnings, confirmations and shared phone fixture", () => {
@@ -77,7 +78,10 @@ test("an amended commit invalidates a push confirmation even when divergence and
 	assert.equal(push.mock.callCount(), 1, "a freshly reviewed confirmation can dispatch");
 });
 
-test("authenticated git routes operate only on session projects, confirm current state and deduplicate mutations", async (t) => {
+// The gateway refuses a device file that is not private, and Windows has no mode bits to say so; the gateway is not scheduled on Windows (PLAN-8 M4.10).
+const gatewayTest = posixTest("the gateway needs POSIX private device files");
+
+gatewayTest("authenticated git routes operate only on session projects, confirm current state and deduplicate mutations", async (t) => {
 	const dir = mkdtempSync(join(tmpdir(), "pi-dash-server-git-"));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	const project = join(dir, "project"); mkdirSync(project);

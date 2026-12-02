@@ -2,9 +2,17 @@
 // Windows, so every case is recorded as skipped there with the reason instead of failing on a
 // missing fixture. The rest of the suite covers the Windows hosting path.
 import { spawnSync } from "node:child_process";
-import { test as nodeTest } from "node:test";
+import { after as nodeAfter, before as nodeBefore, test as nodeTest } from "node:test";
 
 export const SCREEN_AVAILABLE = spawnSync("screen", ["--version"], { stdio: "ignore" }).status === 0;
+
+/**
+ * `before` and `after` hooks that run only where GNU screen exists. `node:test` runs a file's own
+ * hooks even when every case in it is skipped, and these hooks start tmux and screen and assert
+ * that they are there: skipped cases must not fail on the fixture they skipped.
+ */
+export const before: typeof nodeBefore = (fn, options) => { if (SCREEN_AVAILABLE) nodeBefore(fn, options); };
+export const after: typeof nodeAfter = (fn, options) => { if (SCREEN_AVAILABLE) nodeAfter(fn, options); };
 
 /** The `node:test` test, skipping every case when GNU screen is unavailable. */
 export function screenTest(reason: string): typeof nodeTest {
