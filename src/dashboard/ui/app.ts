@@ -11,6 +11,7 @@ import { launchSession, resumeBlocked } from "../../manager/actions/launch.ts";
 import { readHardcopy, requestHardcopy } from "../../manager/actions/peek.ts";
 import { listProjects, listSessions, type Project, type SessionSummary } from "../../manager/actions/sessions.ts";
 import type { GpuMonitor } from "../../manager/collectors/gpu.ts";
+import type { MachineInfo } from "../../manager/collectors/machine.ts";
 import type { ContextWindows } from "../../manager/context/windows.ts";
 import { buildHermesSnapshot, feedbackFor, type HermesAdviceCard, type HermesAdvisorClient, type HermesCardAction } from "../hermes/advisor.ts";
 import type { QuotaMonitor } from "../../manager/collectors/quota.ts";
@@ -34,7 +35,7 @@ import { GitView } from "./git-view.ts";
 import { SessionMenu } from "./session-menu.ts";
 import { ContextPage } from "./views/context.ts";
 import { DetailPage } from "./views/detail.ts";
-import { hostStatusText, hostsTable } from "./views/hosts.ts";
+import { hostInfo, hostStatusText, hostsTable } from "./views/hosts.ts";
 import { JobsPage } from "./views/jobs.ts";
 import { MemoriesPage } from "./views/memories.ts";
 import { OverviewPage } from "./views/overview.ts";
@@ -51,6 +52,8 @@ export interface Services {
 	windows: ContextWindows;
 	quota: QuotaMonitor;
 	gpu: GpuMonitor;
+	/** What this machine is. */
+	machine: MachineInfo;
 	work: WorkMonitor;
 	memories: MemoryMonitor;
 	/** Changes what the harness remembers about a project, on the project's host. */
@@ -75,6 +78,8 @@ const FLASH_MS = 5000;
 const LOCAL_NAME = hostname().split(".")[0];
 const PEEK_REFRESH_MS = 1000;
 const GIT_MESSAGE_LIMIT = 500;
+/** Columns of a machine's popup: its system and its models on a line each. */
+const MACHINE_POPUP_WIDTH = 64;
 
 /** Keys that run a command on the selected session. */
 const SESSION_KEYS = "gmpixsvacCSRrdMTZLN";
@@ -92,6 +97,8 @@ export class App implements Component {
 	/** Lines the frame put above the page (the interrupted-sessions banner), for the mouse. */
 	private bannerRows = 0;
 	private overlay?: OverlayHandle;
+	/** The overlay that last showed a machine: while it is the one shown, a click beside it is not lost on it. */
+	private machinePopup?: OverlayHandle;
 	private peekTimer?: NodeJS.Timeout;
 	private peekFile?: string;
 	private readonly recycles = new Map<string, { host?: string; cwd: string; label: string }>();
@@ -110,6 +117,7 @@ export class App implements Component {
 			size: () => ({ width: services.tui.terminal.columns, height: services.tui.terminal.rows }),
 			select: (row) => this.select(row),
 			open: (view) => this.open(view),
+			machine: (host, at) => this.showMachine(host, at),
 			read: (title, text, follow) => this.read(title, text, follow),
 			prompt: (title, initial, action, onSubmit) =>
 				this.show(
@@ -212,6 +220,7 @@ export class App implements Component {
 			work: this.services.work,
 			memories: this.services.memories,
 			localName: LOCAL_NAME,
+			localMachine: this.services.machine,
 			now,
 			spinner: SPINNER[this.spinnerIndex],
 			selected: this.selected(),
@@ -305,9 +314,22 @@ export class App implements Component {
 		this.select(candidates[(current + 1) % candidates.length]);
 	}
 
-	/** A click on a tab opens it; everything under the title bar is the page's. */
+	/**
+	 * A dialog has the mouse along with the keys. A machine's popup has not: a click beside it closes it and is then the view's,
+	 * so a click on another machine shows that one.
+	 */
 	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
-		if (this.overlay) return undefined;
+		if (!this.overlay) return this.viewMouse(event);
+		if (this.overlay !== this.machinePopup || event.button !== "left") return undefined;
+		// The view claims the presses it has a use for, as it does without the popup.
+		if (event.type === "press") return this.viewMouse(event);
+		if (event.type !== "click") return undefined;
+		this.closeOverlay();
+		return this.viewMouse(event) ?? { handled: true };
+	}
+
+	/** A click on a tab opens it; everything under the title bar is the page's. */
+	private viewMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
 		const press = event.type === "press";
 		if (event.y === 0) {
 			if (event.button !== "left" || (!press && event.type !== "click")) return undefined;
@@ -1204,6 +1226,22 @@ export class App implements Component {
 			}),
 			{ width: "90%", maxHeight: "85%" },
 		);
+	}
+
+	/** One machine with everything known about it, in a popup at `at`: under its cell among the hosts. It follows the machine as the grid does. */
+	private showMachine(host: string | undefined, at: { row: number; col: number }): void {
+		this.show(
+			new Panel({
+				title: `Host · ${host ?? LOCAL_NAME}`,
+				body: (width) => hostInfo(this.viewContext(), host, width),
+				keys: [["Esc", "close"]],
+				onKey: (data) => {
+					if (matchesKey(data, Key.escape) || data === "q") this.closeOverlay();
+				},
+			}),
+			{ width: MACHINE_POPUP_WIDTH, ...at },
+		);
+		this.machinePopup = this.overlay;
 	}
 
 	/** Every machine with everything known about it. */

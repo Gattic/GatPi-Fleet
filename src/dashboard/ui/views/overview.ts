@@ -11,7 +11,7 @@ import type { Page, PageHost } from "../page.ts";
 import { roadmapTree } from "../roadmap-tree.ts";
 import { levelColor, theme } from "../theme.ts";
 import { contextCard } from "./context-parts.ts";
-import { hostGrid } from "./hosts.ts";
+import { hostGrid, hostSpotAt } from "./hosts.ts";
 import { quotaStrip } from "./quota.ts";
 import {
 	background,
@@ -244,19 +244,23 @@ function dock(row: SessionRow, ctx: ViewContext, width: number, rows: number): s
 export interface OverviewState {
 	/** The session table's window when the sessions outnumber its rows; the selection is the session selected. */
 	table: Cursor;
+	/** The frame line the host grid starts on, for the mouse. */
+	hostsLine: number;
 }
 
 export function overviewState(): OverviewState {
-	return { table: new Cursor() };
+	return { table: new Cursor(), hostsLine: 0 };
 }
 
 /**
  * The table is laid out first and takes the rows it needs, so nothing below it can take a session's row.
- * `state` keeps the table's scroll position across renders.
+ * `state` keeps the table's scroll position across renders, and where the frame put the host grid.
  */
 export function renderOverview(ctx: ViewContext, width: number, height: number, state: OverviewState = overviewState()): string[] {
 	const lines = [titleBar(ctx, width, "overview")];
-	lines.push(...quotaStrip(ctx, width), ...hostGrid(ctx, width), "");
+	lines.push(...quotaStrip(ctx, width));
+	state.hostsLine = lines.length;
+	lines.push(...hostGrid(ctx, width), "");
 	const rows = ctx.store.ordered();
 	const cols = columns(width, rows);
 	lines.push(headerRow(cols, width));
@@ -309,9 +313,16 @@ export class OverviewPage implements Page {
 			return true;
 		}
 		const hit = listClick(event, this.state.table);
-		if (!hit) return false;
-		const row = host.context().store.ordered()[hit.row];
-		if (hit.released && row) host.select(row);
+		if (hit) {
+			const row = host.context().store.ordered()[hit.row];
+			if (hit.released && row) host.select(row);
+			return true;
+		}
+		// A click on a machine among the hosts opens its details under it. Like a row's, the press is claimed for its release to arrive as a click.
+		if (event.button !== "left" || (event.type !== "press" && event.type !== "click")) return false;
+		const spot = hostSpotAt(host.context(), event.width, event.x, event.y - this.state.hostsLine);
+		if (!spot) return false;
+		if (event.type === "click") host.machine(spot.host, { row: event.screenY + 1, col: event.screenX - event.x + spot.start });
 		return true;
 	}
 }

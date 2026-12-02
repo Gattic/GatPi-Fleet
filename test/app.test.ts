@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Component, TUI, TuiMouseEvent } from "@earendil-works/pi-tui";
+import type { Component, OverlayOptions, TUI, TuiMouseEvent } from "@earendil-works/pi-tui";
 import { sessionDirName } from "../src/manager/actions/sessions.ts";
 import type { GitOperationResult, GitService, GitSummary } from "../src/manager/actions/git.ts";
 import { GpuMonitor } from "../src/manager/collectors/gpu.ts";
+import type { MachineInfo } from "../src/manager/collectors/machine.ts";
 import { ContextWindows } from "../src/manager/context/windows.ts";
 import { HermesAdvisor, type HermesAdvisorClient, type HermesFeedbackEvent, type HermesSnapshot } from "../src/dashboard/hermes/advisor.ts";
 import { QuotaMonitor } from "../src/manager/collectors/quota.ts";
@@ -90,12 +91,16 @@ function gitStub(summary: GitSummary = cleanGitSummary()) {
 	return { service, calls };
 }
 
+const LOCAL_MACHINE: MachineInfo = { os: "Fedora Linux 44 (Workstation Edition)", kernel: "Linux 7.3.6-200.fc44.x86_64", arch: "x86_64", cpu: "Intel(R) Core(TM) i7-10510U CPU @ 1.80GHz", bootedAt: Date.now() - 37 * 3_600_000 };
+
 function harness(sessionRoot: string, advisor?: HermesAdvisorClient, git: GitService = gitStub().service, remotes = new Map<string, RemoteHost>()) {
 	const overlays: Component[] = [];
+	const placed = new Map<Component, OverlayOptions>();
 	const tui = {
 		terminal: { rows: 40, columns: 120 },
-		showOverlay: (component: Component) => {
+		showOverlay: (component: Component, options: OverlayOptions) => {
 			overlays.push(component);
+			placed.set(component, options);
 			return {
 				hide: () => {
 					const index = overlays.indexOf(component);
@@ -129,6 +134,7 @@ function harness(sessionRoot: string, advisor?: HermesAdvisorClient, git: GitSer
 		windows: new ContextWindows(),
 		quota: new QuotaMonitor("/nonexistent", "/nonexistent"),
 		gpu: new GpuMonitor(),
+		machine: LOCAL_MACHINE,
 		work: new WorkMonitor({ store, remotes }),
 		memories: new MemoryMonitor(remotes),
 		// As the runtime changes them: through the memory service of each session open in the project, for which a harness stand-in answers.
@@ -175,6 +181,8 @@ function harness(sessionRoot: string, advisor?: HermesAdvisorClient, git: GitSer
 			}
 		},
 		dialog: () => (overlays.length ? strip(overlays.at(-1)!.render(80).join("\n")) : undefined),
+		/** Where and how wide the app asked for the top overlay. */
+		placed: () => placed.get(overlays.at(-1)!),
 	};
 }
 
@@ -960,7 +968,7 @@ test("h opens the hosts table: every machine with its link, memory, GPU and sess
 	const gib = 1024 ** 3;
 	const gpu = new RemoteHost("gpubox", idle, ["true"]);
 	gpu.status = { kind: "online", since: 1, hostname: "gpubox" };
-	gpu.vitals = { host: { cpu: 0.14, cores: 32, memUsed: 115 * gib, memTotal: 123 * gib, load1: 4.5 }, gpu: { utilization: 0.62, memUsed: 98 * gib, memTotal: 123 * gib } };
+	gpu.vitals = { host: { cpu: 0.14, cores: 32, memUsed: 115 * gib, memTotal: 123 * gib, load1: 4.5 }, gpu: { utilization: 0.62, memUsed: 98 * gib, memTotal: 123 * gib, names: ["NVIDIA GB10"] } };
 	const down = new RemoteHost("downbox", idle, ["true"]);
 	down.status = { kind: "offline", since: Date.now() - 3 * 3_600_000, error: "ssh: connect timed out" };
 	const ui = harness("/nonexistent", undefined, undefined, new Map([["gpubox", gpu], ["downbox", down]]));
@@ -974,6 +982,90 @@ test("h opens the hosts table: every machine with its link, memory, GPU and sess
 	assert.match(table, /this machine/);
 	ui.press("h");
 	assert.equal(ui.dialog(), undefined, "h closes it again");
+});
+
+test("a click on a machine among the hosts opens its details under it; Esc or a click beside them closes them", () => {
+	const idle = { onState() {}, onBye() {}, onDisconnect() {}, onIncompatible() {}, onUsage() {}, onLost() {} };
+	const gib = 1024 ** 3;
+	const hour = 3_600_000;
+	const gpu = new RemoteHost("gpubox", idle, ["true"]);
+	gpu.status = { kind: "online", since: Date.now() - 2 * hour, hostname: "gpubox.lan" };
+	gpu.machine = { os: "Ubuntu 24.04.3 LTS", kernel: "Linux 6.11.0-1016-nvidia", arch: "aarch64", cpu: "", bootedAt: Date.now() - 12 * 24 * hour };
+	gpu.vitals = { host: { cpu: 0.14, cores: 20, memUsed: 115 * gib, memTotal: 123 * gib, load1: 4.5 }, gpu: { utilization: 0.62, memUsed: 98 * gib, memTotal: 123 * gib, names: ["NVIDIA GB10"] } };
+	const down = new RemoteHost("downbox", idle, ["true"]);
+	down.status = { kind: "offline", since: Date.now() - 3 * hour, error: "ssh: connect to host downbox port 22: Connection timed out" };
+	const ui = harness("/nonexistent", undefined, undefined, new Map([["gpubox", gpu], ["downbox", down]]));
+	ui.store.host = { cpu: 0.34, cores: 8, memUsed: 8.3 * gib, memTotal: 15 * gib, load1: 2.7 };
+	ui.store.setState(101, session({ phase: "working", cwd: "/home/user/dev/train" }), "gpubox");
+	const local = hostname().split(".")[0];
+	const mouse = (type: TuiMouseEvent["type"], x: number, y: number): TuiMouseEvent => ({ type, button: "left", x, y, screenX: x, screenY: y, width: 140, height: 40, shift: false, alt: false, ctrl: false });
+	const click = (x: number, y: number) => {
+		assert.ok(ui.app.handleMouse(mouse("press", x, y))?.handled, "the press is claimed");
+		return ui.app.handleMouse(mouse("click", x, y));
+	};
+	/** Where a machine's cell starts among the hosts: its column and its line. */
+	const cell = (name: string): [x: number, y: number] => {
+		const drawn = new RegExp(`[●✖…] ${name}\\b`);
+		const lines = ui.app.render(140).map(strip);
+		const y = lines.findIndex((line) => drawn.test(line));
+		return [lines[y].search(drawn), y];
+	};
+
+	const [x, y] = cell("gpubox");
+	click(x + 4, y);
+	const shown = ui.dialog() ?? "";
+	assert.match(shown, /Host · gpubox/);
+	assert.match(shown, /LINK +● online 2h00m · gpubox\.lan/);
+	assert.match(shown, /OS +Ubuntu 24\.04\.3 LTS/);
+	assert.match(shown, /KERNEL +Linux 6\.11\.0-1016-nvidia · aarch64/);
+	assert.match(shown, /UPTIME +12d0h/);
+	assert.match(shown, /CPU +14% of 20 cores · load 4\.5/);
+	assert.match(shown, /MEMORY +[━╸]+ +115\/123G · 93%/);
+	assert.match(shown, /GPU +NVIDIA GB10/);
+	assert.match(shown, /VRAM +[━╸]+ +98\/123G · 80%/);
+	assert.match(shown, /SESSIONS +1 open · ⠿ 1 working/);
+	const { width, row, col } = ui.placed() ?? {};
+	assert.deepEqual({ width, row, col }, { width: 64, row: y + 1, col: x }, "a small popup, its corner under the cell's");
+	gpu.vitals = { ...gpu.vitals, host: { ...gpu.vitals.host, cpu: 0.9 } };
+	assert.match(ui.dialog() ?? "", /CPU +90% of 20 cores/, "it follows the machine");
+	ui.press("x");
+	assert.match(ui.dialog() ?? "", /Host · gpubox/, "other keys are not the view's while it is open");
+	ui.press("\x1b");
+	assert.equal(ui.dialog(), undefined, "Esc closes it");
+
+	// A click on another machine moves the popup there: this machine, then one that is offline.
+	click(...cell(local));
+	assert.match(ui.dialog() ?? "", new RegExp(`Host · ${local}[\\s\\S]*LINK +● this machine[\\s\\S]*OS +Fedora Linux 44 \\(Workstation Edition\\)[\\s\\S]*CPU +Intel\\(R\\) Core\\(TM\\) i7-10510U CPU @ 1\\.80GHz`));
+	click(...cell("downbox"));
+	assert.match(ui.dialog() ?? "", /Host · downbox[\s\S]*LINK +✖ offline 3h00m[\s\S]*ssh: connect to host downbox port 22: Connection timed out/);
+	assert.equal(ui.placed()?.col, cell("downbox")[0]);
+
+	// A click beside the popup closes it, and is then the view's own: on nothing, or on a tab.
+	assert.equal(ui.app.handleMouse(mouse("press", 139, y)), undefined, "nothing is there to press");
+	assert.ok(ui.app.handleMouse(mouse("click", 139, y))?.handled);
+	assert.equal(ui.dialog(), undefined);
+	click(...cell("gpubox"));
+	click(strip(ui.app.render(140)[0]).indexOf("usage"), 0);
+	assert.equal(ui.dialog(), undefined);
+	assert.match(strip(ui.app.render(140).join("\n")), /COST BY SESSION/, "the tab that was clicked is open");
+	assert.equal(ui.app.handleMouse(mouse("click", x, y)), undefined, "the hosts are on the sessions page only");
+	ui.press("\x1b");
+
+	// The line of the interrupted sessions moves the hosts down, and the popup with them.
+	ui.interrupted.push(interruptedSession);
+	const [, moved] = cell("gpubox");
+	assert.equal(moved, y + 1);
+	click(x, moved);
+	assert.match(ui.dialog() ?? "", /Host · gpubox/);
+	assert.equal(ui.placed()?.row, moved + 1);
+	ui.press("q");
+	assert.equal(ui.dialog(), undefined, "q closes it too, and quits nothing");
+	assert.equal(ui.quits(), 0);
+
+	// A dialog keeps the mouse to itself.
+	ui.press("h");
+	assert.equal(ui.app.handleMouse(mouse("click", x, moved)), undefined);
+	assert.match(ui.dialog() ?? "", /Hosts/);
 });
 
 test("Tab walks the sessions that need attention, longest waiting first", () => {
@@ -1302,6 +1394,7 @@ test("? lists every page's keys and the legends, and scrolls when the terminal i
 	help.handleInput("\x1b[6~");
 	assert.match(shown(), /HOSTS .*● online/);
 	assert.match(shown(), /m memory in use, g GPU use, v GPU memory in use/);
+	assert.match(shown(), /click a machine for its details: its system, uptime and models, every figure, and why it is offline/);
 	assert.match(shown(), /ROADMAP +✔ done +▶ active +⚠ blocked/);
 	assert.match(shown(), /JOBS +⠹ running +✔ exit 0 +✖ failed +⚠ stopped/);
 	assert.equal(closed, false, "scrolling does not close it");

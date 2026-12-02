@@ -2,6 +2,7 @@
 // on ten machines (some with a GPU, one offline), six quota accounts, a 300-entry roadmap, twenty
 // tool runs and background work. Everything is relative to `now`, so a fixed clock gives fixed frames.
 import { GpuMonitor } from "../src/manager/collectors/gpu.ts";
+import type { MachineInfo } from "../src/manager/collectors/machine.ts";
 import { QuotaMonitor } from "../src/manager/collectors/quota.ts";
 import type { Background, ResourceSample } from "../src/manager/collectors/procs.ts";
 import { ContextWindows } from "../src/manager/context/windows.ts";
@@ -152,6 +153,7 @@ export interface Fleet {
 	work: WorkMonitor;
 	memories: MemoryMonitor;
 	localName: string;
+	localMachine: MachineInfo;
 	now: number;
 	spinner: string;
 	selected: SessionRow;
@@ -193,6 +195,13 @@ export function memoryPage(now: number): MemoryPage {
 	return { savedAt: now - 21 * MINUTE, total: rows.length, skipped: 0, matched: rows.length, facets, offset: 0, rows };
 }
 
+/** What a machine of the fleet is: the big boxes are x86 servers, the sparks ARM machines with one GPU. */
+function machine(now: number, arm: boolean, days: number): MachineInfo {
+	return arm
+		? { os: "Ubuntu 24.04.3 LTS", kernel: "Linux 6.11.0-1016-nvidia", arch: "aarch64", cpu: "", bootedAt: now - days * 24 * HOUR }
+		: { os: "Debian GNU/Linux 13 (trixie)", kernel: "Linux 6.12.48+deb13-amd64", arch: "x86_64", cpu: "AMD EPYC 7543P 32-Core Processor", bootedAt: now - days * 24 * HOUR };
+}
+
 function hosts(now: number): Map<string, RemoteHost> {
 	const idle = { onState() {}, onBye() {}, onDisconnect() {}, onIncompatible() {}, onUsage() {}, onLost() {} };
 	const remotes = new Map(FLEET_HOSTS.map((name) => [name as string, new RemoteHost(name, idle, ["true"])]));
@@ -208,7 +217,8 @@ function hosts(now: number): Map<string, RemoteHost> {
 		}
 		remote.status = { kind: "online", since: now - HOUR, hostname: name };
 		const [cpu, used, total, gpu] = host;
-		remote.vitals = { host: { cpu, cores: 32, memUsed: used * GIB, memTotal: total * GIB, load1: cpu * 32 }, gpu: gpu && { utilization: gpu[0], memUsed: gpu[1] * GIB, memTotal: gpu[2] * GIB } };
+		remote.machine = machine(now, gpu !== undefined, 12);
+		remote.vitals = { host: { cpu, cores: 32, memUsed: used * GIB, memTotal: total * GIB, load1: cpu * 32 }, gpu: gpu && { utilization: gpu[0], memUsed: gpu[1] * GIB, memTotal: gpu[2] * GIB, names: ["NVIDIA GB10"] } };
 	}
 	return remotes;
 }
@@ -257,7 +267,7 @@ export function fleet(now: number = FLEET_NOW): Fleet {
 	const next = random(7);
 	const store = new Store(() => {});
 	store.host = { cpu: 0.34, cores: 8, memUsed: 8.3 * GIB, memTotal: 15 * GIB, load1: 2.7 };
-	store.gpu = { utilization: 0, memUsed: 3 * MIB, memTotal: 4 * GIB, processes: new Map() };
+	store.gpu = { utilization: 0, memUsed: 3 * MIB, memTotal: 4 * GIB, names: ["NVIDIA GeForce GTX 1050"], processes: new Map() };
 	for (let index = 0; index < 180; index++) {
 		store.hostCpu.push(0.2 + next() * 0.3);
 		store.hostMem.push(0.55);
@@ -317,5 +327,5 @@ export function fleet(now: number = FLEET_NOW): Fleet {
 	work.apply(undefined, ["/home/rob/dev/HavenCity"], [{ kind: "job", id: "job-hlodbake-0a1b", cwd: "/home/rob/dev/HavenCity", name: "hlod-bake", detail: "./tools/bake.sh cells 0-128", startedAt: now - 95 * MINUTE, finishedAt: now - 54 * MINUTE, outcome: "succeeded", exitCode: 0, peakRss: 3.2 * GIB, rssLimit: 6 * GIB }]);
 	const memories = new MemoryMonitor(remotes);
 	memories.apply({ host: "bigbox03", cwd: "/home/rob/dev/GatticLang" }, memoryQuery(memoriesState()), memoryPage(now));
-	return { store, remotes, usage: usageIndex(now, next), windows: new ContextWindows(), quota: quotas(now), gpu, work, memories, localName: "desk", now, spinner: "⠹", selected: store.rows.get("bigbox03:301")! };
+	return { store, remotes, usage: usageIndex(now, next), windows: new ContextWindows(), quota: quotas(now), gpu, work, memories, localName: "desk", localMachine: { os: "Fedora Linux 43 (Workstation Edition)", kernel: "Linux 6.17.9-300.fc43.x86_64", arch: "x86_64", cpu: "Intel(R) Core(TM) i7-10510U CPU @ 1.80GHz", bootedAt: now - 37 * HOUR }, now, spinner: "⠹", selected: store.rows.get("bigbox03:301")! };
 }

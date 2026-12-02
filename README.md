@@ -18,9 +18,9 @@ troubleshooting. This README remains the reference for current commands and beha
 - **One screen, seven tabs**: sessions, and the selected session's detail (`⏎`), jobs (`J`), usage (`u`),
   context (`K`), roadmap (`o`) and its project's memories (`y`). The title bar names each tab's key,
   `[` `]` walk them, `1`–`9` select a session on every page, and the tabs can be clicked. The
-  sessions page keeps account quotas and machines to a few rows at the top and gives the rest of a
-  large terminal to the selected session: its roadmap around the current item, context, usage, top
-  processes and recent tool runs.
+  sessions page keeps account quotas and machines to a few rows at the top (click a machine for its
+  details) and gives the rest of a large terminal to the selected session: its roadmap around the
+  current item, context, usage, top processes and recent tool runs.
 - **Plan progress**: the active roadmap step and a progress bar (from the GatPi-Harness roadmap), and
   how full each session's context window is (CTX). The read-only **roadmap page** (`o`, or
   **Activity → Open roadmap** in Android session detail) is a tree with a cursor, colored by status:
@@ -215,7 +215,7 @@ Run `pi-dash` in a plain terminal tab (not inside screen). Sessions are discover
 | `[` `]` | previous / next tab (the tabs in the title bar can be clicked) |
 | `Tab` | select the next session that needs you (needs you, error, stalled; longest waiting first) |
 | `⏎` / `Esc` | detail view / back to the sessions |
-| `h` | hosts table: each machine's link, CPU, load, cores, memory, GPU, sessions and spend |
+| `h` | hosts table: each machine's link, CPU, load, cores, memory, GPU, sessions and spend. A click on a machine in the `HOSTS` rows opens a small popup with that machine's details: its system, uptime, processor and GPU models, and every figure |
 | `p` | prompt the session; while it works, `Tab` switches between **steer** (default; delivered after the current tool) and **follow-up** (after the run). When it is idle, the suggested next prompt shows under the empty editor and `Tab` takes it. Type `/` for the session's slash commands: skills (`/skill:name`), prompt templates, extension commands and the built-ins pi-dash can run remotely (`model`, `thinking`, `compact`, `new`, `reload`, `name`, `quit`); `Tab` completes the highlighted command, and `/model` arguments complete from the session's models. `Ctrl+G` opens a direction field: the next suggestion is regenerated from your input, opinions or constraints, and the draft is untouched |
 | `i` | ask the session a side question about its work (full screen: earlier questions and answers above, the editor below; `PgUp` `PgDn` scroll). One question at a time; closing the view does not cancel it, and the footer says when the answer arrives |
 | `H` | Hermes advisor: refresh cross-session advice cards, dismiss noisy cards, or confirm a proposed ask / prompt / compact / notification / proposal action |
@@ -391,6 +391,13 @@ full is green, amber from 60 % and red from 85 %; how busy is blue. CPU has a ga
 fit, and a few machines on a wide terminal have their trends and figures beside the gauges. With
 many machines the gauges shorten, down to `m━━╸ g━╸━ v━━━` under their initials, before any machine
 is left out, and `h` opens the table with every figure, including why an offline host is offline.
+A click on a machine's cell opens a small popup under it with everything known about that machine:
+its link and for how long (with the machine's own name), its operating system, kernel and
+architecture, its uptime, its processor model over the CPU trend, use, cores and load, memory, each
+GPU model over the GPU trend and GPU memory, its open sessions by state and today's spend. An
+offline host shows why in full. The popup follows the machine while it is open; `Esc`, `q` or a
+click beside it closes it, and a click on another machine moves it there. A host says what it is
+when its relay greets (relay v11), so hosts installed before that need `pi-dash-host add HOST` once.
 pi-dash reconnects on its own, backing off up to a minute. While a host is unreachable its bridged
 sessions show `… reconnecting`. The jobs page reads each host's job and subagent records through
 its relay, and the memories page reads and changes a remote project's memories there (relay v10),

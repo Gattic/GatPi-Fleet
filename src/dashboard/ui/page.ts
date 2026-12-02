@@ -14,6 +14,8 @@ export interface PageHost {
 	size(): { width: number; height: number };
 	select(row: SessionRow): void;
 	open(view: ViewName): void;
+	/** Everything known about a machine of the fleet (this one when `host` is undefined), in a popup whose top left corner is at `at` on the screen, or as near as it fits. */
+	machine(host: string | undefined, at: { row: number; col: number }): void;
 	/** Plain text full screen: a tool's output, a job's log. With `follow`, it opens at its end. */
 	read(title: string, text: () => string, follow?: boolean): void;
 	/** A line of text from the user, given to `onSubmit` once it is entered; `action` names what Enter does with it. */

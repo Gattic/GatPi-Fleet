@@ -1,6 +1,6 @@
 // End-to-end: the pages of the real pi-dash TUI on a real interactive pi (PLAN-7 §14.3). The test walks
-// the tabs, reads a tool run's output on the detail page, folds the roadmap, opens the jobs page with
-// a job the "harness" left on disk and reads its log, and opens the hosts table.
+// the tabs, clicks the machine among the hosts for its details, reads a tool run's output on the detail page,
+// folds the roadmap, opens the jobs page with a job the "harness" left on disk and reads its log, and opens the hosts table.
 // pi runs plain in a detached GNU screen with the bridge, a local scripted model and a roadmap publisher
 // loaded from its settings; the TUI runs in a private tmux. Everything it does here is reading: the only
 // thing sent to the session is the prompt of the turn that gives it a tool run.
@@ -61,6 +61,11 @@ const press = (key: string) => void tmux("send-keys", "-t", "s", key);
 /** Text as typed into a dialog's input. */
 const type = (text: string) => void tmux("send-keys", "-t", "s", "-l", text);
 const screen = () => tmux("capture-pane", "-p", "-t", "s").stdout;
+/** A left click on column `x` of line `y`, as a terminal reports it: the press, then its release (SGR, counted from 1). */
+function click(x: number, y: number): void {
+	type(`\x1b[<0;${x + 1};${y + 1}M`);
+	type(`\x1b[<0;${x + 1};${y + 1}m`);
+}
 
 /** The text inside the dialog's frame as one line, without the dimmed view around it. */
 function dialog(): string | undefined {
@@ -182,6 +187,24 @@ test("the sessions page shows quotas and hosts in a few rows, and the selected s
 	// The machine is the one the TUI was given in place of /proc: this run's pi is its only session, and its memory the fixture's.
 	assert.deepEqual([...page.matchAll(/^[▌ ]\d (\S+) /gm)].map((row) => row[1]), [label], "of the pi sessions on this machine, only this run's is listed");
 	await shows("the fixture's memory in the host row", [/^ HOST +● \S+ +cpu .*mem \S+ 16\/64G/m]);
+});
+
+test("a click on the machine among the hosts opens its details under its cell; a click beside them, or Esc, closes them", async () => {
+	const lines = screen().split("\n");
+	const y = lines.findIndex((line) => /^ HOST +● /.test(line));
+	const x = lines[y].indexOf("●");
+	click(x + 2, y);
+	// What the machine is comes from the system itself; how full and how loaded it is, from the process tree the TUI was given.
+	await dialogShows("the machine's details", /Host · \S+/, /LINK ● this machine/, /OS \S+/, /KERNEL \S+ \S+ · \S+/, /UPTIME \d+/, /\d+% of \d+ cores · load 4\.2/, /MEMORY \S+ 16\/64G · 25%/, /SESSIONS 1 open/, /TODAY/);
+	const popup = screen().split("\n");
+	assert.deepEqual([popup.findIndex((line) => line.includes("╭─")), popup[y + 1].indexOf("╭─")], [y + 1, x], "the popup's corner is under the cell's");
+	click(2, y);
+	await dialogCloses();
+	click(x, y);
+	await dialogShows("the details again", /Host · \S+/);
+	press("Escape");
+	await dialogCloses();
+	await shows("the sessions page as it was", [SESSIONS, /^ HOST +● /m]);
 });
 
 test("the detail page lists the tool runs; the run under the cursor shows its arguments and output, and opens full screen", async () => {

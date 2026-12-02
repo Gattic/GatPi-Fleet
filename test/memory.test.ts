@@ -253,6 +253,7 @@ function pageHost(ctx: ReturnType<typeof fleet>) {
 			ctx.selected = row;
 		},
 		open: () => {},
+		machine: () => {},
 		read: (title, text) => void reads.push({ title, text: text() }),
 		prompt: (title, initial, action, submit) => void prompts.push({ title, initial, action, submit }),
 		pick: (title, items, select) => void picks.push({ title, items, select }),
