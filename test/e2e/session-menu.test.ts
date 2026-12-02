@@ -9,11 +9,14 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { constants as osConstants, tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, test } from "node:test";
+import { after, before } from "node:test";
+import { screenTest } from "./platform.ts";
 import { fileURLToPath } from "node:url";
 import { screenConfig } from "../../src/manager/actions/screen-config.ts";
 import { BridgeHub, pidAlive } from "../../src/manager/collectors/bridges.ts";
 import type { SessionState } from "../../src/protocol/index.ts";
+
+const test = screenTest("the session menu drives a real pi in GNU screen");
 
 const repo = fileURLToPath(new URL("../..", import.meta.url));
 const root = mkdtempSync(join(tmpdir(), "pi-dash-e2e-menu-"));

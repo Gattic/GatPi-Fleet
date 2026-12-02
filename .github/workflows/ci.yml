@@ -35,3 +35,8 @@ jobs:
 
       - name: Test
         run: npm test
+
+      # The end-to-end suite drives GNU screen, which Windows does not have: every case reports
+      # itself skipped with that reason instead of failing on a missing fixture.
+      - name: End-to-end (screen-only, reported skipped here)
+        run: npm run test:e2e
