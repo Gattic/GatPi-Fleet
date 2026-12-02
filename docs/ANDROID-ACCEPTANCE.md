@@ -36,6 +36,10 @@ host/session control or Bluetooth monitoring.
   `/new`, `/reload`, gateway restart and network loss.
 - Background monitoring and attention notifications while the screen is off, and
   under OEM battery policy.
+- The instrumented `TreeSheetTest` cases for the session-tree sheet (filters,
+  search, folding, entry actions): they are compiled into the androidTest APK but
+  were not run when the tree was merged, because that build host has no `adb`.
+  Run them on an adb-capable host before calling the sheet physically verified.
 
 ## Physical acceptance procedure
 
