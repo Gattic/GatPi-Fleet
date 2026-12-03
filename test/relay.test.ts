@@ -1,5 +1,6 @@
 // pi-dash-relay and RemoteHost end to end, with the relay as a local child process in place of ssh.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -10,6 +11,7 @@ import { dismissalName } from "../src/manager/dismissals.ts";
 import { WorkMonitor } from "../src/manager/jobs/monitor.ts";
 import type { MemoryDraft } from "../src/manager/memory/change.ts";
 import { MemoryMonitor } from "../src/manager/memory/monitor.ts";
+import { ResponseIndex } from "../src/manager/memory/responses.ts";
 import { Store } from "../src/manager/model/store.ts";
 import { UncertainCommandError } from "../src/manager/collectors/bridges.ts";
 import { machineInfo } from "../src/manager/collectors/machine.ts";
@@ -168,7 +170,7 @@ test("a remote host's bridges, samples, listings and commands go through the rel
 	assert.ok(recalled.rows[0].score! > recalled.rows[1].score! && recalled.rows[1].score! > 0);
 	await assert.rejects(remote.request("memories", { cwd: root, query: finding }), /pi has not run in this project on this host/, "a relay is not a way to read other directories");
 	await assert.rejects(remote.request("memories", { cwd: "project", query: finding }), /pi has not run in this project on this host/);
-	const memories = new MemoryMonitor(new Map([["box", remote]]));
+	const memories = new MemoryMonitor(new Map([["box", remote]]), new ResponseIndex({ sessionRoot: join(agent, "sessions") }));
 	const remoteProject = { host: "box", cwd: project };
 	memories.poll(Date.now(), remoteProject, finding);
 	assert.deepEqual(memories.view(remoteProject), { page: undefined, pending: true, error: undefined }, "the answer is on its way");
@@ -205,6 +207,17 @@ test("a remote host's bridges, samples, listings and commands go through the rel
 	assert.deepEqual([rewritten.id, rewritten.content, rewritten.source], ["mem_2", "The gateway refused a revoked device token.", "user"]);
 	assert.equal(await remote.request("changeMemory", { cwd: idle, change: { kind: "remove", id: "mem_1", updatedAt: writtenAt.get("mem_1")! } }), null);
 	assert.deepEqual((await remote.request("memories", { cwd: idle, query: { ...finding, text: "" } })).rows.map((row) => [row.id, row.content]), [["mem_2", "The gateway refused a revoked device token."]]);
+	// An assistant turn the harness keeps as a hash is found and shown by its text, read from whichever of the host's
+	// session logs has it: here one of the project's old path, which lists no project.
+	const reply = "Paired the phone again after its device token was revoked.";
+	mkdirSync(join(agent, "sessions", "--old-path--"));
+	writeFileSync(join(agent, "sessions", "--old-path--", "turns.jsonl"), `${JSON.stringify({ type: "message", id: "m1", parentId: null, timestamp: new Date().toISOString(), message: { role: "assistant", content: [{ type: "text", text: reply }] } })}\n`);
+	const kept = `Assistant response metadata; sha256=${createHash("sha256").update(reply).digest("hex")}; chars=${reply.length}; lines=1; bytes=${reply.length}`;
+	writeFileSync(join(idle, ".pi", "cognitive-automation", "cognitive-memory.json"), JSON.stringify({ version: 1, entries: [remembered("mem_turn", "episodic", "Assistant turn", kept)] }));
+	const turnFound = async () => (await remote.request("memories", { cwd: idle, query: { ...finding, text: "phone revoked" } })).rows[0];
+	let turn = await turnFound();
+	for (const deadline = Date.now() + 8000; !turn && Date.now() < deadline; turn = await turnFound()) await new Promise((resolve) => setTimeout(resolve, 10));
+	assert.deepEqual([turn?.id, turn?.content, turn?.response], ["mem_turn", kept, { chars: reply.length, lines: 1, text: reply }]);
 	await assert.rejects(remote.request("changeMemory", { cwd: root, change: { kind: "add", draft: note } }), /pi has not run in this project on this host/);
 	assert.equal(received.length, commandsBefore + 1);
 

@@ -18,6 +18,7 @@ import { readMemory } from "../src/manager/memory/entries.ts";
 import { MemoryMonitor } from "../src/manager/memory/monitor.ts";
 import { MEMORY_CONTENT_LIMIT, MEMORY_WINDOW_MAX, type MemoryQuery, queryMemories } from "../src/manager/memory/query.ts";
 import { recall, type RecallScope } from "../src/manager/memory/recall.ts";
+import { ResponseIndex, responseMetadata } from "../src/manager/memory/responses.ts";
 import { rowLabel, type SessionRow, Store } from "../src/manager/model/store.ts";
 import type { Command } from "../src/protocol/index.ts";
 import { SessionMemory } from "./fixtures/memory-service.ts";
@@ -212,7 +213,7 @@ test("rows are bounded and safe to draw, whatever a session wrote", (t) => {
 test("the monitor asks when the question changes and every five seconds, and only about the project being viewed", (t) => {
 	const root = project(t, { version: 1, entries: [entry("mem_1"), entry("mem_2", { type: "strategic", title: "User objective" })] });
 	const other = project(t, { version: 1, entries: [entry("mem_other")] });
-	const monitor = new MemoryMonitor(new Map());
+	const monitor = new MemoryMonitor(new Map(), new ResponseIndex({ sessionRoot: join(root, "no-sessions") }));
 	const target = { cwd: root };
 	assert.deepEqual(monitor.view(target), { pending: false }, "nothing is read before a viewer polls");
 	monitor.poll(NOW, target, find());
@@ -325,11 +326,12 @@ test("the memories page finds, filters, sorts and recalls with its keys", (t) =>
 	const listed = () => frame().split("\n").filter((line) => /^[▌ ] +(\d+ +\d\.\d+ +)?(episodic|semantic|procedural|strategic) /.test(line));
 	const press = (key: string) => page.handleInput(key, ui.host);
 
-	assert.match(frame(), /^ Memories +1 \S+ · \S+ +34 memories · saved 21m ago +1–\d+ of 34 /m);
-	assert.match(listed()[0], /^▌ episodic +Assistant turn +7m00s 0\.45 +1× inferred +pi-message +Assistant response metadata; sha256=/);
+	// The harness keeps the turns' hashes; this machine's session logs, read for their text from the first poll on, have none of them.
+	assert.match(frame(), /^ Memories +1 \S+ · \S+ +34 memories · saved 21m ago · reading session logs… +1–\d+ of 34 /m);
+	assert.match(listed()[0], /^▌ episodic +Assistant turn +7m00s 0\.45 +1× inferred +pi-message +78 chars · 1 line · reading session logs…/);
 	assert.ok(press("j"));
 	assert.match(listed()[1], /^▌ episodic +Assistant turn +14m 0\.45 +— inferred/);
-	assert.match(frame(), /^── Assistant turn · mem_episodic_\w+ · episodic · inferred ─+\n WHEN +updated 14m ago · never recalled *\n FROM +pi-message · confidence 0\.45 · architecture 0\.25 *\n TAGS +assistant-turn *\n TEXT +Assistant response metadata; sha256=\w+; chars=78; lines=1; bytes=78 *$/m, "the memory under the cursor is shown in full");
+	assert.match(frame(), /^── Assistant turn · mem_episodic_\w+ · episodic · inferred ─+\n WHEN +updated 14m ago · never recalled *\n FROM +pi-message · confidence 0\.45 · architecture 0\.25 *\n TAGS +assistant-turn *\n TEXT +78 chars · 1 line · reading session logs… *$/m, "the memory under the cursor is shown in full");
 	assert.ok(press("k"));
 	assert.match(listed()[0], /^▌/);
 
@@ -891,4 +893,162 @@ test("the stand-in for a session's memory service answers as GatPi-Harness does"
 		const stored = (JSON.parse(readFileSync(join(root, ".pi", "cognitive-automation", "cognitive-memory.json"), "utf8")) as { entries: { id: string }[] }).entries.find((item) => item.id === id) ?? null;
 		assert.deepEqual(stored, step.stored, `what is stored after step ${index + 1}`);
 	}
+});
+
+/** What the harness keeps of an assistant response's text in the turn's memory (diagnosticTextMetadata). */
+function kept(text: string): string {
+	return `Assistant response metadata; sha256=${sha256(text)}; chars=${text.length}; lines=${text.split(/\r?\n/).length}; bytes=${Buffer.byteLength(text)}`;
+}
+
+function sha256(text: string): string {
+	return createHash("sha256").update(text).digest("hex");
+}
+
+/** A line of a pi session log: a message, as pi writes it. */
+function logLine(role: "user" | "assistant" | "toolResult", content: unknown[]): string {
+	return JSON.stringify({ type: "message", id: Math.random().toString(16).slice(2, 10), parentId: null, timestamp: new Date().toISOString(), message: { role, content, timestamp: Date.now() } });
+}
+
+/** A directory of pi session logs: `files` names each log by its project directory and file, with its lines. */
+function sessionLogs(t: TestContext, files: Record<string, string>): string {
+	const root = mkdtempSync(join(tmpdir(), "pi-dash-sessions-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	for (const [name, text] of Object.entries(files)) {
+		mkdirSync(join(root, name, ".."), { recursive: true });
+		writeFileSync(join(root, name), text);
+	}
+	return root;
+}
+
+/** A turn of the harness's memory for `text`, written at `createdAt`. */
+const turnOf = (text: string, createdAt: number) => ({ response: responseMetadata(kept(text))!, createdAt });
+
+test("an assistant turn's text is found in the session log that has it, taken as the harness hashed it", async (t) => {
+	const relay = "The relay speaks JSON lines.\nIts version is checked when it greets.";
+	const long = `${"word ".repeat(399)}word`;
+	const cut = `${long.slice(0, 1800)}…`;
+	const moved = "The project moved to its new path.";
+	const oldLog = join("--home-rob-dev-old--", "2026-01-01T00-00-00-000Z_a.jsonl");
+	const newLog = join("--home-rob-dev-new--", "2026-01-02T00-00-00-000Z_b.jsonl");
+	const root = sessionLogs(t, {
+		[oldLog]: [
+			JSON.stringify({ type: "session", version: 3, id: "a", timestamp: new Date().toISOString(), cwd: "/home/rob/dev/old" }),
+			logLine("user", [{ type: "text", text: "How does the relay talk?" }]),
+			// Thinking and tool calls are not the response's text; its text blocks are, one to a line.
+			logLine("assistant", [{ type: "thinking", thinking: "private", thinkingSignature: "sig" }, { type: "text", text: "The relay speaks JSON lines." }, { type: "toolCall", id: "t1", name: "read", arguments: { path: "src/relay/protocol.ts" } }, { type: "text", text: "Its version is checked when it greets." }]),
+			logLine("assistant", [{ type: "toolCall", id: "t2", name: "bash", arguments: { command: "ls" } }]),
+			// Longer than a read of the log at once: one line passed over, and one read whole.
+			logLine("toolResult", [{ type: "text", text: "y".repeat(600_000) }]),
+			logLine("assistant", [{ type: "text", text: long }, { type: "toolCall", id: "t3", name: "write", arguments: { content: "z".repeat(400_000) } }]),
+			"{ damaged",
+		].join("\n") + "\n",
+		// pi is still writing its last line.
+		[newLog]: `${logLine("assistant", [{ type: "text", text: moved }])}\n${logLine("assistant", [{ type: "text", text: "Still being written." }])}`,
+	});
+	const cachePath = join(root, "cache", "responses-index.json");
+	let updated = () => {};
+	const index = new ResponseIndex({ sessionRoot: root, cachePath, onUpdate: () => updated() });
+	t.after(() => index.close());
+	index.scanNow();
+	assert.deepEqual(index.find(sha256(relay)), { text: relay, path: join(root, oldLog) });
+	assert.equal(index.find(sha256(cut))?.text, cut, "a long response as the harness hashed it: its first 1,800 characters and an ellipsis");
+	assert.equal(index.find(sha256(moved))?.path, join(root, newLog), "found in any project's logs: a moved project's turns are in those of its old path");
+	assert.equal(index.find(sha256("Still being written.")), undefined, "a line not yet whole is not read");
+	assert.deepEqual(responseMetadata(kept(relay)), { sha256: sha256(relay), chars: relay.length, lines: 2, bytes: relay.length });
+
+	const gone = turnOf("A response whose log was removed.", Date.now() - 10 * MINUTE);
+	const answer = index.texts([turnOf(relay, Date.now()), turnOf(moved, Date.now()), gone]);
+	assert.deepEqual([[...answer.texts.values()], answer.pending], [[relay, moved], false], "a turn written well before the logs were read is in none of them, and not looked for again");
+
+	// The last line is finished and another turn is written: the logs are read again in the background, from where they were.
+	const fresh = "Still being written.";
+	writeFileSync(join(root, newLog), `${readFileSync(join(root, newLog), "utf8")}\n`);
+	const read = new Promise<void>((resolve) => (updated = resolve));
+	const revision = index.revision;
+	assert.deepEqual(index.texts([turnOf(fresh, Date.now())]).pending, true, "a turn written since the logs were read is looked for");
+	await read;
+	assert.equal(index.revision, revision + 1);
+	assert.deepEqual([...index.texts([turnOf(fresh, Date.now())]).texts.values()], [fresh]);
+
+	// What is kept for the next process: where responses are, not what they say.
+	const cache = readFileSync(cachePath, "utf8");
+	assert.ok(cache.includes(sha256(relay)));
+	assert.doesNotMatch(cache, /relay speaks|moved to its new path|being written/);
+	const next = new ResponseIndex({ sessionRoot: root, cachePath });
+	t.after(() => next.close());
+	assert.deepEqual(next.texts([turnOf(relay, Date.now()), turnOf(fresh, Date.now())]), { texts: new Map([[sha256(relay), relay], [sha256(fresh), fresh]]), pending: false }, "found without reading the logs again");
+	assert.equal(next.revision, 0);
+
+	// A log rewritten in place is read again from its start; a response that only a removed log had is gone with it,
+	// and one that another log has too is found there.
+	writeFileSync(join(root, oldLog), `${logLine("assistant", [{ type: "text", text: "Rewritten." }])}\n`);
+	mkdirSync(join(root, "--home-rob-dev-copy--"));
+	writeFileSync(join(root, "--home-rob-dev-copy--", "c.jsonl"), `${logLine("assistant", [{ type: "text", text: moved }])}\n`);
+	index.scanNow();
+	rmSync(join(root, newLog));
+	index.scanNow();
+	assert.deepEqual([index.find(sha256(relay)), index.find(sha256("Rewritten."))?.text, index.find(sha256(fresh))], [undefined, "Rewritten.", undefined]);
+	assert.equal(index.find(sha256(moved))?.path, join(root, "--home-rob-dev-copy--", "c.jsonl"));
+	// A log changed under the index since it was read gives no wrong text, and is read again.
+	writeFileSync(join(root, "--home-rob-dev-copy--", "c.jsonl"), `${logLine("assistant", [{ type: "text", text: "Replaced." }])}\n`);
+	assert.equal(index.find(sha256(moved)), undefined);
+	index.scanNow();
+	assert.equal(index.find(sha256("Replaced."))?.text, "Replaced.");
+});
+
+test("an assistant turn is found and shown by its response's text, and what a change writes is what the harness keeps", (t) => {
+	mock.timers.enable({ apis: ["Date"], now: NOW });
+	t.after(() => mock.timers.reset());
+	const reply = "Paired the phone again after its device token was revoked.";
+	const colored = "Colored \x1b[31mred\x1b[0m output.";
+	const sessions = sessionLogs(t, { [join("--p--", "s.jsonl")]: `${[logLine("assistant", [{ type: "text", text: reply }]), logLine("assistant", [{ type: "text", text: colored }])].join("\n")}\n` });
+	const index = new ResponseIndex({ sessionRoot: sessions });
+	t.after(() => index.close());
+	index.scanNow();
+	const lost = "A response no log has any more.\nIt had two lines.";
+	const root = project(t, { version: 1, entries: [
+		entry("mem_turn", { content: kept(reply), updatedAt: NOW - MINUTE, createdAt: NOW - MINUTE }),
+		entry("mem_colored", { content: kept(colored), updatedAt: NOW - 2 * MINUTE, createdAt: NOW - 2 * MINUTE }),
+		entry("mem_lost", { content: kept(lost), updatedAt: NOW - 3 * MINUTE, createdAt: NOW - 3 * MINUTE }),
+		entry("mem_note", { type: "semantic", title: "Pairing", content: "A device token is bound to one phone.", provenance: { source: "user" }, updatedAt: NOW - 4 * MINUTE }),
+	] });
+	const found = queryMemories(root, find({ text: "revoked PHONE" }), NOW, index);
+	assert.deepEqual(found.rows.map((row) => [row.id, row.content, row.response]), [["mem_turn", kept(reply), { chars: reply.length, lines: 1, text: reply }]], "found by its text; its content is what the harness keeps");
+	assert.equal(queryMemories(root, find({ text: "revoked phone" }), NOW).matched, 0, "without the logs a turn is only what the harness keeps");
+	const all = queryMemories(root, find(), NOW, index);
+	assert.deepEqual(all.rows.map((row) => row.response), [{ chars: reply.length, lines: 1, text: reply }, { chars: colored.length, lines: 1, text: "Colored red output." }, { chars: lost.length, lines: 2 }, undefined], "drawn without control sequences; a turn no log has is its size");
+	assert.equal(all.responsesPending, undefined, "the logs were read after these turns were written");
+
+	const ctx = viewing(root);
+	ctx.memories = new MemoryMonitor(new Map(), index);
+	const page = new MemoriesPage();
+	const ui = pageHost(ctx);
+	page.enter(ui.host);
+	const frame = () => strip(page.render(ctx, room(160), 40).join("\n"));
+	assert.match(frame(), /^▌ episodic +Assistant turn +1m00s 0\.45 +— inferred +pi-message +Paired the phone again after its device token was revoked\. *$/m);
+	assert.match(frame(), /^ {2}episodic +Assistant turn +3m00s 0\.45 +— inferred +pi-message +49 chars · 2 lines · no session log has it *$/m);
+	assert.match(frame(), /^ FROM +pi-message · text from its session log · confidence 0\.45 · architecture 0\.25 *\n TAGS +assistant-turn *\n TEXT +Paired the phone again after its device token was revoked\. *$/m);
+	assert.ok(page.handleInput("\r", ui.host));
+	assert.match(ui.reads[0].text, /\nresponse +58 chars · 1 line · the text below is from its session log\n\nPaired the phone again after its device token was revoked\.$/);
+	// The form edits what the harness keeps, so saving it does not put the response's text in the memory.
+	assert.ok(page.handleInput("E", ui.host));
+	assert.equal(ui.forms[0].draft.content, kept(reply));
+	assert.ok(page.handleInput("j", ui.host) && page.handleInput("j", ui.host) && page.handleInput("\r", ui.host));
+	assert.match(ui.reads[1].text, /\nresponse +49 chars · 2 lines · no session log has it\n\nAssistant response metadata; sha256=\w+; chars=49; lines=2; bytes=49$/);
+});
+
+test("the page reads the session logs in the background, and asks again once they are read", async (t) => {
+	const reply = "Read from the log in the background.";
+	const sessions = sessionLogs(t, { [join("--p--", "s.jsonl")]: `${logLine("assistant", [{ type: "text", text: reply }])}\n` });
+	const root = project(t, { version: 1, entries: [entry("mem_turn", { content: kept(reply) })] });
+	// As the runtime wires them: a scan that ends has the monitor ask again at its next poll.
+	let read = () => {};
+	const monitor: MemoryMonitor = new MemoryMonitor(new Map(), new ResponseIndex({ sessionRoot: sessions, onUpdate: () => { monitor.refresh(); read(); } }));
+	const target = { cwd: root };
+	const scanned = new Promise<void>((resolve) => (read = resolve));
+	monitor.poll(NOW, target, find());
+	assert.deepEqual([monitor.view(target).page?.responsesPending, monitor.view(target).page?.rows[0].response], [true, { chars: reply.length, lines: 1 }]);
+	await scanned;
+	monitor.poll(NOW + 1, target, find());
+	assert.deepEqual([monitor.view(target).page?.responsesPending, monitor.view(target).page?.rows[0].response?.text], [undefined, reply]);
 });

@@ -16,6 +16,7 @@ import { WorkMonitor } from "./jobs/monitor.ts";
 import { changeMemory, type MemoryChange } from "./memory/change.ts";
 import { MemoryMonitor, type MemoryTarget } from "./memory/monitor.ts";
 import type { MemoryRow } from "./memory/query.ts";
+import { ResponseIndex } from "./memory/responses.ts";
 import { hostRows, rowCwd, rowIncarnation, rowLabel, SAMPLE_MS, type SessionRow, Store } from "./model/store.ts";
 import { Network } from "./network.ts";
 import { relayCommand } from "./remote/hosts.ts";
@@ -41,6 +42,8 @@ export class ManagerRuntime {
 	readonly memories: MemoryMonitor;
 	readonly recovery: RecoveryJournal;
 	private interrupted: InterruptedSession[] = [];
+	/** This machine's session logs, read for the text of assistant turns while the memories are viewed. */
+	private readonly responses: ResponseIndex;
 	private readonly dismissals: Dismissals;
 	private readonly sampler: Sampler;
 	private readonly listeners = new Set<() => void>();
@@ -85,7 +88,15 @@ export class ManagerRuntime {
 		);
 		this.network = new Network(this.hub, remotes);
 		this.work = new WorkMonitor({ store: this.store, remotes }, () => this.changed());
-		this.memories = new MemoryMonitor(remotes, () => this.changed());
+		this.responses = new ResponseIndex({
+			sessionRoot: this.sessionRoot,
+			cachePath: join(this.cacheDir, "responses-index.json"),
+			onUpdate: () => {
+				this.memories.refresh();
+				this.changed();
+			},
+		});
+		this.memories = new MemoryMonitor(remotes, this.responses, () => this.changed());
 		this.quota = new QuotaMonitor(join(agent, "multi-login-state.json"), join(agent, "auth.json"));
 		this.usage = new UsageIndex({ sessionRoot: this.sessionRoot, cachePath: join(this.cacheDir, options.cacheName ?? "usage-index.json"), retentionMs: USAGE_RETENTION_MS, onUpdate: () => this.changed() });
 	}
@@ -236,6 +247,7 @@ export class ManagerRuntime {
 		this.hub.close();
 		for (const remote of this.network.remotes.values()) remote.close();
 		this.usage.close();
+		this.responses.close();
 		await this.quota.close();
 	}
 

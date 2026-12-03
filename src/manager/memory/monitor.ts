@@ -3,6 +3,7 @@
 // working session keeps writing them. Nothing is read while no viewer polls.
 import type { RemoteHost } from "../remote/host.ts";
 import { type MemoryPage, type MemoryQuery, queryMemories } from "./query.ts";
+import type { ResponseIndex } from "./responses.ts";
 
 const REFRESH_MS = 5000;
 
@@ -23,6 +24,8 @@ export interface MemoryView {
 
 export class MemoryMonitor {
 	private readonly remotes: ReadonlyMap<string, RemoteHost>;
+	/** This machine's session logs, for the text of its projects' assistant turns; a remote host's relay reads its own. */
+	private readonly responses: ResponseIndex;
 	private readonly onChange: () => void;
 	private project?: string;
 	private question?: string;
@@ -32,8 +35,9 @@ export class MemoryMonitor {
 	/** Questions a remote host has yet to answer. */
 	private readonly asking = new Set<string>();
 
-	constructor(remotes: ReadonlyMap<string, RemoteHost>, onChange: () => void = () => {}) {
+	constructor(remotes: ReadonlyMap<string, RemoteHost>, responses: ResponseIndex, onChange: () => void = () => {}) {
 		this.remotes = remotes;
+		this.responses = responses;
 		this.onChange = onChange;
 	}
 
@@ -43,7 +47,7 @@ export class MemoryMonitor {
 		return { page: this.answer?.page, pending: this.answer?.question !== this.question && this.error === undefined, error: this.error };
 	}
 
-	/** The project's memories were changed: the next poll asks again, whatever was asked last. */
+	/** The project's memories, or the session logs they are shown with, were changed: the next poll asks again, whatever was asked last. */
 	refresh(): void {
 		this.askedAt = 0;
 	}
@@ -71,7 +75,7 @@ export class MemoryMonitor {
 		// An earlier answer stays in view until this one arrives, unless it is of the other kind: a list is not a recall.
 		if (this.answer && this.answer.mode !== query.mode) this.answer = undefined;
 		if (target.host === undefined) {
-			this.apply(target, query, queryMemories(target.cwd, query, now));
+			this.apply(target, query, queryMemories(target.cwd, query, now, this.responses));
 			return;
 		}
 		const remote = this.remotes.get(target.host);

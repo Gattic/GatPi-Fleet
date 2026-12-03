@@ -34,7 +34,7 @@ export function runtimeDir(env: NodeJS.ProcessEnv = process.env): string {
 	return join(tmpdir(), `pi-dash-${process.getuid?.() ?? "user"}`);
 }
 
-/** Derived, disposable data: the usage index. */
+/** Derived, disposable data: the usage index, and where assistant responses are in the session logs. */
 export function cacheDir(env: NodeJS.ProcessEnv = process.env): string {
 	if (WINDOWS) return join(env.LOCALAPPDATA || join(homeDir(env), "AppData", "Local"), "pi-dash", "cache");
 	return join(env.XDG_CACHE_HOME || join(homeDir(env), ".cache"), "pi-dash");
