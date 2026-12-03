@@ -4,6 +4,7 @@
 import { safeLine, safeText } from "../text.ts";
 import { type MemoryEntry, type MemoryType, type ProjectMemory, readMemory } from "./entries.ts";
 import { recall, type RecallFactors, type RecallScope } from "./recall.ts";
+import type { ResponseIndex } from "./responses.ts";
 
 export const MEMORY_SORTS = ["newest", "oldest", "recalled", "used", "confidence", "title"] as const;
 /**
@@ -62,6 +63,11 @@ export interface MemoryRow {
 	/** Recall: the session's score for the prompt, 0–1, and what it weighed. */
 	score?: number;
 	factors?: RecallFactors;
+	/**
+	 * An assistant turn, whose response the harness keeps only as its size and a hash (which `content` holds): the
+	 * response's text as the harness hashed it, when a session log has it, at most MEMORY_CONTENT_LIMIT characters.
+	 */
+	response?: { chars: number; lines: number; text?: string };
 }
 
 export type MemoryFacets = Record<MemoryFacet, { value: string; count: number }[]>;
@@ -81,6 +87,8 @@ export interface MemoryPage {
 	/** Where `rows` starts among the matches. */
 	offset: number;
 	rows: MemoryRow[];
+	/** Session logs are being read for the text of assistant turns that rows lack it for. */
+	responsesPending?: true;
 }
 
 function noFacets(): MemoryFacets {
@@ -95,8 +103,9 @@ function words(values: readonly string[]): string[] {
 	return values.slice(0, MEMORY_WORDS_MAX).map((value) => clip(safeLine(value), MEMORY_WORD_LIMIT)).filter(Boolean);
 }
 
-/** An entry as a row: bounded, and safe to draw. */
-export function memoryRow(entry: MemoryEntry): MemoryRow {
+/** An entry as a row: bounded, and safe to draw. `texts` are assistant turns' texts by hash. */
+export function memoryRow(entry: MemoryEntry, texts?: ReadonlyMap<string, string>): MemoryRow {
+	const text = entry.response && texts?.get(entry.response.sha256);
 	const clipped = entry.title.length > MEMORY_TITLE_LIMIT || entry.content.length > MEMORY_CONTENT_LIMIT || entry.tags.length > MEMORY_WORDS_MAX || entry.tags.some((tag) => tag.length > MEMORY_WORD_LIMIT);
 	return {
 		id: clip(safeLine(entry.id), MEMORY_WORD_LIMIT),
@@ -117,6 +126,7 @@ export function memoryRow(entry: MemoryEntry): MemoryRow {
 		speculative: entry.speculative,
 		expiresAt: entry.expiresAt,
 		...(clipped ? { clipped } : {}),
+		...(entry.response ? { response: { chars: entry.response.chars, lines: entry.response.lines, ...(text === undefined ? {} : { text: clip(safeText(text), MEMORY_CONTENT_LIMIT) }) } } : {}),
 	};
 }
 
@@ -130,9 +140,11 @@ function needles(text: string): string[] {
 	return text.toLowerCase().split(/\s+/).filter(Boolean);
 }
 
-function contains(entry: MemoryEntry, wanted: readonly string[]): boolean {
+/** An assistant turn is found by its response's text, when there is one. */
+function contains(entry: MemoryEntry, wanted: readonly string[], texts: ReadonlyMap<string, string>): boolean {
 	if (!wanted.length) return true;
-	const haystack = `${entry.title}\n${entry.content}\n${entry.tags.join(" ")}\n${entry.paths.join(" ")}\n${entry.symbols.join(" ")}\n${entry.id}\n${entry.source}`.toLowerCase();
+	const text = (entry.response && texts.get(entry.response.sha256)) ?? entry.content;
+	const haystack = `${entry.title}\n${text}\n${entry.tags.join(" ")}\n${entry.paths.join(" ")}\n${entry.symbols.join(" ")}\n${entry.id}\n${entry.source}`.toLowerCase();
 	return wanted.every((word) => haystack.includes(word));
 }
 
@@ -158,12 +170,12 @@ function sorted(entries: MemoryEntry[], sort: MemorySort): MemoryEntry[] {
 	}
 }
 
-function find(entries: readonly MemoryEntry[], query: Extract<MemoryQuery, { mode: "find" }>): Pick<MemoryPage, "matched" | "facets" | "offset" | "rows"> {
+function find(entries: readonly MemoryEntry[], query: Extract<MemoryQuery, { mode: "find" }>, texts: ReadonlyMap<string, string>): Pick<MemoryPage, "matched" | "facets" | "offset" | "rows"> {
 	const wanted = needles(query.text);
 	const matched: MemoryEntry[] = [];
 	const counts: Record<MemoryFacet, Map<string, number>> = { type: new Map(), verification: new Map(), source: new Map(), tag: new Map() };
 	for (const entry of entries) {
-		if (!contains(entry, wanted)) continue;
+		if (!contains(entry, wanted, texts)) continue;
 		const failed = MEMORY_FACETS.filter((facet) => query.filters[facet] !== undefined && !facetValues(entry, facet).includes(query.filters[facet]!));
 		if (!failed.length) matched.push(entry);
 		// A facet lists what choosing another of its values would find: the entries that match everything else.
@@ -181,7 +193,7 @@ function find(entries: readonly MemoryEntry[], query: Extract<MemoryQuery, { mod
 	}
 	const offset = Number.isSafeInteger(query.offset) && query.offset > 0 ? query.offset : 0;
 	const limit = Number.isSafeInteger(query.limit) ? Math.max(1, Math.min(MEMORY_WINDOW_MAX, query.limit)) : MEMORY_WINDOW_MAX;
-	return { matched: matched.length, facets, offset, rows: sorted(matched, query.sort).slice(offset, offset + limit).map(memoryRow) };
+	return { matched: matched.length, facets, offset, rows: sorted(matched, query.sort).slice(offset, offset + limit).map((entry) => memoryRow(entry, texts)) };
 }
 
 /** A recall's scores decay over days: one made within this long of the last still stands. */
@@ -189,12 +201,18 @@ const RECALL_FRESH_MS = 60_000;
 
 /**
  * The last answer about a memory as it was read: a viewer asks the same question every few seconds,
- * and the answer changes only when the harness rewrites the file, which is then read as another memory.
+ * and the answer changes only when the harness rewrites the file, which is then read as another memory,
+ * or when the session logs were read for the text of its assistant turns.
  */
 const answers = new WeakMap<ProjectMemory, { question: string; page: MemoryPage }>();
 
-/** What `query` finds or recalls among the memories of project `cwd`, as of `now`. The page is shared between callers and is not theirs to change. */
-export function queryMemories(cwd: string, query: MemoryQuery, now: number): MemoryPage {
+const NO_TEXTS: ReadonlyMap<string, string> = new Map();
+
+/**
+ * What `query` finds or recalls among the memories of project `cwd`, as of `now`, with the text of its assistant
+ * turns from the session logs `responses` reads, if given. The page is shared between callers and is not theirs to change.
+ */
+export function queryMemories(cwd: string, query: MemoryQuery, now: number, responses?: ResponseIndex): MemoryPage {
 	const nothing = { total: 0, skipped: 0, matched: 0, facets: noFacets(), offset: 0, rows: [] };
 	let memory: ProjectMemory | undefined;
 	try {
@@ -203,15 +221,16 @@ export function queryMemories(cwd: string, query: MemoryQuery, now: number): Mem
 		return { ...nothing, error: (error as Error).message };
 	}
 	if (!memory) return nothing;
-	const question = `${JSON.stringify(query)}${query.mode === "recall" ? Math.floor(now / RECALL_FRESH_MS) : ""}`;
+	const question = `${JSON.stringify(query)}${query.mode === "recall" ? Math.floor(now / RECALL_FRESH_MS) : ""}\0${responses ? responses.revision : ""}`;
 	const last = answers.get(memory);
 	if (last?.question === question) return last.page;
-	const counts = { savedAt: memory.savedAt, total: memory.entries.length + memory.skipped, skipped: memory.skipped };
+	const { texts, pending } = responses && memory.entries.some((entry) => entry.response) ? responses.texts(memory.entries) : { texts: NO_TEXTS, pending: false };
+	const counts = { savedAt: memory.savedAt, total: memory.entries.length + memory.skipped, skipped: memory.skipped, ...(pending ? { responsesPending: true as const } : {}) };
 	let page: MemoryPage;
-	if (query.mode === "find") page = { ...counts, ...find(memory.entries, query) };
+	if (query.mode === "find") page = { ...counts, ...find(memory.entries, query, texts) };
 	else {
 		const { recalled, candidates } = recall(memory.entries, query.text, query.scope, now);
-		page = { ...counts, matched: candidates, facets: noFacets(), offset: 0, rows: recalled.map(({ entry, score, factors }) => ({ ...memoryRow(entry), score, factors })) };
+		page = { ...counts, matched: candidates, facets: noFacets(), offset: 0, rows: recalled.map(({ entry, score, factors }) => ({ ...memoryRow(entry, texts), score, factors })) };
 	}
 	answers.set(memory, { question, page });
 	return page;

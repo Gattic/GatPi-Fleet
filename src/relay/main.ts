@@ -20,6 +20,7 @@ import { openProjects } from "../manager/jobs/monitor.ts";
 import { workLog, workRecords } from "../manager/jobs/records.ts";
 import { changeMemory } from "../manager/memory/change.ts";
 import { queryMemories } from "../manager/memory/query.ts";
+import { ResponseIndex } from "../manager/memory/responses.ts";
 import { openCwds, rowCwd, rowIncarnation, Store } from "../manager/model/store.ts";
 import { agentDir, RecoveryJournal } from "../manager/recovery.ts";
 import type { IndexUpdate } from "../manager/usage/types.ts";
@@ -85,6 +86,8 @@ function serve(): void {
 			});
 		},
 	});
+	// This host's session logs, read for the text of assistant turns while a dashboard views a project's memories here.
+	const responses = new ResponseIndex({ sessionRoot, cachePath: join(cacheDir(), "responses-index-relay.json") });
 	const sampler = createProcSampler();
 	sampler.start?.();
 	const gpu = new GpuMonitor();
@@ -161,7 +164,7 @@ function serve(): void {
 		memories: ({ cwd, query }) => {
 			// A relay reads the memory of a project pi has run in on this host, and of nothing else.
 			if (typeof cwd !== "string" || !isProject(sessionRoot, cwd, openCwds(store.ordered()))) throw new Error("pi has not run in this project on this host");
-			return queryMemories(cwd, query, Date.now());
+			return queryMemories(cwd, query, Date.now(), responses);
 		},
 		changeMemory: ({ cwd, change }) => {
 			// Controller snapshots can lag: the sessions open in the project are looked for again here, where the change is made.
@@ -195,6 +198,7 @@ function serve(): void {
 		sampler.close();
 		hub.close();
 		usage.close();
+		responses.close();
 		for (const file of peeks) {
 			try {
 				unlinkSync(file);

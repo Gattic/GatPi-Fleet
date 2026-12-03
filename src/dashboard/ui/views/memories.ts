@@ -1,7 +1,8 @@
 // The memories page: what GatPi-Harness remembers about the selected session's project. A list to
 // search, filter and sort, with the memory under the cursor in full; recall, the memories a pi
 // session would bring back for a prompt, ranked as the session ranks them; and a memory added,
-// rewritten or removed by hand. The text is a session's or a person's and is drawn as plain text.
+// rewritten or removed by hand. The text is a session's or a person's and is drawn as plain text; an
+// assistant turn, of which the harness keeps only a hash, shows its response from the session's log.
 import { Key, matchesKey, type SelectItem, type TuiMouseEvent, visibleWidth } from "@earendil-works/pi-tui";
 import { type MemoryChange, type MemoryDraft, memoryChangeBlocked, NEW_MEMORY } from "../../../manager/memory/change.ts";
 import type { MemoryTarget, MemoryView } from "../../../manager/memory/monitor.ts";
@@ -84,6 +85,26 @@ function verificationText(value: string): string {
 	}
 }
 
+/** An assistant turn whose text no session log read has: what the harness keeps of it, and whether the logs are still being read. */
+function responseLabel(response: NonNullable<MemoryRow["response"]>, pending: boolean): string {
+	return `${responseSize(response)} · ${missingText(pending)}`;
+}
+
+function responseSize(response: NonNullable<MemoryRow["response"]>): string {
+	return `${count(response.chars)} chars · ${count(response.lines)} ${response.lines === 1 ? "line" : "lines"}`;
+}
+
+function missingText(pending: boolean): string {
+	return pending ? "reading session logs…" : "no session log has it";
+}
+
+/** The text a row shows: what the entry says, or an assistant turn's response; `missing` when only what the harness keeps of the response can be said. */
+function rowText(row: MemoryRow, pending: boolean): { text: string; missing: boolean } {
+	if (!row.response) return { text: row.content, missing: false };
+	if (row.response.text !== undefined) return { text: row.response.text, missing: false };
+	return { text: responseLabel(row.response, pending), missing: true };
+}
+
 /** The factors of a recall score in the order the session weighs them, and the penalties that applied. */
 function factorParts(row: MemoryRow): [string, string][] {
 	const factors = row.factors;
@@ -97,8 +118,8 @@ function factorParts(row: MemoryRow): [string, string][] {
 	return parts;
 }
 
-/** A memory in full as plain text, for the full-screen reader. */
-export function memoryText(row: MemoryRow, now: number): string {
+/** A memory in full as plain text, for the full-screen reader. `pending`: session logs are being read for assistant turns' texts. */
+export function memoryText(row: MemoryRow, now: number, pending: boolean): string {
 	const stamp = (at: number) => `${ago(at, now)} (${new Date(at).toISOString()})`;
 	const lines = [
 		row.title,
@@ -114,11 +135,13 @@ export function memoryText(row: MemoryRow, now: number): string {
 	if (row.paths.length) lines.push(`paths         ${row.paths.join("  ")}`);
 	if (row.symbols.length) lines.push(`symbols       ${row.symbols.join("  ")}`);
 	if (row.score !== undefined) lines.push(`recall score  ${row.score.toFixed(3)}  (${factorParts(row).map(([name, value]) => `${name} ${value}`).join(" · ")})`);
-	return [...lines, "", row.content].join("\n");
+	// Below: the response's text, or what the harness keeps of it.
+	if (row.response) lines.push(`response      ${responseSize(row.response)} · ${row.response.text === undefined ? missingText(pending) : "the text below is from its session log"}`);
+	return [...lines, "", row.response?.text ?? row.content].join("\n");
 }
 
 /** The memory under the cursor in `rows` lines: when and where it comes from, how a recall scored it, and its text. */
-function inspector(row: MemoryRow, now: number, width: number, rows: number): string[] {
+function inspector(row: MemoryRow, now: number, width: number, rows: number, pending: boolean): string[] {
 	const separator = theme.dim(" · ");
 	const title = [theme.bold(theme.text(row.title)), theme.dim(row.id), theme.text(row.type), verificationText(row.verification)].join(separator);
 	const when = [
@@ -129,6 +152,7 @@ function inspector(row: MemoryRow, now: number, width: number, rows: number): st
 	].filter(Boolean);
 	const from = [
 		theme.text(row.source),
+		row.response?.text === undefined ? "" : theme.dim("text from its session log"),
 		`${theme.dim("confidence")} ${theme.text(row.confidence.toFixed(2))}`,
 		`${theme.dim("architecture")} ${theme.text(row.architectureWeight.toFixed(2))}`,
 		row.speculative ? theme.waiting("speculative") : "",
@@ -137,7 +161,8 @@ function inspector(row: MemoryRow, now: number, width: number, rows: number): st
 	if (row.tags.length) lines.push(fit(`${field("TAGS")}${theme.text(row.tags.join("  "))}`, width));
 	if (row.paths.length || row.symbols.length) lines.push(fit(`${field("PATHS")}${theme.text([...row.paths, ...row.symbols].join("  "))}`, width));
 	if (row.score !== undefined) lines.push(fit(`${field("SCORE")}${theme.bold(theme.text(row.score.toFixed(3)))}   ${factorParts(row).map(([name, value]) => `${theme.dim(name)} ${theme.text(value)}`).join(separator)}`, width));
-	const text = plainLines(row.content, Math.max(1, width - FIELD_WIDTH - 1));
+	const shown = rowText(row, pending);
+	const text = shown.missing ? [theme.dim(shown.text)] : plainLines(shown.text, Math.max(1, width - FIELD_WIDTH - 1));
 	lines.push(fit(`${field("TEXT")}${text[0] || theme.dim("empty")}`, width));
 	const room = rows - lines.length;
 	const rest = text.slice(1);
@@ -152,7 +177,7 @@ function inspectorRows(page: MemoryPage, width: number): number {
 	let most = 0;
 	for (const row of page.rows) {
 		let rows = 3 + Number(row.tags.length > 0) + Number(row.paths.length + row.symbols.length > 0) + Number(row.score !== undefined);
-		for (const line of row.content.split("\n")) rows += Math.max(1, Math.ceil(line.length / textWidth));
+		for (const line of rowText(row, false).text.split("\n")) rows += Math.max(1, Math.ceil(line.length / textWidth));
 		most = Math.max(most, rows);
 	}
 	return most;
@@ -175,6 +200,7 @@ function summaryLine(session: SessionRow | undefined, target: MemoryTarget | und
 	// A or E says which session stands in the way, and how to change that.
 	if (readOnly) counts.push(theme.waiting("read-only"));
 	if (view.pending) counts.push(theme.dim("reading…"));
+	else if (page?.responsesPending) counts.push(theme.dim("reading session logs…"));
 	if (view.error && page) counts.push(theme.waiting(view.error));
 	const left = ` ${theme.bold(theme.text("Memories"))}  ${project}${counts.length ? `   ${counts.filter(Boolean).join(separator)}` : ""}${position ? theme.dim(`   ${position}`) : ""}`;
 	// Every order is named where there is room for them beside the counts; otherwise the one in force.
@@ -284,12 +310,15 @@ export function renderMemories(ctx: ViewContext, width: number, height: number, 
 		);
 		if (wide) cells.push(fit(verificationText(row.verification), VERIFICATION_WIDTH));
 		if (widest) cells.push(fit(theme.muted(row.source), sourceWidth));
-		if (textWidth) cells.push(fit(theme.muted(oneLine(row.content.slice(0, 400))), textWidth));
+		if (textWidth) {
+			const shown = rowText(row, page.responsesPending === true);
+			cells.push(fit(shown.missing ? theme.dim(shown.text) : theme.muted(oneLine(shown.text.slice(0, 400))), textWidth));
+		}
 		const line = `${selected ? theme.accent("▌") : " "} ${cells.join(" ")}`;
 		lines.push(selected ? background(line, width, theme.selected) : fit(line, width));
 	}
 	const current = page.rows[state.cursor.index - page.offset];
-	if (inspect && current) lines.push(...inspector(current, ctx.now, width, inspect));
+	if (inspect && current) lines.push(...inspector(current, ctx.now, width, inspect, page.responsesPending === true));
 	return lines.slice(0, Math.max(0, height - 1));
 }
 
@@ -388,7 +417,7 @@ export class MemoriesPage implements Page {
 			const current = page?.rows[state.cursor.index - page.offset];
 			if (!current) host.notify("No memory under the cursor", true);
 			else {
-				const text = memoryText(current, Date.now());
+				const text = memoryText(current, Date.now(), page?.responsesPending === true);
 				host.read(`memory · ${current.title} · ${current.id}`, () => text);
 			}
 		} else return false;

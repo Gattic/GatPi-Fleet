@@ -20,6 +20,7 @@ import type { ViewContext } from "../src/dashboard/ui/views/shared.ts";
 import { renderUsage } from "../src/dashboard/ui/views/usage.ts";
 import { WorkMonitor } from "../src/manager/jobs/monitor.ts";
 import { MemoryMonitor } from "../src/manager/memory/monitor.ts";
+import { ResponseIndex } from "../src/manager/memory/responses.ts";
 import { RemoteHost } from "../src/manager/remote/host.ts";
 import { UsageIndex } from "../src/manager/usage/usage-index.ts";
 import { type AskRun, emptyUsage, type SessionState } from "../src/protocol/index.ts";
@@ -102,7 +103,7 @@ function context(): ViewContext {
 	quota.providers = ["anthropic"];
 	quota.cooldowns = [];
 	const remotes = new Map<string, RemoteHost>();
-	return { store, remotes, usage, windows: new ContextWindows(), quota, gpu: new GpuMonitor(), work: new WorkMonitor({ store, remotes }), memories: new MemoryMonitor(remotes), localName: "local", localMachine: machineInfo(), now: Date.now(), spinner: "⠹", selected: store.ordered()[0] };
+	return { store, remotes, usage, windows: new ContextWindows(), quota, gpu: new GpuMonitor(), work: new WorkMonitor({ store, remotes }), memories: new MemoryMonitor(remotes, new ResponseIndex({ sessionRoot: "" })), localName: "local", localMachine: machineInfo(), now: Date.now(), spinner: "⠹", selected: store.ordered()[0] };
 }
 
 test("views fit the terminal at 80, 100 and 140 columns and show each state", () => {

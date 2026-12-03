@@ -13,6 +13,7 @@ import { QuotaMonitor } from "../src/manager/collectors/quota.ts";
 import { WorkMonitor } from "../src/manager/jobs/monitor.ts";
 import { changeMemory } from "../src/manager/memory/change.ts";
 import { MemoryMonitor } from "../src/manager/memory/monitor.ts";
+import { ResponseIndex } from "../src/manager/memory/responses.ts";
 import { SessionMemory } from "./fixtures/memory-service.ts";
 import { Series } from "../src/manager/model/series.ts";
 import { type SessionRow, Store } from "../src/manager/model/store.ts";
@@ -136,7 +137,7 @@ function harness(sessionRoot: string, advisor?: HermesAdvisorClient, git: GitSer
 		gpu: new GpuMonitor(),
 		machine: LOCAL_MACHINE,
 		work: new WorkMonitor({ store, remotes }),
-		memories: new MemoryMonitor(remotes),
+		memories: new MemoryMonitor(remotes, new ResponseIndex({ sessionRoot })),
 		// As the runtime changes them: through the memory service of each session open in the project, for which a harness stand-in answers.
 		changeMemory: (target, change) => changeMemory(target.cwd, change, Date.now(), store.ordered(), async (_row, command) => {
 			if (command.kind !== "memory") throw new Error(`unexpected ${command.kind}`);

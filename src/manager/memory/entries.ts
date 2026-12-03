@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { type ResponseMetadata, responseMetadata } from "./responses.ts";
 
 export const MEMORY_TYPES = ["episodic", "semantic", "procedural", "strategic"] as const;
 export type MemoryType = (typeof MEMORY_TYPES)[number];
@@ -36,6 +37,8 @@ export interface MemoryEntry {
 	/** 0–1: how much it says about the project's architecture. */
 	architectureWeight: number;
 	speculative: boolean;
+	/** An assistant turn: the harness keeps of its response only what `content` says, its size and hash. */
+	response?: ResponseMetadata;
 }
 
 export interface ProjectMemory {
@@ -81,6 +84,7 @@ export function parseEntry(value: unknown): MemoryEntry | undefined {
 	const [tags, symbols, paths] = [strings(value.tags), strings(value.symbols), strings(value.paths)];
 	if (!tags || !symbols || !paths) return undefined;
 	const source = isRecord(value.provenance) ? value.provenance.source : undefined;
+	const response = responseMetadata(content);
 	return {
 		id, type, content, tags, symbols, paths, verification, createdAt, updatedAt, lastAccessedAt, usageFrequency,
 		title: title || (typeof value.kind === "string" && value.kind ? value.kind : type),
@@ -90,6 +94,7 @@ export function parseEntry(value: unknown): MemoryEntry | undefined {
 		source: typeof source === "string" && source ? source : "unknown",
 		architectureWeight: clamp01(architectureWeight),
 		speculative: value.speculative === true,
+		...(response ? { response } : {}),
 	};
 }
 

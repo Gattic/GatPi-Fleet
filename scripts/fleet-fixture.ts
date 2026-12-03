@@ -1,6 +1,7 @@
 // A synthetic fleet for render tests, the render benchmark and the README screenshots: nine sessions
 // on ten machines (some with a GPU, one offline), six quota accounts, a 300-entry roadmap, twenty
 // tool runs and background work. Everything is relative to `now`, so a fixed clock gives fixed frames.
+import { createHash } from "node:crypto";
 import { GpuMonitor } from "../src/manager/collectors/gpu.ts";
 import type { MachineInfo } from "../src/manager/collectors/machine.ts";
 import { QuotaMonitor } from "../src/manager/collectors/quota.ts";
@@ -10,6 +11,7 @@ import { WorkMonitor } from "../src/manager/jobs/monitor.ts";
 import type { WorkRecord } from "../src/manager/jobs/records.ts";
 import { MemoryMonitor } from "../src/manager/memory/monitor.ts";
 import { MEMORY_FACETS, type MemoryPage, type MemoryRow } from "../src/manager/memory/query.ts";
+import { ResponseIndex } from "../src/manager/memory/responses.ts";
 import { type SessionRow, Store } from "../src/manager/model/store.ts";
 import { RemoteHost } from "../src/manager/remote/host.ts";
 import type { FileUsage } from "../src/manager/usage/types.ts";
@@ -178,12 +180,24 @@ export function memoryPage(now: number): MemoryPage {
 	add("procedural", "Release checklist", "Tag only from main. Run the conformance suite on all three targets, regenerate the specification PDF, then publish the tarball and its checksums.", 9 * 24 * 60, { tags: ["workflow"], source: "user", confidence: 0.85, verification: "corroborated", recalls: 11, recalledAt: now - 2 * 24 * 60 * MINUTE });
 	add("semantic", "Planned: incremental compilation", "Module interfaces may be cached by content hash so unchanged modules are not re-checked. Not designed yet.", 6 * 24 * 60, { tags: ["architecture"], source: "pi-input", confidence: 0.4, verification: "speculative", speculative: true, architectureWeight: 0.75 });
 	const files = ["src/runtime/bigdecimal.cpp", "src/sema/moves.cpp", "tests/runtime/decimal_text.cpp", "src/runtime/scope.cpp", "docs/spec/ownership.md", "src/codegen/dtor.cpp"];
+	const replies = [
+		"BigDecimal now formats through one routine, and parsing its output gives back the same value, trailing zeros included. Next: the ASan run.",
+		"The double destroy is in Scope::unwind: it still visits a field after a move. Sema now marks moved-from fields, and unwind skips them.",
+		"Added dtor.early_return and dtor.moved_field as regression tests first; both fail on main with exit 139, as the report says.",
+		"ctest --preset asan passes 212 of 212. No leaks and no use-after-move reports; the decimal round-trip cases are among them.",
+		"Updated docs/spec/ownership.md: a moved-from value is unusable and is not destroyed again. The examples compile as written.",
+	];
 	for (let index = 0; index < 55; index++) {
 		const minutes = 36 + index * 47;
 		if (index % 3 === 0) {
 			const file = files[(index / 3) % files.length];
 			add("episodic", `File changed: ${file}`, `${file} changed: +${12 + (index % 7) * 9} -${3 + (index % 5) * 4} lines. Anchors re-resolved; the edit applied cleanly.`, minutes, { tags: ["file-change"], paths: [file], source: "anchoring-adapter", confidence: 0.6, verification: "corroborated" });
-		} else add("episodic", "Assistant turn", `[Assistant response: ${1200 + index * 173} chars, sha256:${(0x9e3779b9 * (index + 1)).toString(16).slice(0, 12)}]`, minutes, { tags: ["assistant-turn"], recalls: index % 4 === 1 ? 1 : 0, recalledAt: index % 4 === 1 ? now - (minutes - 1) * MINUTE : undefined });
+		} else {
+			// The harness keeps a turn's hash; its text comes from the session log, except for the oldest turns, whose log is gone.
+			const text = replies[index % replies.length];
+			const kept = `Assistant response metadata; sha256=${createHash("sha256").update(text).digest("hex")}; chars=${text.length}; lines=1; bytes=${Buffer.byteLength(text)}`;
+			add("episodic", "Assistant turn", kept, minutes, { tags: ["assistant-turn"], recalls: index % 4 === 1 ? 1 : 0, recalledAt: index % 4 === 1 ? now - (minutes - 1) * MINUTE : undefined, response: { chars: text.length, lines: 1, ...(index < 50 ? { text } : {}) } });
+		}
 	}
 	rows.sort((a, b) => b.updatedAt - a.updatedAt);
 	const facets: MemoryPage["facets"] = { type: [], verification: [], source: [], tag: [] };
@@ -325,7 +339,8 @@ export function fleet(now: number = FLEET_NOW): Fleet {
 	const work = new WorkMonitor({ store, remotes });
 	work.apply("bigbox03", ["/home/rob/dev/GatticLang", "/home/rob/dev/mell"], workRecords(now));
 	work.apply(undefined, ["/home/rob/dev/HavenCity"], [{ kind: "job", id: "job-hlodbake-0a1b", cwd: "/home/rob/dev/HavenCity", name: "hlod-bake", detail: "./tools/bake.sh cells 0-128", startedAt: now - 95 * MINUTE, finishedAt: now - 54 * MINUTE, outcome: "succeeded", exitCode: 0, peakRss: 3.2 * GIB, rssLimit: 6 * GIB }]);
-	const memories = new MemoryMonitor(remotes);
+	// This machine has no session logs to read assistant turns from: the memories shown are a remote host's.
+	const memories = new MemoryMonitor(remotes, new ResponseIndex({ sessionRoot: "/nonexistent/pi-dash-fixture/sessions" }));
 	memories.apply({ host: "bigbox03", cwd: "/home/rob/dev/GatticLang" }, memoryQuery(memoriesState()), memoryPage(now));
 	return { store, remotes, usage: usageIndex(now, next), windows: new ContextWindows(), quota: quotas(now), gpu, work, memories, localName: "desk", localMachine: { os: "Fedora Linux 43 (Workstation Edition)", kernel: "Linux 6.17.9-300.fc43.x86_64", arch: "x86_64", cpu: "Intel(R) Core(TM) i7-10510U CPU @ 1.80GHz", bootedAt: now - 37 * HOUR }, now, spinner: "⠹", selected: store.rows.get("bigbox03:301")! };
 }

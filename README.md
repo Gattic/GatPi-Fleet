@@ -64,7 +64,9 @@ troubleshooting. This README remains the reference for current commands and beha
   scopes and cumulative composition, with a per-session breakdown card in session detail's **Activity** tab.
 - **Memories**: what GatPi-Harness remembers about a project, as a list to read, search by text,
   filter (by type, verification, source or tag) and sort (newest, oldest, last recalled, most
-  recalled, confidence, title), with each memory in full. **Recall** shows the memories a pi session
+  recalled, confidence, title), with each memory in full. GatPi-Harness keeps an assistant turn only
+  as a hash of the response; the terminal page shows the response itself, read from the pi session
+  log that has it, and finds the turn by its words (a turn whose log is gone shows its size). **Recall** shows the memories a pi session
   would bring back for a prompt, ranked and scored exactly as the session ranks them: either what a
   prompt recalls when a turn starts, or what `/cognitive-memory` lists. The **memories page** (`y`)
   shows the selected session's project; in Android, **Memories** on any project in Projects opens
@@ -241,7 +243,7 @@ Run `pi-dash` in a plain terminal tab (not inside screen). Sessions are discover
 | `u` | usage view (`t` / `w` / `m`: today, 7 days, 30 days; `$`: cost or tokens) |
 | `K` | context view: per-session measured context, window, fill, headroom, growth and composition, and a closer look at the session under the cursor; `f` cycles `open` / `today` / `30d`, `↑↓` session, `⏎` opens its detail, `Esc` back |
 | `J` | jobs page, read-only: `bg_run` jobs and subagents of every session, running and ended, with age, CPU, memory against peak and limit, and exit code; `↑↓` job, `⏎` its log full screen, `→` its session, `1`–`9` a session's work, `f` filter (running, recent, failed, all), `Esc` back |
-| `y` | memories page: what GatPi-Harness remembers about the selected session's project (`1`–`9` change the session, and so the project). `↑↓` memory, with its text and details below the list; `⏎` reads it full screen; `/` finds by text (every word has to occur in its title, text, tags, paths, symbols, id or source; an empty text lists everything); `f` filters by type, verification, source or tag, each value with the number of memories it would list; `t` sorts: newest, oldest, last recalled, most recalled, confidence, title. `l` recalls: type a prompt to list the twelve memories a pi session would recall for it, with the session's score and what it weighed; `f` then switches between what a turn recalls and what `/cognitive-memory` lists, and `Esc` returns to the list. `A` adds a memory, `E` edits the one under the cursor and `D` removes it after asking. The form has the memory's kind, title, text, tags, how well founded it is and its confidence: `Tab` and `Shift+Tab` move between them, `←→` choose a kind, `⏎` is a new line in the text, `Ctrl+S` saves and `Esc` leaves without saving; what is refused (an empty title, a text another memory of the kind already has, a memory that changed meanwhile) is said in the form, which keeps what was typed. The summary line says `read-only` while an open session of the project would overwrite a change, and the keys then say which |
+| `y` | memories page: what GatPi-Harness remembers about the selected session's project (`1`–`9` change the session, and so the project). `↑↓` memory, with its text and details below the list; `⏎` reads it full screen; `/` finds by text (every word has to occur in its title, text, tags, paths, symbols, id or source, an assistant turn's text being its response's; an empty text lists everything); `f` filters by type, verification, source or tag, each value with the number of memories it would list; `t` sorts: newest, oldest, last recalled, most recalled, confidence, title. `l` recalls: type a prompt to list the twelve memories a pi session would recall for it, with the session's score and what it weighed; `f` then switches between what a turn recalls and what `/cognitive-memory` lists, and `Esc` returns to the list. `A` adds a memory, `E` edits the one under the cursor and `D` removes it after asking. The form has the memory's kind, title, text, tags, how well founded it is and its confidence: `Tab` and `Shift+Tab` move between them, `←→` choose a kind, `⏎` is a new line in the text, `Ctrl+S` saves and `Esc` leaves without saving; what is refused (an empty title, a text another memory of the kind already has, a memory that changed meanwhile) is said in the form, which keeps what was typed. The summary line says `read-only` while an open session of the project would overwrite a change, and the keys then say which |
 | `?` | help and legend |
 | `q` | quit (sessions keep running) |
 
@@ -401,8 +403,8 @@ when its relay greets (relay v11), so hosts installed before that need `pi-dash-
 pi-dash reconnects on its own, backing off up to a minute. While a host is unreachable its bridged
 sessions show `… reconnecting`. The jobs page reads each host's job and subagent records through
 its relay, and the memories page reads and changes a remote project's memories there (relay v10),
-so hosts installed before it need `pi-dash-host add HOST` once; that does not touch their running
-pi sessions.
+with its assistant turns' text from that host's session logs (relay v13), so hosts installed before
+it need `pi-dash-host add HOST` once; that does not touch their running pi sessions.
 
 A host's relay runs as you on that host, like its bridges. pi-dash still treats what it sends as
 another machine's: text is shown without terminal control sequences, and a relay that sends
@@ -493,6 +495,25 @@ remote host: bridges, /proc, screen, git ── pi-dash-relay ══ ssh stdio �
   into a turn's context. A recall asked again within a minute is not recomputed; the scores decay
   over days. Unlike a session's recall, nothing is written. The page asks again every five seconds
   while it is open, and nothing is read while it is not.
+- GatPi-Harness keeps no response text in a project's memory: an `Assistant turn` holds only
+  `Assistant response metadata; sha256=…; chars=…; lines=…; bytes=…` of the response. The text it
+  hashed (the assistant message's text blocks, one to a line, without thinking or tool calls, cut
+  after 1,800 characters with an ellipsis) is still in the session's log, so pi-dash hashes the
+  assistant messages of every pi session log of the machine the same way and keeps where each one
+  is (`src/manager/memory/responses.ts`). A turn's text is read from its log when the page shows or
+  searches the turn; it is checked against the hash, and it is never written: the memory keeps its
+  hash, an edit (`E`) starts from what the memory keeps, and the index's cache holds hashes and
+  places in logs. The logs are read when a turn is looked for that the index does not know: a few
+  milliseconds at a time, and only what was written since the last read (the first read of about
+  10 GB of logs takes about 20 s, and the page says `reading session logs…` meanwhile; a later one
+  tens of milliseconds). All the machine's logs are read, not only the project's directory, because
+  a project that moved has its earlier turns in the directory of its old path. A turn no log has
+  (its session was deleted) shows its size, `no session log has it`. A remote project's turns are
+  read from its host's logs by its relay. The phone shows what the memory keeps.
+  `node scripts/memory-responses.ts [--samples N] <project>...` reads every log afresh and reports,
+  per project, how many turns it recovers, from which session directories, the turns it does not
+  find by day, and a few recovered texts, each checked against the size the harness kept and found
+  again by searching its words.
 - A memory is added, edited or removed (`src/manager/memory/change.ts`) on the machine that has
   the project. The change is checked there against the store as it is at that moment: a title and
   a text within the lengths pi-dash shows, tags of one word, no second memory of the kind with the
@@ -533,7 +554,9 @@ remote host: bridges, /proc, screen, git ── pi-dash-relay ══ ssh stdio �
 Files written: shared Anthropic usage readings and polling deadlines in `~/.pi/agent/pi-dash/quota/`
 (private state/lock files per account, no credentials; see [Account quotas](docs/QUOTAS.md)),
 the usage index cache at `~/.cache/pi-dash/usage-index.json` (derived, keeps
-30 days, about 200 KB; remote hosts keep their own as `usage-index-relay.json`), Hermes advisor feedback at
+30 days, about 200 KB; remote hosts keep their own as `usage-index-relay.json`), where assistant responses
+are in the session logs at `~/.cache/pi-dash/responses-index.json` (derived: hashes and places, about 3 MB
+for 10 GB of logs; `responses-index-relay.json` on remote hosts), Hermes advisor feedback at
 `~/.cache/pi-dash/hermes-advisor-events.jsonl`, and short-lived peek captures and sockets in
 `$XDG_RUNTIME_DIR/pi-dash/` (on remote hosts too; the relay removes its captures when it ends).
 Dismissed sessions are empty files in `$XDG_RUNTIME_DIR/pi-dash/dismissed/` on the host that ran
