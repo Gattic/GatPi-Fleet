@@ -32,6 +32,7 @@
     "new": null,
     "restart": "Restart requires a saved conversation",
     "suggest": null,
+    "suggestionModel": null,
     "dismiss": "Only exited sessions can be dismissed",
     "approval": null,
     "question": "No question is pending",

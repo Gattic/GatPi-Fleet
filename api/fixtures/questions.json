@@ -32,6 +32,7 @@
     "new": "Reload, new session and restart only while idle",
     "restart": "Reload, new session and restart only while idle",
     "suggest": "Request a prompt suggestion only while idle",
+    "suggestionModel": null,
     "dismiss": "Only exited sessions can be dismissed",
     "approval": "No approval is pending",
     "question": null,

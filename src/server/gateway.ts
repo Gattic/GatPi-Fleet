@@ -146,7 +146,7 @@ export class Gateway {
 		const path = url.pathname;
 		if (req.method === "GET") {
 			let result: unknown;
-			if (path === "/api/v1/info") result = { version: API_VERSION, epoch: this.epoch, label: this.config.label, capabilities: ["sessions", "commands", "launch", "usage", "git", "context", "memories", "memory-changes", "tree", "g1-display"] };
+			if (path === "/api/v1/info") result = { version: API_VERSION, epoch: this.epoch, label: this.config.label, capabilities: ["sessions", "commands", "launch", "usage", "git", "context", "memories", "memory-changes", "tree", "suggestion-model", "g1-display"] };
 			else if (path === "/api/v1/sessions") result = { sessions: this.sessions.overview() };
 			else if (path === "/api/v1/context") result = contextReport(this.sessions.runtime);
 			else if (/^\/api\/v1\/sessions\/[a-f0-9]{32}\/git$/.test(path)) result = { epoch: this.epoch, ...await this.git.menu(path.split("/")[4]) };
@@ -154,6 +154,7 @@ export class Gateway {
 			else if (/^\/api\/v1\/sessions\/[a-f0-9]{32}\/git\/status$/.test(path)) result = await this.git.status(path.split("/")[4]);
 			else if (TREE_PATH.test(path)) { this.question(device.id); result = await this.sessions.tree(path.split("/")[4], path.split("/")[6] as TreeFilter); }
 			else if (TREE_ENTRY_PATH.test(path)) { this.question(device.id); result = await this.sessions.treeEntry(path.split("/")[4], path.split("/")[7]); }
+			else if (/^\/api\/v1\/sessions\/[a-f0-9]{32}\/suggestion-model$/.test(path)) { this.question(device.id); result = await this.sessions.suggestionModel(path.split("/")[4]); }
 			else if (path === "/api/v1/usage") result = usageReport(this.sessions.runtime);
 			else if (path === "/api/v1/projects") result = await this.sessions.projects();
 			else if (/^\/api\/v1\/projects\/[a-f0-9]{32}\/sessions$/.test(path)) result = { sessions: await this.sessions.history(path.split("/")[4]) };

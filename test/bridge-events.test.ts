@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { type TestContext } from "node:test";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import piDashBridge from "../src/bridge/index.ts";
-import { type ApprovalRequestData, emptyUsage, LineDecoder, MAX_PROMPTS, MAX_SUGGESTION_DIRECTION, type QuestionRequestData, socketPath, type BridgeMessage, type SessionState } from "../src/protocol/index.ts";
+import { type ApprovalRequestData, emptyUsage, LineDecoder, MAX_PROMPTS, MAX_SUGGESTION_DIRECTION, type PromptSuggestionModelReply, type QuestionRequestData, socketPath, type BridgeMessage, type SessionState } from "../src/protocol/index.ts";
 import { RecoveryJournal } from "../src/manager/recovery.ts";
 import { roadmapFixture } from "../scripts/roadmap-fixture.ts";
 import { TREE_LEAF, treeEntries, treeNodes } from "../scripts/tree-fixture.ts";
@@ -239,6 +239,29 @@ test("suggest requests the existing publisher, propagates rejection, and never s
 	t.mock.method(ctx, "isIdle", () => false);
 	assert.match((await command({ kind: "suggest" })).error!, /idle/);
 	assert.deepEqual(sent, []);
+});
+
+test("the suggestion model is read from and saved through the existing publisher, even while the session works", async (t) => {
+	const { command, query, bus, sent, ctx } = startBridge(t);
+	const unavailable = "prompt suggestion model unavailable; update GatPi-Harness and reload this session";
+	assert.deepEqual(await query({ kind: "suggestionModel" }), { type: "result", id: 1, ok: false, error: unavailable });
+	assert.equal((await command({ kind: "suggestionModel", provider: "anthropic", id: "claude-haiku" })).error, unavailable);
+	let model: string | null = null;
+	const requests: unknown[] = [];
+	bus.set("prompt-suggestion:model", (data) => {
+		const request = data as { set?: string; respond: (reply: PromptSuggestionModelReply) => void };
+		requests.push(request.set);
+		if (request.set === "anthropic/missing") return request.respond({ ok: false, error: "Model not found: anthropic/missing" });
+		if (request.set !== undefined) model = request.set;
+		request.respond({ ok: true, model });
+	});
+	assert.deepEqual(await query({ kind: "suggestionModel" }), { type: "result", id: 1, ok: true, value: { model: null } });
+	t.mock.method(ctx, "isIdle", () => false);
+	assert.deepEqual(await command({ kind: "suggestionModel", provider: "anthropic", id: "claude-haiku" }), { type: "ack", id: 1, ok: true });
+	assert.deepEqual(await query({ kind: "suggestionModel" }), { type: "result", id: 1, ok: true, value: { model: "anthropic/claude-haiku" } });
+	assert.equal((await command({ kind: "suggestionModel", provider: "anthropic", id: "missing" })).error, "Model not found: anthropic/missing");
+	assert.deepEqual(requests, [undefined, "anthropic/claude-haiku", undefined, "anthropic/missing"], "a question saves nothing");
+	assert.deepEqual(sent, [], "choosing the model sends no prompt");
 });
 
 test("reload is acknowledged as a typed command and dispatches the command-context reload, never an agent prompt", async (t) => {
