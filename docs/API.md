@@ -18,7 +18,7 @@ Errors use HTTP status plus `{ "error": "description" }`.
 
 | Method/path | Response |
 |---|---|
-| `GET /api/v1/info` | `version`, `epoch`, host `label`, `capabilities` (`sessions`, `commands`, `launch`, `usage`, `git`, `context`, `memories`, `memory-changes`, `g1-display`, `tree`) |
+| `GET /api/v1/info` | `version`, `epoch`, host `label`, `capabilities` (`sessions`, `commands`, `launch`, `usage`, `git`, `context`, `memories`, `memory-changes`, `g1-display`, `tree`, `suggestion-model`) |
 | `GET /api/v1/sessions` | `sessions` overview array (epoch is supplied by info/the stream) |
 | `GET /api/v1/sessions/:id` | Selected detail object |
 | `GET /api/v1/sessions/:id/git` | Git menu: `epoch`, `revision`, `location`, `head`, nullable `branch`/`upstream`/`pushRemote`, `ahead`/`behind`, `tree`, working-session `warning`, editable `commitPrompt`, and `actions` (`kind`, `label`, nullable `blocked`/`description`) |
@@ -26,6 +26,7 @@ Errors use HTTP status plus `{ "error": "description" }`.
 | `GET /api/v1/sessions/:id/git/status` | `text`: control-stripped `git status` output, capped at 32,000 characters |
 | `GET /api/v1/sessions/:id/tree/:filter` | The session's entries as pi's /tree lists them under `filter` (below) |
 | `GET /api/v1/sessions/:id/tree/entries/:entryId` | One entry's text: `text`, `clipped` |
+| `GET /api/v1/sessions/:id/suggestion-model` | `model`: the `provider/modelId` the session's prompt suggestions use, or null (below) |
 | `GET /api/v1/projects` | `projects`: opaque `id`, `host` (remote host name, or null for the gateway's machine), `label`, `path`; per host (the gateway's machine, then `hosts.json` order) open projects first, then most recently active. `unreachable`: `host`, `error` for each remote host that did not answer |
 | `GET /api/v1/projects/:id/sessions` | `sessions`: opaque `id`, title, lastActive, blocked reason or null |
 | `POST /api/v1/projects/:id/memories` | A page of the project's memories: what a text and filters find, or what a pi session would recall for a prompt (below). A question with a body, answered with `200`; it reads only |
@@ -250,6 +251,17 @@ the phone shows this text as it is, not as Markdown. The `info` capability is `t
 [`api/fixtures/tree.json`](../api/fixtures/tree.json) holds one tree under `default` and one
 entry, generated through the real projection and decoded by Android JVM tests.
 
+`GET /api/v1/sessions/:id/suggestion-model` sends `{ model }`: the `provider/modelId` (control-stripped)
+the session's next-prompt suggestions use, or null when none is configured. It is asked of the
+session's GatPi-Harness prompt-suggestions extension (`prompt-suggestion:model`), which reads the
+machine-wide choice that desktop `/prompt-suggestions-model` saves, unless `PI_PROMPT_SUGGESTIONS_MODEL`
+sets that session's own. A session that cannot be asked, has no such extension, or has an unreadable
+configuration is `409` with the reason. The `info` capability is `suggestion-model`. The
+`suggestionModel` command (`provider`, `id`) saves another model for every session on the
+session's host: the session's model registry must know it, and a session whose environment sets
+the model refuses it, since the saved one would not apply there. It works whether or not the
+session is idle, sends no prompt and leaves the session's own model unchanged.
+
 Selected detail adds a 200-character last-prompt preview, `prompts` (the session's
 earlier prompts to recall, oldest first), up to 32,000 characters of latest reply,
 Selected detail adds a 200-character last-prompt preview, `prompts` (the session's
@@ -317,7 +329,7 @@ and bounded socket/device counts. There is no credential-independent health data
 
 Typed commands: prompt (32k characters; `steer`/`followUp` required while working),
 ask (4k), approval (`id`, `accept` or `deny`), question (`id`, `option` index or null), rename (120), model (`provider`, `id`), thinking (`level`), abort,
-shutdown, compact, reload, new, restart, suggest (optionally shaped by a `direction`), dismiss,
+shutdown, compact, reload, new, restart, suggest (optionally shaped by a `direction`), suggestionModel (`provider`, `id`), dismiss,
 tree (`entryId`, `summarize`, optional `instructions`) and label (`entryId`, `label`). No unknown
 properties/commands are accepted. Dismiss is
 the only command for an exited session and does not reach a bridge: it removes the

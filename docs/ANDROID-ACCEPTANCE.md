@@ -41,6 +41,17 @@ host/session control or Bluetooth monitoring.
   ran on an API 35 emulator on 2026-12-06, after the tree was merged: four failed,
   three from faults in the tests and one because the sheet said "Loading the tree…"
   twice while it loaded. With fix/tree-sheet-tests all eleven pass.
+- **Manage → Prompt suggestions** on a phone through a gateway: choosing a model there
+  and the host's other sessions suggesting with it. On 2026-12-06 the five
+  `SuggestionModelCardTest` cases (asking first, choosing, none selected, asking again,
+  error and retry) passed on an API 35 (google_apis, x86_64) emulator, with
+  `ModelSelectorTest`, `SessionControlsTest` and `SessionTabsTest`; and the bridge and
+  the real GatPi-Harness extension read and saved the model together in a real pi.
+  `SessionReviewScrollTest` failed in that run: since c6a0604 **Ask AI to review/commit**
+  prepared the draft without switching to Chat, which fix/review-commit-opens-chat
+  restores (the test passes with it). On that build host the
+  emulator crashed during startup with `-gpu swiftshader_indirect` or `-gpu guest` (API 37
+  ATD and API 35 images); an API 35 google_apis AVD started with `-gpu host` booted.
 - A question from a live Antigravity ACP session answered on the phone: the
   session listed as needs you, the Question card in place of the prompt, a batch
   answered in turn, and pi's desktop dialog closing. `SessionQuestionsTest` ran on

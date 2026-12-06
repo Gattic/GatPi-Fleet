@@ -34,7 +34,9 @@ import {
 	type PiUsage,
 	type PlanSnapshot,
 	PROMPT_SUGGESTION_CHANGED_EVENT,
+	PROMPT_SUGGESTION_MODEL_EVENT,
 	PROMPT_SUGGESTION_REQUEST_EVENT,
+	type PromptSuggestionModelReply,
 	PROTOCOL_VERSION,
 	type Query,
 	type QueryResults,
@@ -46,6 +48,7 @@ import {
 	type SessionPatch,
 	type SessionState,
 	socketDir,
+	type SuggestionModel,
 	socketPath,
 	THINKING_LEVELS,
 	TIMELINE_MS,
@@ -939,6 +942,9 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 				if (failure !== null) throw new Error(failure);
 				return;
 			}
+			case "suggestionModel":
+				suggestionModel(`${command.provider}/${command.id}`);
+				return;
 			case "rename":
 				pi.setSessionName(command.name.trim());
 				return;
@@ -1007,7 +1013,20 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 		}
 	}
 
-	/** Answers from what pi holds of the session; the entries are pi's own, so nothing is read from disk. */
+	/**
+	 * The model the session's prompt suggestions use, as its prompt-suggestions publisher says, which first saves `set`
+	 * ("provider/modelId") for every session on this host when given.
+	 */
+	function suggestionModel(set?: string): SuggestionModel {
+		let reply = undefined as PromptSuggestionModelReply | undefined;
+		pi.events.emit(PROMPT_SUGGESTION_MODEL_EVENT, { ...(set === undefined ? {} : { set }), respond: (value: PromptSuggestionModelReply) => { reply = value; } });
+		if (!reply) throw new Error("prompt suggestion model unavailable; update GatPi-Harness and reload this session");
+		if (!reply.ok) throw new Error(reply.error);
+		if (reply.model !== null && typeof reply.model !== "string") throw new Error("prompt-suggestions answered with an invalid model");
+		return { model: reply.model };
+	}
+
+	/** Answers from what pi holds of the session (the entries are pi's own, so nothing is read from disk), or asks its prompt-suggestions publisher. */
 	function runQuery(query: Query, target: QueryMessage["target"]): QueryResults[Query["kind"]] {
 		if (!ctx || !state) throw new Error("session is not ready");
 		if (!target || !sameSession(state, target)) throw new Error("session changed; refresh");
@@ -1021,6 +1040,8 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 				if (!entry) throw new Error("entry no longer exists; refresh the tree");
 				return treeEntryText(entry);
 			}
+			case "suggestionModel":
+				return suggestionModel();
 			default:
 				throw new Error(`unknown query ${(query as { kind?: unknown }).kind}`);
 		}

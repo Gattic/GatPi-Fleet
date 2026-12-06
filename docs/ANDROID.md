@@ -261,7 +261,7 @@ Below it, four tabs split the detail by what you are doing:
 - **Ask**: side questions and their answers.
 - **Activity**: roadmap, recent tools, context breakdown and resources (CPU, RAM, GPU, live
   tokens, cost).
-- **Manage**: run control, model and thinking, session tree, git, glasses and the session name.
+- **Manage**: run control, model and thinking, the prompt suggestion model, session tree, git, glasses and the session name.
 
 Each tab keeps its scroll position and expanded rows while you look at another one.
 The **Jobs** chip on Sessions opens a read-only jobs page: every running
@@ -432,6 +432,16 @@ pi idle with an existing conversation, and the desktop editor empty. Local sugge
 can repeat; the configured advisory model may refine them. A direction-based request needs the
 configured advisory model. A request receipt acknowledges
 starting generation, not finishing it. A missing/older publisher is reported explicitly.
+
+**Manage → Prompt suggestions** chooses that advisory model, like desktop `/prompt-suggestions-model`.
+Opening the tab asks the session which model its suggestions use and labels it below the
+search field (**not selected** when none is configured). Search and tap a model as in
+**Manage → Model**; it lists every model the host has credentials for. The choice is saved for
+every session on that session's host, takes effect with their next suggestion, works while the
+session is working, and leaves the session's own model unchanged. A session whose
+`PI_PROMPT_SUGGESTIONS_MODEL` sets the model refuses a choice, since the saved one would not apply
+there. A session without the updated GatPi-Harness extension, or an unreadable configuration, is
+reported with **Try again**; an older host says it needs updating.
 
 In session detail, **Manage → Model → Search models** filters the session's offered
 models as you type and shows autocomplete suggestions. Search by model ID or provider;

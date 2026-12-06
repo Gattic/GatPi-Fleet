@@ -26,6 +26,19 @@ internal fun suggestionCommand(direction: String): JSONObject {
     return command
 }
 
+/** Saves [model] ("provider/modelId") as the prompt suggestion model of the session's host; null when it names no provider and id. */
+internal fun suggestionModelCommand(model: String): JSONObject? {
+    val slash = model.indexOf('/')
+    if (slash <= 0 || slash == model.length - 1) return null
+    return JSONObject().put("kind", "suggestionModel").put("provider", model.take(slash)).put("id", model.substring(slash + 1))
+}
+
+/**
+ * The prompt suggestion model session [sessionId] said it uses: [model] once it [answered], null when none is configured.
+ * While it is asked again ([loading]) its previous answer stays; [error] says why it could not answer.
+ */
+data class SuggestionModelView(val sessionId: String, val answered: Boolean = false, val model: String? = null, val loading: Boolean = true, val error: String? = null)
+
 /** The answer to one pending question: an option's index, or an explicit null that leaves the answer to the next prompt. */
 internal fun questionCommand(id: String, option: Int?): JSONObject =
     JSONObject().put("kind", "question").put("id", id).put("option", option ?: JSONObject.NULL)
@@ -70,6 +83,9 @@ class DashViewModel @JvmOverloads constructor(
     val tree = MutableStateFlow<TreeView?>(null)
     private var treeRequest: Job? = null
     private var treeEntryRequest: Job? = null
+    /** The prompt suggestion model of the session it was asked of; null until a session's Manage tab asks. */
+    val suggestionModel = MutableStateFlow<SuggestionModelView?>(null)
+    private var suggestionModelRequest: Job? = null
     /** The Memories page of the project it was opened for; null while it is closed. */
     val memories = MutableStateFlow<MemoriesView?>(null)
     private var memoriesRequest: Job? = null
@@ -132,6 +148,27 @@ class DashViewModel @JvmOverloads constructor(
     /** Answers one pending question with the index of the chosen option, or with null to answer it in the next prompt instead. */
     fun answer(session: Session, id: String, option: Int?) { run { repository.command(session, questionCommand(id, option)) } }
     fun suggest(session: Session, direction: String = "") { run { repository.command(session, suggestionCommand(direction)) } }
+    /** Asks [session] which model its prompt suggestions use. The latest question wins: an earlier answer still on its way is dropped. */
+    fun askSuggestionModel(session: Session) {
+        suggestionModelRequest?.cancel()
+        val before = suggestionModel.value?.takeIf { it.sessionId == session.id && it.answered }
+        suggestionModel.value = before?.copy(loading = true) ?: SuggestionModelView(session.id)
+        suggestionModelRequest = viewModelScope.launch {
+            suggestionModel.value = try {
+                SuggestionModelView(session.id, answered = true, model = repository.suggestionModel(session), loading = false)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                // A gateway that predates the suggestion model knows no such route.
+                val outdated = e is GatewayFailure && e.status == 404 && e.message == "Unknown endpoint"
+                SuggestionModelView(session.id, loading = false, error = if (outdated) "Update the host: it cannot choose the prompt suggestion model yet" else e.message ?: "The prompt suggestion model could not be read")
+            }
+        }
+    }
+    /** Saves [model] for every session on [session]'s host, then asks the session which model it uses now. */
+    fun chooseSuggestionModel(session: Session, model: String) {
+        val command = suggestionModelCommand(model) ?: return
+        run { if (repository.commandOutcome(session, command)?.accepted == true) askSuggestionModel(session) }
+    }
     /** Removes an exited session from the list, here and in pi-dash, then returns to the list. */
     fun dismiss(session: Session) { run { repository.command(session, JSONObject().put("kind", "dismiss")); back() } }
     /**

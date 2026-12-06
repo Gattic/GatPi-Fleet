@@ -230,6 +230,8 @@ class GatewayRepository(private val scope: CoroutineScope, private val vault: Se
     /** The text of entry [id] of [session]'s tree. The id is the session's own, so it is sent as one path segment whatever it holds. */
     suspend fun treeEntry(session: Session, id: String): TreeEntry =
         TreeEntry.parse(read("/api/v1/sessions/${session.id}/tree/entries/${URLEncoder.encode(id, "UTF-8")}"))
+    /** The model ("provider/modelId") [session]'s prompt suggestions use, asked of the session itself; null when none is configured. */
+    suspend fun suggestionModel(session: Session): String? = read("/api/v1/sessions/${session.id}/suggestion-model").text("model")
     suspend fun history(project: Project): List<History> = read("/api/v1/projects/${project.id}/sessions").getJSONArray("sessions").objects().map { History(it.getString("id"), it.getString("title"), it.text("blocked")) }
     suspend fun command(target: Session, command: JSONObject) { send(target, command) }
     /** Like [command], and resolves to how it ended, or to null when the host has not said within [RECEIPT_MS]. */

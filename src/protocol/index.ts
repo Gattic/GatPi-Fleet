@@ -144,6 +144,17 @@ export const ROADMAP_CHANGED_EVENT = "roadmap:changed";
 export const PROMPT_SUGGESTION_CHANGED_EVENT = "prompt-suggestion:changed";
 /** Request the publisher's retry, shaped by an optional direction; respond(null) accepts, respond(error) rejects synchronously. */
 export const PROMPT_SUGGESTION_REQUEST_EVENT = "prompt-suggestion:request";
+/**
+ * Read the publisher's suggestion model, or save `set` ("provider/modelId") machine-wide first; `respond` is called
+ * synchronously with the model in effect afterwards (null when none is configured), or with why it was refused.
+ */
+export const PROMPT_SUGGESTION_MODEL_EVENT = "prompt-suggestion:model";
+export type PromptSuggestionModelReply = { ok: true; model: string | null } | { ok: false; error: string };
+
+/** The model a session's prompt suggestions use: "provider/modelId", or null when none is configured. */
+export interface SuggestionModel {
+	model: string | null;
+}
 
 export interface ToolRun {
 	id: string;
@@ -506,6 +517,8 @@ export type Command =
 	/** Starts a fresh conversation in the same project, like pi's /new or /clear. Only while idle. */
 	| { kind: "new" }
 	| { kind: "suggest"; direction?: string }
+	/** Saves the model the session's prompt suggestions use, for every session on its host, like /prompt-suggestions-model. */
+	| { kind: "suggestionModel"; provider: string; id: string }
 	| { kind: "rename"; name: string }
 	/** Only while idle. */
 	| { kind: "compact" }
@@ -530,11 +543,12 @@ export type Command =
 
 export type ClientMessage = { type: "command"; id: number; target: SessionIdentity; command: Command };
 
-/** A question a session answers from what it holds in memory; it changes nothing. */
-export type Query = { kind: "tree"; filter: TreeFilter } | { kind: "entry"; id: string };
+/** A question a session answers, from what it holds in memory or by asking its prompt-suggestions publisher; it changes nothing. */
+export type Query = { kind: "tree"; filter: TreeFilter } | { kind: "entry"; id: string } | { kind: "suggestionModel" };
 export interface QueryResults {
 	tree: SessionTree;
 	entry: TreeEntryText;
+	suggestionModel: SuggestionModel;
 }
 export type QueryOf<K extends Query["kind"]> = Extract<Query, { kind: K }>;
 

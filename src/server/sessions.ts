@@ -15,7 +15,7 @@ import { MAX_APPROVALS, MAX_PROMPTS, MAX_QUESTIONS, MAX_SLASH_COMMANDS, SLASH_CO
 import { ApiError, type CommandRequest, type LaunchRequest, MAX_PROMPT, type MemoriesRequest, type MemoryChangeRequest } from "./contract.ts";
 
 type CommandKind = CommandRequest["command"]["kind"];
-const COMMANDS = ["prompt", "ask", "abort", "shutdown", "compact", "rename", "model", "thinking", "reload", "new", "restart", "suggest", "dismiss", "approval", "question", "tree", "label"] as const satisfies readonly CommandKind[];
+const COMMANDS = ["prompt", "ask", "abort", "shutdown", "compact", "rename", "model", "thinking", "reload", "new", "restart", "suggest", "suggestionModel", "dismiss", "approval", "question", "tree", "label"] as const satisfies readonly CommandKind[];
 
 /** A directory to start or resume pi in, on this machine (host null) or a remote host. */
 export interface ProjectChoice {
@@ -236,6 +236,11 @@ export class Sessions {
 	/** The text of one entry of the session's tree. */
 	async treeEntry(id: string, entryId: string) {
 		return treeEntryProjection(await this.ask(id, { kind: "entry", id: entryId }));
+	}
+	/** The model the session's prompt suggestions use, asked of the session itself. */
+	async suggestionModel(id: string) {
+		const { model } = await this.ask(id, { kind: "suggestionModel" });
+		return { model: clean(model ?? undefined, 500) };
 	}
 	/** The dashboard's new-session picker choices, in its order: this machine's, then those of each remote host that answers. */
 	async projects(): Promise<{ projects: ProjectChoice[]; unreachable: { host: string; error: string }[] }> {
