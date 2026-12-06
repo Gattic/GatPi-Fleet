@@ -36,10 +36,11 @@ host/session control or Bluetooth monitoring.
   `/new`, `/reload`, gateway restart and network loss.
 - Background monitoring and attention notifications while the screen is off, and
   under OEM battery policy.
-- The instrumented `TreeSheetTest` cases for the session-tree sheet (filters,
-  search, folding, entry actions): they are compiled into the androidTest APK but
-  were not run when the tree was merged, because that build host has no `adb`.
-  Run them on an adb-capable host before calling the sheet physically verified.
+- The session-tree sheet on a phone through a gateway, with a live session. Its
+  instrumented `TreeSheetTest` cases (filters, search, folding, entry actions) first
+  ran on an API 35 emulator on 2026-12-06, after the tree was merged: four failed,
+  three from faults in the tests and one because the sheet said "Loading the tree…"
+  twice while it loaded. With fix/tree-sheet-tests all eleven pass.
 - A question from a live Antigravity ACP session answered on the phone: the
   session listed as needs you, the Question card in place of the prompt, a batch
   answered in turn, and pi's desktop dialog closing. `SessionQuestionsTest` ran on
