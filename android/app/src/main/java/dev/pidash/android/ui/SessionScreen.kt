@@ -141,7 +141,7 @@ internal fun SessionScreen(vm: DashViewModel, state: Dashboard, enabled: Boolean
                         ContextBreakdownCard(detail.context)
                         ResourcesCard(session)
                     }
-                    SessionTab.Manage -> ManageTab(vm, state, detail, enabled, can, { if (vm.gitCommitPrompt(session)) revealComposer = true }, {
+                    SessionTab.Manage -> ManageTab(vm, state, detail, enabled, can, { if (vm.gitCommitPrompt(session)) { revealComposer = true; tab = SessionTab.Chat } }, {
                         revealComposer = true; tab = SessionTab.Chat
                     })
                 }
@@ -539,7 +539,7 @@ private fun AskItem(ask: Ask) {
 }
 
 /**
- * Changing the session: run control first, then its model, tree, git, glasses display and name. [onReviewCommit]
+ * Changing the session: run control first, then its model, the prompt suggestion model, tree, git, glasses display and name. [onReviewCommit]
  * and [onPrompt] both put text in the draft and show Chat, where it is edited before anything is sent.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -573,6 +573,14 @@ private fun ManageTab(vm: DashViewModel, state: Dashboard, detail: Detail, enabl
                     FilterChip(selected = session.thinking == level, onClick = { command("thinking") { put("level", level) } }, enabled = can("thinking"), label = { Text(level) })
                 }
             }
+        }
+        // The suggestion model is asked of the session itself: without a bridge there is none to ask.
+        if (session.connected && session.status != "exited") {
+            val suggestionModel by vm.suggestionModel.collectAsStateWithLifecycle()
+            LaunchedEffect(session.id) { vm.askSuggestionModel(session) }
+            // Any model with configured auth can suggest, whatever the session's own model is scoped to.
+            SuggestionModelCard(session.id, suggestionModel?.takeIf { it.sessionId == session.id }, detail.allModels.ifEmpty { detail.models }, can("suggestionModel"),
+                onRetry = { vm.askSuggestionModel(session) }, onSelect = { vm.chooseSuggestionModel(session, it) })
         }
         // A tree is read from the session itself: without a bridge there is none to list.
         if (session.connected && session.status != "exited") TreeCard(vm, session, can("tree") && state.fresh && !state.detailStale, can("label") && state.fresh, onPrompt)

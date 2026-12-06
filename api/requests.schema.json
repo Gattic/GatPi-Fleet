@@ -255,6 +255,33 @@
             "type": "object",
             "required": [
               "kind",
+              "provider",
+              "id"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "suggestionModel"
+              },
+              "provider": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "\\S"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300,
+                "pattern": "\\S"
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind",
               "id",
               "decision"
             ],

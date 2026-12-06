@@ -31,6 +31,8 @@ export const CommandSchema = Type.Union([
 	object({ kind: Type.Literal("abort") }), object({ kind: Type.Literal("shutdown") }), object({ kind: Type.Literal("compact") }),
 	object({ kind: Type.Literal("reload") }), object({ kind: Type.Literal("new") }),
 	object({ kind: Type.Literal("suggest"), direction: Type.Optional(text(MAX_SUGGESTION_DIRECTION)) }),
+	// Saved for every session on the session's host.
+	object({ kind: Type.Literal("suggestionModel"), provider: text(200), id: text(300) }),
 	// Answers one pending approval by the id the bridge published.
 	object({ kind: Type.Literal("approval"), id: text(80), decision: Type.Union([Type.Literal("accept"), Type.Literal("deny")]) }),
 	// Answers one pending question by the id the bridge published with an option's index; null answers it in the next message instead.

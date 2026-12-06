@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import dev.pidash.android.SessionTree
 import dev.pidash.android.TreeEntry
 import dev.pidash.android.TreeFilter
@@ -31,7 +32,8 @@ class TreeSheetTest {
         TreeRow("u1", null, "user", "Fix the relay test", null, true),
         TreeRow("t1", "u1", "tool", "bash: npm test", null, true),
         TreeRow("a2", "t1", "assistant", "The clock is read twice.", null, true),
-        TreeRow("s1", "a2", "summary", "Tried one reading of the clock.", null, true),
+        // Only the path to where the session is (a2) is active, as the bridge lists it.
+        TreeRow("s1", "a2", "summary", "Tried one reading of the clock.", null, false),
         TreeRow("u2", "a2", "user", "Use one reading", "checkpoint", false),
         TreeRow("a3", "u2", "assistant", "Done: one reading.", null, false),
     )
@@ -117,7 +119,7 @@ class TreeSheetTest {
         val actions = mutableListOf<String>()
         show(view.copy(entry = rows[4], text = TreeEntry("Use one reading", false)), actions = actions)
         compose.onNodeWithText("Save label").assertIsNotEnabled()
-        compose.onNodeWithTag("tree-label").performTextInput(" tried")
+        compose.onNodeWithTag("tree-label").performTextReplacement("checkpoint tried")
         compose.onNodeWithText("Save label").assertIsEnabled().performClick()
         compose.onNodeWithText("Remove label").performClick()
         compose.runOnIdle { assertEquals(listOf("label:checkpoint tried", "label:"), actions) }
@@ -137,6 +139,9 @@ class TreeSheetTest {
         compose.onNodeWithText("Summarize first").assertIsNotEnabled()
         compose.onNodeWithText("Save label").assertIsNotEnabled()
         compose.onNodeWithContentDescription("Back to the tree").assertIsDisplayed()
+    }
+
+    @Test fun aBusySessionCanStillLabelAnEntry() {
         // Labelling does not need an idle session, so a busy one keeps that action.
         show(view.copy(entry = rows[4], text = TreeEntry("Use one reading", false)), canMove = false)
         compose.onNodeWithTag("tree-label").performTextInput(" tried")

@@ -71,6 +71,8 @@ test("HTTPS gateway authenticates, streams private projections, and never replay
 	// What the session is told about its tree, and the entries it answers for.
 	const treeCommands: Command[] = [];
 	const entries = treeEntries();
+	// The model the session's prompt suggestions use; undefined stands for a session without the publisher.
+	let suggestionModel: string | null | undefined = "anthropic/\x1b[31mclaude-haiku";
 	let bridgeSocket: Socket;
 	const bridge = createServer((s) => {
 		bridgeSocket = s;
@@ -80,6 +82,12 @@ test("HTTPS gateway authenticates, streams private projections, and never replay
 		s.on("data", (chunk: string) => {
 			for (const m of decoder.push(chunk)) {
 				const { id, query } = m as QueryMessage;
+				if ((m as QueryMessage).type === "query" && query.kind === "suggestionModel") {
+					s.write(encodeMessage(suggestionModel === undefined
+						? { type: "result", id, ok: false, error: "prompt suggestion model unavailable; update GatPi-Harness and reload this session" }
+						: { type: "result", id, ok: true, value: { model: suggestionModel } }));
+					continue;
+				}
 				if ((m as QueryMessage).type === "query") {
 					const entry = query.kind === "entry" ? entries.find((candidate) => candidate.id === query.id) : undefined;
 					if (query.kind === "tree") s.write(encodeMessage({ type: "result", id, ok: true, value: sessionTree(treeNodes(entries), entries, TREE_LEAF, query.filter) }));
@@ -91,6 +99,7 @@ test("HTTPS gateway authenticates, streams private projections, and never replay
 				assert.equal(command.target.instanceId, state.instanceId);
 				if (command.command.kind === "memory") memoryChanges.push(command.command.change);
 				else if (command.command.kind === "tree" || command.command.kind === "label") treeCommands.push(command.command);
+				else if (command.command.kind === "suggestionModel") suggestionModel = `${command.command.provider}/${command.command.id}`;
 				else commands++;
 				s.write(encodeMessage({ type: "ack", id: command.id, ok: true }));
 			}
@@ -303,6 +312,25 @@ test("HTTPS gateway authenticates, streams private projections, and never replay
 		assert.equal((await get(route, { ...input, requestId: randomUUID(), command: invalid })).status, 400, JSON.stringify(invalid));
 	}
 	assert.equal(treeCommands.length, 2);
+
+	// The prompt suggestion model is asked of the session, and changed with a command like any other.
+	const suggestionRoute = `/api/v1/sessions/${id}/suggestion-model`;
+	assert.equal((await get(suggestionRoute, undefined, "")).status, 401);
+	assert.equal((await get(suggestionRoute, undefined, auth, "https://evil.invalid")).status, 403);
+	assert.equal(info.capabilities.includes("suggestion-model"), true);
+	assert.deepEqual((await get(suggestionRoute)).data, { model: "anthropic/claude-haiku" }, "the model reaches the phone without terminal controls");
+	assert.equal(overview[0].commands.suggestionModel, null);
+	const choose = { ...input, requestId: randomUUID(), command: { kind: "suggestionModel", provider: "openai-codex", id: "gpt-6" } };
+	assert.equal((await get(route, choose)).status, 202);
+	await until(() => frames.find((f) => f.receipt?.requestId === choose.requestId && f.receipt.state === "accepted"));
+	assert.deepEqual((await get(suggestionRoute)).data, { model: "openai-codex/gpt-6" });
+	for (const invalid of [{ kind: "suggestionModel", provider: "openai-codex" }, { kind: "suggestionModel", provider: " ", id: "gpt-6" }, { kind: "suggestionModel", model: "openai-codex/gpt-6" }]) {
+		assert.equal((await get(route, { ...input, requestId: randomUUID(), command: invalid })).status, 400, JSON.stringify(invalid));
+	}
+	suggestionModel = null;
+	assert.deepEqual((await get(suggestionRoute)).data, { model: null }, "no configured model is no model");
+	suggestionModel = undefined;
+	assert.deepEqual(await get(suggestionRoute), { status: 409, data: { error: "prompt suggestion model unavailable; update GatPi-Harness and reload this session" } });
 	const changed = { ...state, instanceId: randomUUID() };
 	bridgeSocket!.write(encodeMessage({ type: "snapshot", state: changed }));
 	await until(() => gateway.sessions.overview()[0].id !== id);

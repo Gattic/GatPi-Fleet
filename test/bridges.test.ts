@@ -75,7 +75,7 @@ test("a query resolves to what the session answers; without an answer it failed,
 			for (const message of decoder.push(chunk) as QueryMessage[]) {
 				asked.push(message);
 				if (message.query.kind === "tree") socket.write(encodeMessage({ type: "result", id: message.id, ok: true, value: { leafId: null, matched: 0, rows: [] } }));
-				else if (message.query.id === "gone") socket.write(encodeMessage({ type: "result", id: message.id, ok: false, error: "entry no longer exists; refresh the tree" }));
+				else if (message.query.kind === "entry" && message.query.id === "gone") socket.write(encodeMessage({ type: "result", id: message.id, ok: false, error: "entry no longer exists; refresh the tree" }));
 				else socket.destroy();
 			}
 		});

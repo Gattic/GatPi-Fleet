@@ -17,6 +17,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
+import dev.pidash.android.SuggestionModelView
 
 /** Which catalogue the picker offers: the session's scoped models, or every model the host can switch to. */
 internal enum class ModelScope { Scoped, All }
@@ -49,6 +51,26 @@ internal fun ModelSelector(
 ) {
     // Dispose the popup's remembered exit transition too, not only the query, when its session changes.
     key(sessionId, currentModel) { ModelSearchField(currentModel, models, allModels, enabled, onSelect) }
+}
+
+/**
+ * Which model suggests the next prompt, as session [sessionId] said in [view] (null until it is asked), chosen among
+ * [models]. The choice is saved for every session on the session's host and leaves the session's own model alone.
+ */
+@Composable
+internal fun SuggestionModelCard(sessionId: String, view: SuggestionModelView?, models: List<String>, enabled: Boolean, onRetry: () -> Unit, onSelect: (String) -> Unit) {
+    SectionCard("Prompt suggestions") {
+        Hint("The model that suggests your next prompt. Choosing one saves it for every session on this host; the session's own model stays as it is.")
+        val error = view?.error
+        when {
+            error != null -> {
+                Notice(error, Pi.Error)
+                TextButton(onClick = onRetry) { Text("Try again") }
+            }
+            view == null || !view.answered -> Loading("Asking the session which model it uses…")
+            else -> ModelSelector(sessionId, view.model, models, emptyList(), enabled && !view.loading, onSelect)
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

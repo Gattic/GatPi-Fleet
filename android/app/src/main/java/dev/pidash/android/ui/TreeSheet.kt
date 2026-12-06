@@ -145,8 +145,9 @@ private fun ColumnScope.TreeList(
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             when {
-                view.loading -> "Loading the tree…"
+                // Without a tree the list below says it is loading.
                 tree == null -> ""
+                view.loading -> "Loading the tree…"
                 tree.limited -> "Showing the newest %,d of %,d entries under this filter".format(tree.rows.size, tree.matched)
                 else -> "%,d entries under this filter".format(tree.matched)
             },
