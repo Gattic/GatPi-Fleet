@@ -243,6 +243,41 @@ export interface ApprovalSettleData {
 	id: string;
 }
 
+/** A multiple-choice question a session's extension waits on (an ACP server's, for one): published until it is answered or withdrawn. */
+export interface PendingQuestion {
+	id: string;
+	/** Markdown, bounded by the bridge. */
+	text: string;
+	/** The choices, in order; an answer names one by its index. */
+	options: string[];
+	since: number;
+}
+
+/** How many questions a session publishes at once; an extension may ask several together. */
+export const MAX_QUESTIONS = 8;
+/** How many options a published question has at most. */
+export const MAX_QUESTION_OPTIONS = 20;
+
+/**
+ * Published by an extension that asks the person a multiple-choice question while its own dialog is open.
+ * The bridge publishes it as a pending question and calls `respond` once with the index of the option
+ * chosen, or with undefined when the person would rather answer in their next message. `respond` throws
+ * for an answer the question does not offer. A bridge that took the request sets `handled` before
+ * returning; the requester withdraws it with QUESTION_SETTLE_EVENT once it stops waiting.
+ */
+export const QUESTION_REQUEST_EVENT = "question:request";
+export interface QuestionRequestData {
+	request: { id: string; text: string; options: string[] };
+	respond: (answer: number | undefined) => void;
+	handled?: boolean;
+}
+
+/** Published by a requester that no longer waits for its question (answered at the desktop, or its turn ended); the bridge drops it. */
+export const QUESTION_SETTLE_EVENT = "question:settle";
+export interface QuestionSettleData {
+	id: string;
+}
+
 /**
  * A change to the store of a project's memories, made for one entry as it was read: an entry (in the form
  * GatPi-Harness saves it) to keep under its id, where `replaces` is the `updatedAt` of the entry it takes the place
@@ -443,6 +478,8 @@ export interface SessionState extends SessionIdentity {
 	asks: AskRun[];
 	/** Approvals the session is waiting on, oldest first; absent when none are pending. */
 	approvals?: PendingApproval[];
+	/** Questions the session is waiting on the person to answer, oldest first; absent when none are pending. */
+	questions?: PendingQuestion[];
 }
 
 /** Top-level field replacement; `null` clears a field. */
@@ -478,6 +515,8 @@ export type Command =
 	| { kind: "ask"; question: string }
 	/** Answers one pending approval by its id; unknown or expired ids are refused. */
 	| { kind: "approval"; id: string; decision: "accept" | "deny" }
+	/** Answers one pending question by its id with the index of an option; null answers it in the next message instead. */
+	| { kind: "question"; id: string; option: number | null }
 	/** Changes the project's memories through the session's memory service. Refused without one (`memoryWriter`). */
 	| { kind: "memory"; change: MemoryStoreChange }
 	/**

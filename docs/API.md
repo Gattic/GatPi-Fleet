@@ -53,7 +53,9 @@ exited session has an empty list. `cpu` and `memory` cover the job's or subagent
 subtree, not just its supervisor. `detail` is the recorded intent, not live output. Status `stalled` remains
 a CPU/inactivity heuristic that also requires no live tool subprocess. A session whose tool call waits on an
 approval reports status `needs-you` labelled `approval` (or `<n> approvals`), so it stands out in the list
-before the request expires. Overview
+before the request expires. A session whose agent asked the person a question (an ACP server's
+multiple-choice question, for one) reports status `needs-you` labelled `needs you` until it is answered,
+not the tool that asked it. Overview
 deliberately omits prompts, replies, asks,
 raw errors, transcripts and tools.
 
@@ -209,6 +211,19 @@ and the phone's card disappears. Answer with the `approval` command: it applies 
 acceptance is not a standing grant, and an unknown or expired id is refused. The projection
 is generated into [`api/fixtures/approvals.json`](../api/fixtures/approvals.json).
 
+Selected detail adds `questions`: the multiple-choice questions the session is waiting on the person to
+answer, oldest first, at most 8, each `{id, text, options, since}`. Several may be pending at once when an
+agent asks them together. `text` is Markdown bounded to 4,000 characters; `options` lists every choice in
+order, each one line of at most 300 characters; `id` is an opaque identifier preserved in full. An empty
+array means no question is pending. `commands.question` is null exactly while one is pending. The
+requesting extension's desktop dialog stays open beside it and the first answer from either surface wins:
+the phone's answer closes the dialog, and an answer at the desktop, or the end of the turn that asked,
+withdraws the question. Unlike an approval, a question is published whether or not a viewer is connected,
+since it waits as long as its requester does. Answer with the `question` command: `option` is the index of
+the chosen option, or null to answer in the next message instead, which declines it (the desktop's Esc).
+An unknown id or an index the question does not offer is refused. The projection is generated into
+[`api/fixtures/questions.json`](../api/fixtures/questions.json).
+
 `GET /api/v1/sessions/:id/tree/:filter` lists a session's entries as pi's `/tree` lists them: `{ leafId,
 matched, rows }`, where each row is `{ id, parent, kind, text, label, active }`. `filter` is one of
 `default` (everything but pi's bookkeeping entries), `no-tools` (also without tool results),
@@ -301,7 +316,7 @@ and bounded socket/device counts. There is no credential-independent health data
 ```
 
 Typed commands: prompt (32k characters; `steer`/`followUp` required while working),
-ask (4k), approval (`id`, `accept` or `deny`), rename (120), model (`provider`, `id`), thinking (`level`), abort,
+ask (4k), approval (`id`, `accept` or `deny`), question (`id`, `option` index or null), rename (120), model (`provider`, `id`), thinking (`level`), abort,
 shutdown, compact, reload, new, restart, suggest (optionally shaped by a `direction`), dismiss,
 tree (`entryId`, `summarize`, optional `instructions`) and label (`entryId`, `label`). No unknown
 properties/commands are accepted. Dismiss is

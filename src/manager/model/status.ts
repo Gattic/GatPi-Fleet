@@ -59,6 +59,9 @@ export function deriveStatus(input: StatusInput, now: number): Status {
 	// A tool call is blocked until someone decides, so the board must point at the session that waits.
 	const approvals = bridge.approvals ?? [];
 	if (approvals.length) return { kind: "needs-you", label: approvals.length === 1 ? "approval" : `${approvals.length} approvals`, since: approvals[0].since };
+	// So is a turn whose agent asked the person a question: the tool that asked it is not working.
+	const questions = bridge.questions ?? [];
+	if (questions.length) return { kind: "needs-you", label: "needs you", since: questions[0].since };
 	if (bridge.phase === "working") {
 		if (bridge.rateLimited && now - bridge.rateLimited.at < RATE_LIMIT_MS) return { kind: "rate-limited", label: "429 rate limited", since: bridge.rateLimited.at };
 		// Remote inference, compaction and continuation can be silent with no local CPU.

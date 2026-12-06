@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { type TestContext } from "node:test";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import piDashBridge from "../src/bridge/index.ts";
-import { type ApprovalRequestData, emptyUsage, LineDecoder, MAX_PROMPTS, MAX_SUGGESTION_DIRECTION, socketPath, type BridgeMessage, type SessionState } from "../src/protocol/index.ts";
+import { type ApprovalRequestData, emptyUsage, LineDecoder, MAX_PROMPTS, MAX_SUGGESTION_DIRECTION, type QuestionRequestData, socketPath, type BridgeMessage, type SessionState } from "../src/protocol/index.ts";
 import { RecoveryJournal } from "../src/manager/recovery.ts";
 import { roadmapFixture } from "../scripts/roadmap-fixture.ts";
 import { TREE_LEAF, treeEntries, treeNodes } from "../scripts/tree-fixture.ts";
@@ -178,6 +178,11 @@ function startBridge(t: TestContext, entries: unknown[] = [], catalogue: { scope
 			approvals: async () => {
 				const message = await take((frame) => frame.type === "patch" && "approvals" in frame.changes);
 				return (message as Extract<BridgeMessage, { type: "patch" }>).changes.approvals ?? undefined;
+			},
+			/** The questions carried by the next patch that changes them. */
+			questions: async () => {
+				const message = await take((frame) => frame.type === "patch" && "questions" in frame.changes);
+				return (message as Extract<BridgeMessage, { type: "patch" }>).changes.questions ?? undefined;
 			},
 		};
 	}
@@ -657,6 +662,111 @@ test("requests a bridge cannot deliver are left for the requester's own UI", asy
 	client.close();
 	await new Promise((resolve) => setTimeout(resolve, 20));
 	assert.equal(emit({ id: "offline", title: "x", timeoutMs: 60_000 }).handled, undefined);
+});
+
+test("questions asked together are published oldest first, and each answer reaches its requester once", async (t) => {
+	const { stream, bus } = startBridge(t);
+	const client = await stream();
+	const answers: [string, number | undefined][] = [];
+	const ask = (id: string, options = ["1. npm", "2. pnpm"]) => {
+		const payload: QuestionRequestData = { request: { id, text: "Which package manager?\nThe lockfile is [missing](file:///p).", options }, respond: (answer) => { answers.push([id, answer]); } };
+		bus.get("question:request")!(payload);
+		return payload;
+	};
+
+	assert.equal(ask("q1").handled, true);
+	const first = await client.questions();
+	assert.deepEqual(first?.map((question) => [question.id, question.text, question.options]), [["q1", "Which package manager?\nThe lockfile is [missing](file:///p).", ["1. npm", "2. pnpm"]]], "the wording keeps its lines");
+	assert.equal(ask("q2", ["1. yes", "2. no"]).handled, true);
+	assert.deepEqual((await client.questions())?.map((question) => question.id), ["q1", "q2"], "a batch is listed in the order it was asked");
+
+	client.send({ kind: "question", id: "q2", option: 1 });
+	assert.equal((await client.ack(1)).ok, true);
+	assert.deepEqual(answers, [["q2", 1]]);
+	assert.deepEqual((await client.questions())?.map((question) => question.id), ["q1"], "an answered question leaves the list");
+
+	// An option the question does not offer, or a question no longer pending, is refused without answering.
+	for (const [id, option] of [[2, 2], [3, -1], [4, 0.5], [5, "0"]] as const) {
+		client.send({ kind: "question", id: "q1", option }, id);
+		const refused = await client.ack(id);
+		assert.equal(refused.ok, false);
+		assert.match(refused.error!, /has no option/);
+	}
+	client.send({ kind: "question", id: "q2", option: 0 }, 6);
+	assert.match((await client.ack(6)).error!, /no longer pending/);
+	assert.deepEqual(answers, [["q2", 1]]);
+
+	// null answers it in the next message instead: the requester declines it.
+	client.send({ kind: "question", id: "q1", option: null }, 7);
+	assert.equal((await client.ack(7)).ok, true);
+	assert.deepEqual(answers, [["q2", 1], ["q1", undefined]]);
+	assert.equal(await client.questions(), undefined, "no question is left pending");
+});
+
+test("a question is published with nobody connected, a requester that refuses an answer keeps it pending, and one that stopped waiting withdraws it", async (t) => {
+	const { stream, snapshot, bus } = startBridge(t);
+	let refuse = true;
+	const answers: (number | undefined)[] = [];
+	// Declared before the assertions below narrow `answers` to what they compare it with.
+	const answered = (answer: number | undefined) => { answers.push(answer); };
+	const payload: QuestionRequestData = {
+		request: { id: "early", text: "Proceed?", options: ["1. yes", "2. no"] },
+		respond: (answer) => {
+			if (refuse) throw new Error("requester is busy");
+			answered(answer);
+		},
+	};
+	bus.get("question:request")!(payload);
+	assert.equal(payload.handled, true, "the desktop dialog is open beside it, so the bridge takes it without a viewer");
+	assert.deepEqual((await snapshot()).questions?.map((question) => question.id), ["early"], "a viewer that connects later sees it");
+
+	const client = await stream();
+	client.send({ kind: "question", id: "early", option: 0 });
+	const failed = await client.ack(1);
+	assert.equal(failed.ok, false);
+	assert.match(failed.error!, /requester is busy/);
+	assert.deepEqual((await snapshot()).questions?.map((question) => question.id), ["early"], "a failed answer can be tried again");
+	refuse = false;
+	client.send({ kind: "question", id: "early", option: 0 }, 2);
+	assert.equal((await client.ack(2)).ok, true);
+	assert.deepEqual(answers, [0]);
+	assert.equal(await client.questions(), undefined);
+
+	const desktop: QuestionRequestData = { request: { id: "desktop", text: "Proceed?", options: ["1. yes"] }, respond: answered };
+	bus.get("question:request")!(desktop);
+	assert.equal((await client.questions())?.length, 1);
+	bus.get("question:settle")!({ id: "desktop" });
+	assert.equal(await client.questions(), undefined, "the withdrawn question leaves the list");
+	assert.deepEqual(answers, [0], "withdrawing is not an answer");
+	bus.get("question:settle")!({ id: "desktop" });
+	bus.get("question:settle")!({});
+});
+
+test("questions a bridge cannot publish are left to the requester's dialog", async (t) => {
+	const { snapshot, bus } = startBridge(t);
+	const emit = (request: unknown) => {
+		const payload = { request, respond: () => undefined } as QuestionRequestData;
+		bus.get("question:request")!(payload);
+		return payload.handled;
+	};
+	// No id, an over-long id, no wording, no options, an option that is not text, and too many options.
+	assert.equal(emit({ id: "", text: "x", options: ["a"] }), undefined);
+	assert.equal(emit({ id: "q".repeat(81), text: "x", options: ["a"] }), undefined);
+	assert.equal(emit({ id: "b1", text: "  ", options: ["a"] }), undefined);
+	assert.equal(emit({ id: "b2", text: "x", options: [] }), undefined);
+	assert.equal(emit({ id: "b3", text: "x", options: ["a", 2] }), undefined);
+	assert.equal(emit({ id: "b4", text: "x", options: ["a", " "] }), undefined);
+	assert.equal(emit({ id: "b5", text: "x", options: Array.from({ length: 21 }, (_, index) => `option ${index}`) }), undefined);
+	// Long wording and options are bounded rather than refused.
+	assert.equal(emit({ id: "long", text: `${"w".repeat(5000)}`, options: [`${"o".repeat(400)}\nsecond line`] }), true);
+	const [long] = (await snapshot()).questions!;
+	assert.equal(long.text.length, 4000);
+	assert.equal(long.options[0].length, 300);
+	assert(!long.options[0].includes("\n"), "an option is one line");
+	for (let index = 1; index < 8; index++) assert.equal(emit({ id: `full-${index}`, text: "x", options: ["a"] }), true);
+	assert.equal(emit({ id: "full-8", text: "x", options: ["a"] }), undefined, "a full list leaves the question to the dialog");
+	assert.equal(emit({ id: "long", text: "x", options: ["a"] }), undefined, "an id already pending is not taken twice");
+	assert.equal((await snapshot()).questions?.length, 8);
 });
 
 test("a session whose harness published its memory service takes memory changes in its own copy, and says so", async (t) => {

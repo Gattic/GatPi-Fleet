@@ -288,6 +288,39 @@
             "type": "object",
             "required": [
               "kind",
+              "id",
+              "option"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "question"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "\\S"
+              },
+              "option": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 19
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind",
               "entryId",
               "summarize"
             ],

@@ -4,7 +4,7 @@ import Schema from "typebox/schema";
 import { MEMORY_TYPES } from "../manager/memory/entries.ts";
 import { MEMORY_CONTENT_LIMIT, MEMORY_SORTS, MEMORY_TITLE_LIMIT, MEMORY_WORD_LIMIT, MEMORY_WORDS_MAX } from "../manager/memory/query.ts";
 import { RECALL_SCOPES } from "../manager/memory/recall.ts";
-import { MAX_SUGGESTION_DIRECTION, THINKING_LEVELS, TREE_INSTRUCTIONS_LIMIT, TREE_LABEL_LIMIT } from "../protocol/index.ts";
+import { MAX_QUESTION_OPTIONS, MAX_SUGGESTION_DIRECTION, THINKING_LEVELS, TREE_INSTRUCTIONS_LIMIT, TREE_LABEL_LIMIT } from "../protocol/index.ts";
 
 export const API_VERSION = 1;
 export const MAX_BODY = 128 * 1024;
@@ -33,6 +33,8 @@ export const CommandSchema = Type.Union([
 	object({ kind: Type.Literal("suggest"), direction: Type.Optional(text(MAX_SUGGESTION_DIRECTION)) }),
 	// Answers one pending approval by the id the bridge published.
 	object({ kind: Type.Literal("approval"), id: text(80), decision: Type.Union([Type.Literal("accept"), Type.Literal("deny")]) }),
+	// Answers one pending question by the id the bridge published with an option's index; null answers it in the next message instead.
+	object({ kind: Type.Literal("question"), id: text(80), option: Type.Union([Type.Integer({ minimum: 0, maximum: MAX_QUESTION_OPTIONS - 1 }), Type.Null()]) }),
 	// Moves the session to an entry of its tree; the branch it leaves is summarized first when asked.
 	object({ kind: Type.Literal("tree"), entryId: EntryId, summarize: Type.Boolean(), instructions: Type.Optional(text(TREE_INSTRUCTIONS_LIMIT)) }),
 	// An empty label removes the entry's label.
