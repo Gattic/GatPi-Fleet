@@ -41,6 +41,7 @@
         "suggest": null,
         "dismiss": "Only exited sessions can be dismissed",
         "approval": "No approval is pending",
+        "question": "No question is pending",
         "tree": null,
         "label": null
       }

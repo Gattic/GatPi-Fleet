@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.KeyboardOptions
@@ -41,6 +43,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -81,6 +84,7 @@ import dev.pidash.android.DashViewModel
 import dev.pidash.android.Detail
 import dev.pidash.android.Drafts
 import dev.pidash.android.PromptRecall
+import dev.pidash.android.Question
 import dev.pidash.android.Session
 import dev.pidash.android.SlashCommand
 import dev.pidash.android.capitalizeSentences
@@ -128,7 +132,7 @@ internal fun SessionScreen(vm: DashViewModel, state: Dashboard, enabled: Boolean
         Box(Modifier.weight(1f)) {
             tabs.SaveableStateProvider(tab.name) {
                 when (tab) {
-                    SessionTab.Chat -> ChatTab(vm, detail, can, revealComposer) { revealComposer = false }
+                    SessionTab.Chat -> ChatTab(vm, detail, can, can("question") && !state.detailStale, revealComposer) { revealComposer = false }
                     SessionTab.Ask -> TabPage { SideQuestionCard(vm, session, detail.asks, can("ask")) }
                     SessionTab.Activity -> TabPage {
                         RoadmapCard(session.id, detail.roadmap, session.plan != null, session.plan?.active,
@@ -174,9 +178,9 @@ private fun TabPage(scroll: ScrollState = rememberScrollState(), content: @Compo
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
 }
 
-/** The latest exchange, then the composer for the next prompt. */
+/** The latest exchange, then the composer for the next prompt, or the question the session waits on in its place. */
 @Composable
-private fun ChatTab(vm: DashViewModel, detail: Detail, can: (String) -> Boolean, revealComposer: Boolean, onRevealed: () -> Unit) {
+private fun ChatTab(vm: DashViewModel, detail: Detail, can: (String) -> Boolean, canAnswer: Boolean, revealComposer: Boolean, onRevealed: () -> Unit) {
     val scroll = rememberScrollState()
     LaunchedEffect(revealComposer) {
         if (!revealComposer) return@LaunchedEffect
@@ -185,10 +189,61 @@ private fun ChatTab(vm: DashViewModel, detail: Detail, can: (String) -> Boolean,
         scroll.animateScrollTo(scroll.maxValue)
         onRevealed()
     }
+    // Each question to answer is brought into view where the composer was, below a reply that may be long.
+    val asked = detail.questions.firstOrNull()?.id
+    LaunchedEffect(asked) {
+        if (asked == null) return@LaunchedEffect
+        withFrameNanos { }
+        scroll.animateScrollTo(scroll.maxValue)
+    }
     TabPage(scroll) {
         detail.error?.let { Notice(it, Pi.Error) }
         ExchangeCard(detail)
-        PromptCard(vm, detail.session, detail.suggestion, detail.prompts, can("prompt"), can("suggest"))
+        if (detail.questions.isNotEmpty()) {
+            QuestionCard(detail.questions, canAnswer) { question, option -> vm.answer(detail.session, question.id, option) }
+        } else {
+            PromptCard(vm, detail.session, detail.suggestion, detail.prompts, can("prompt"), can("suggest"))
+        }
+    }
+}
+
+/**
+ * Takes the composer's place while the session waits on the person: the oldest pending question and its options.
+ * Questions asked together are answered one after another, and the composer, with its unsent draft, returns once
+ * none is left. An option is chosen first and then sent, so a stray tap answers nothing.
+ */
+@Composable
+internal fun QuestionCard(questions: List<Question>, enabled: Boolean, onAnswer: (Question, Int?) -> Unit) {
+    val question = questions.firstOrNull() ?: return
+    // A choice belongs to its question: the next question of a batch starts with none.
+    var chosen by rememberSaveable(question.id) { mutableStateOf<Int?>(null) }
+    val waiting: (@Composable () -> Unit)? = if (questions.size > 1) {
+        { Text("${questions.size - 1} more after this", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    } else null
+    SectionCard("Question", Modifier.testTag("question-card"), action = waiting) {
+        Hint("The session is waiting for your answer; the prompt returns once it has one. Answering in your next prompt instead works like Esc at the desktop.")
+        MarkdownView(question.text)
+        Column(Modifier.selectableGroup()) {
+            question.options.forEachIndexed { index, option ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .selectable(selected = chosen == index, enabled = enabled, role = Role.RadioButton) { chosen = index }
+                        .testTag("question-option-$index").padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    RadioButton(selected = chosen == index, onClick = null, enabled = enabled)
+                    Text(option, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { onAnswer(question, null) }, enabled = enabled) { Text("Answer in next prompt") }
+            Spacer(Modifier.weight(1f))
+            Button(onClick = { chosen?.let { onAnswer(question, it) } }, enabled = enabled && chosen != null, modifier = Modifier.testTag("question-answer")) {
+                Icon(Icons.AutoMirrored.Filled.Send, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text("Answer")
+            }
+        }
     }
 }
 

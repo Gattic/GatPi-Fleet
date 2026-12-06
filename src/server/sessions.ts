@@ -11,11 +11,11 @@ import { UncertainCommandError } from "../manager/collectors/bridges.ts";
 import { memoryChangeBlocked } from "../manager/memory/change.ts";
 import { type MemoryPage, queryMemories } from "../manager/memory/query.ts";
 import type { ManagerRuntime } from "../manager/runtime.ts";
-import { MAX_APPROVALS, MAX_PROMPTS, MAX_SLASH_COMMANDS, SLASH_COMMAND_TEXT_LIMIT, TREE_ENTRY_TEXT_LIMIT, TREE_LABEL_LIMIT, TREE_ROWS_MAX, TREE_TEXT_LIMIT, type ContextBreakdown, type Query, type QueryOf, type QueryResults, type SessionState, type SessionTree, type TreeEntryText, type TreeFilter } from "../protocol/index.ts";
+import { MAX_APPROVALS, MAX_PROMPTS, MAX_QUESTIONS, MAX_SLASH_COMMANDS, SLASH_COMMAND_TEXT_LIMIT, TREE_ENTRY_TEXT_LIMIT, TREE_LABEL_LIMIT, TREE_ROWS_MAX, TREE_TEXT_LIMIT, type ContextBreakdown, type Query, type QueryOf, type QueryResults, type SessionState, type SessionTree, type TreeEntryText, type TreeFilter } from "../protocol/index.ts";
 import { ApiError, type CommandRequest, type LaunchRequest, MAX_PROMPT, type MemoriesRequest, type MemoryChangeRequest } from "./contract.ts";
 
 type CommandKind = CommandRequest["command"]["kind"];
-const COMMANDS = ["prompt", "ask", "abort", "shutdown", "compact", "rename", "model", "thinking", "reload", "new", "restart", "suggest", "dismiss", "approval", "tree", "label"] as const satisfies readonly CommandKind[];
+const COMMANDS = ["prompt", "ask", "abort", "shutdown", "compact", "rename", "model", "thinking", "reload", "new", "restart", "suggest", "dismiss", "approval", "question", "tree", "label"] as const satisfies readonly CommandKind[];
 
 /** A directory to start or resume pi in, on this machine (host null) or a remote host. */
 export interface ProjectChoice {
@@ -52,6 +52,7 @@ export function disabled(row: SessionRow, kind: CommandKind): string | null {
 	if (kind === "compact" && bridge.phase !== "idle") return "Compact only while idle";
 	if (kind === "ask" && bridge.asks.some((ask) => ask.status === "answering")) return "A side question is still answering";
 	if (kind === "approval" && !bridge.approvals?.length) return "No approval is pending";
+	if (kind === "question" && !bridge.questions?.length) return "No question is pending";
 	// pi takes no prompt while it summarizes the branch a move leaves.
 	if (kind === "prompt" && bridge.activity?.kind === "summarizing") return "The session is moving in its tree; prompt when it has moved";
 	if (kind === "tree" && bridge.phase !== "idle") return "Move in the session tree only while idle";
@@ -199,6 +200,10 @@ export class Sessions {
 			// Answers go back by id; ids identify one request and must not be shortened.
 			approvals: b?.approvals?.slice(-MAX_APPROVALS).map((a) => ({
 				id: clean(a.id, a.id.length), title: clean(a.title, 200), detail: clean(a.detail, 300), since: a.since, expiresAt: a.expiresAt,
+			})) ?? [],
+			// Answered by id and option index, so neither the id nor the list of options is shortened.
+			questions: b?.questions?.slice(-MAX_QUESTIONS).map((q) => ({
+				id: clean(q.id, q.id.length), text: clean(q.text, 4000), options: q.options.map((option) => clean(option, 300)), since: q.since,
 			})) ?? [],
 		};
 	}

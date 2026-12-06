@@ -26,6 +26,10 @@ internal fun suggestionCommand(direction: String): JSONObject {
     return command
 }
 
+/** The answer to one pending question: an option's index, or an explicit null that leaves the answer to the next prompt. */
+internal fun questionCommand(id: String, option: Int?): JSONObject =
+    JSONObject().put("kind", "question").put("id", id).put("option", option ?: JSONObject.NULL)
+
 /** The session page has no session to show any more, so the overview is the only honest place to be. */
 internal fun sessionPageLostSelection(screen: Screen, state: Dashboard): Boolean =
     screen == Screen.Session && state.connected && state.selected == null
@@ -125,6 +129,8 @@ class DashViewModel @JvmOverloads constructor(
     fun ask(session: Session) { run { repository.command(session, JSONObject().put("kind", "ask").put("question", ask.value)) } }
     /** Answers one pending approval by the id the host published; accept lets the request continue, deny stops it. */
     fun approve(session: Session, id: String, decision: String) { run { repository.command(session, JSONObject().put("kind", "approval").put("id", id).put("decision", decision)) } }
+    /** Answers one pending question with the index of the chosen option, or with null to answer it in the next prompt instead. */
+    fun answer(session: Session, id: String, option: Int?) { run { repository.command(session, questionCommand(id, option)) } }
     fun suggest(session: Session, direction: String = "") { run { repository.command(session, suggestionCommand(direction)) } }
     /** Removes an exited session from the list, here and in pi-dash, then returns to the list. */
     fun dismiss(session: Session) { run { repository.command(session, JSONObject().put("kind", "dismiss")); back() } }

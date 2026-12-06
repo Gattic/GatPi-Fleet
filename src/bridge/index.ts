@@ -24,10 +24,13 @@ import {
 	MAX_APPROVALS,
 	MAX_ASKS,
 	MAX_PROMPTS,
+	MAX_QUESTION_OPTIONS,
+	MAX_QUESTIONS,
 	MEMORY_SERVICE_EVENT,
 	type MemoryService,
 	MAX_SUGGESTION_DIRECTION,
 	type PendingApproval,
+	type PendingQuestion,
 	type PiUsage,
 	type PlanSnapshot,
 	PROMPT_SUGGESTION_CHANGED_EVENT,
@@ -35,6 +38,10 @@ import {
 	PROTOCOL_VERSION,
 	type Query,
 	type QueryResults,
+	type QuestionRequestData,
+	QUESTION_REQUEST_EVENT,
+	type QuestionSettleData,
+	QUESTION_SETTLE_EVENT,
 	ROADMAP_CHANGED_EVENT,
 	type SessionPatch,
 	type SessionState,
@@ -78,6 +85,10 @@ const APPROVAL_DETAIL_LIMIT = 300;
 const APPROVAL_ID_LIMIT = 80;
 /** The longest a requester may wait for a remote decision; a longer request falls back to the requester's own UI. */
 const APPROVAL_WAIT_MS = 10 * 60_000;
+/** A question's wording and options are bounded here so a requester cannot make every session update large. */
+const QUESTION_TEXT_LIMIT = 4000;
+const QUESTION_OPTION_LIMIT = 300;
+const QUESTION_ID_LIMIT = 80;
 
 /** Like clip, but keeps line breaks (Markdown). */
 function bound(text: string, limit: number): string {
@@ -421,6 +432,8 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 	let asking: AbortController | undefined;
 	/** Approvals an extension is waiting on, by id, with the requester's callback and expiry timer. */
 	const approvals = new Map<string, { approval: PendingApproval; respond: (decision: ApprovalDecision) => void; timer: NodeJS.Timeout }>();
+	/** Questions an extension is waiting on the person to answer, by id, with the requester's callback. */
+	const questions = new Map<string, { question: PendingQuestion; respond: (answer: number | undefined) => void }>();
 
 	function broadcast(message: BridgeMessage): void {
 		const line = encodeMessage(message);
@@ -685,6 +698,49 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 		}
 	}
 
+	/** Publishes the questions still waiting, oldest first; absent when none are pending. */
+	function publishQuestions(): void {
+		const list = [...questions.values()].map((entry) => entry.question).sort((a, b) => a.since - b.since);
+		set({ questions: list.length ? list : undefined });
+	}
+
+	function settleQuestion(id: string): void {
+		if (questions.delete(id)) publishQuestions();
+	}
+
+	/**
+	 * An extension that asks the person a question publishes it here while its own desktop dialog is open. Unlike an
+	 * approval it is taken without a connected viewer: it waits as long as the requester does, so a dashboard or phone
+	 * that connects later still sees that the session needs the person, and can answer.
+	 */
+	pi.events.on(QUESTION_REQUEST_EVENT, (data) => {
+		if (!state) return;
+		const payload = data as QuestionRequestData | undefined;
+		const request = payload?.request;
+		if (!payload || typeof payload.respond !== "function" || !request) return;
+		if (typeof request.id !== "string" || !request.id || request.id.length > QUESTION_ID_LIMIT) return;
+		if (typeof request.text !== "string" || !request.text.trim()) return;
+		const options: unknown = request.options;
+		if (!Array.isArray(options) || !options.length || options.length > MAX_QUESTION_OPTIONS) return;
+		if (!options.every((option) => typeof option === "string" && option.trim())) return;
+		if (questions.size >= MAX_QUESTIONS || questions.has(request.id)) return;
+		const question: PendingQuestion = {
+			id: request.id,
+			text: bound(request.text, QUESTION_TEXT_LIMIT),
+			options: (options as string[]).map((option) => clip(option, QUESTION_OPTION_LIMIT)),
+			since: Date.now(),
+		};
+		questions.set(question.id, { question, respond: payload.respond });
+		payload.handled = true;
+		publishQuestions();
+	});
+
+	/** A requester that stopped waiting (answered at the desktop, or its turn ended) withdraws its question. */
+	pi.events.on(QUESTION_SETTLE_EVENT, (data) => {
+		const id = (data as QuestionSettleData | undefined)?.id;
+		if (typeof id === "string") settleQuestion(id);
+	});
+
 	/** The session's tools as its requests declare them: the active ones, in their order. */
 	/**
 	 * Asks the session's model about the session: its own system prompt, tools, context, model,
@@ -920,6 +976,16 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 				settleApproval(command.id);
 				return;
 			}
+			case "question": {
+				const entry = questions.get(command.id);
+				if (!entry) throw new Error("question is no longer pending");
+				const { option } = command;
+				if (option !== null && !(Number.isInteger(option) && option >= 0 && option < entry.question.options.length)) throw new Error(`the question has no option ${String(option)}`);
+				// Tell the requester first: if its callback fails, the question stays pending for another try.
+				entry.respond(option ?? undefined);
+				settleQuestion(command.id);
+				return;
+			}
 			case "tree": {
 				if (!ctx.isIdle() || state.phase !== "idle") throw new Error("Move in the session tree only while idle");
 				if (typeof command.summarize !== "boolean") throw new Error("a move says whether to summarize the branch it leaves");
@@ -1041,6 +1107,7 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 		asking = undefined;
 		for (const entry of approvals.values()) clearTimeout(entry.timer);
 		approvals.clear();
+		questions.clear();
 		navigation = undefined;
 		state = undefined;
 		ctx = undefined;

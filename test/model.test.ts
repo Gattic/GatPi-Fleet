@@ -44,6 +44,12 @@ test("deriveStatus distinguishes the states the board shows", () => {
 	assert.equal(status({ lastSettledAt: NOW - 5000 }), "needs-you");
 	assert.deepEqual(deriveStatus({ bridge: bridge({ phase: "working", approvals: [{ id: "a", title: "Policy approval required", since: NOW - 4000, expiresAt: NOW + 60_000 }] }), connected: true, cpu: 0, childProcesses: 0 }, NOW), { kind: "needs-you", label: "approval", since: NOW - 4000 }, "a blocked tool call points at the session that waits for a decision");
 	assert.equal(status({ phase: "working", approvals: [{ id: "a", title: "x", since: NOW, expiresAt: NOW + 1 }, { id: "b", title: "y", since: NOW + 1, expiresAt: NOW + 2 }] }), "needs-you");
+	// The tool that asked the person a question is running, but the session waits on them, however long it has been quiet.
+	const asked = { phase: "working" as const, activity: { kind: "tool" as const, tool: "acp_tool", since: NOW - STALL_MS - 1 }, lastEventAt: NOW - STALL_MS - 1 };
+	const question = (id: string, since: number) => ({ id, text: "Which package manager?", options: ["1. npm", "2. pnpm"], since });
+	assert.deepEqual(deriveStatus({ bridge: bridge({ ...asked, questions: [question("q1", NOW - 3000)] }), connected: true, cpu: 0, childProcesses: 0 }, NOW), { kind: "needs-you", label: "needs you", since: NOW - 3000 }, "a question points at the session that waits for the person, not at the tool that asked");
+	assert.deepEqual(deriveStatus({ bridge: bridge({ ...asked, questions: [question("q1", NOW - 3000), question("q2", NOW - 2000)] }), connected: true, cpu: 0, childProcesses: 0 }, NOW), { kind: "needs-you", label: "needs you", since: NOW - 3000 }, "a batch waits since its first question");
+	assert.deepEqual(deriveStatus({ bridge: bridge({ ...asked, questions: undefined }), connected: true, cpu: 1, childProcesses: 0 }, NOW).label, "acp_tool", "once answered, the tool is working again");
 	assert.equal(status({ phase: "working", activity: { kind: "tool", tool: "bash", since: NOW } }), "working");
 	assert.equal(status({ phase: "working", lastEventAt: NOW - STALL_MS - 1, activity: { kind: "tool", tool: "bash", since: NOW - STALL_MS - 1 } }), "stalled", "a quiet tool with no CPU may need attention");
 	assert.equal(status({ phase: "working", lastEventAt: NOW - STALL_MS - 1, activity: { kind: "tool", tool: "bash", since: NOW - STALL_MS - 1 } }, { cpu: 2 }), "working", "long tool runs that use CPU are not stalls");

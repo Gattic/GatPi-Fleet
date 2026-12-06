@@ -40,6 +40,11 @@ host/session control or Bluetooth monitoring.
   search, folding, entry actions): they are compiled into the androidTest APK but
   were not run when the tree was merged, because that build host has no `adb`.
   Run them on an adb-capable host before calling the sheet physically verified.
+- A question from a live Antigravity ACP session answered on the phone: the
+  session listed as needs you, the Question card in place of the prompt, a batch
+  answered in turn, and pi's desktop dialog closing. `SessionQuestionsTest` ran on
+  an API 35 emulator, and the bridge was driven by GatPi-Harness's requester over
+  its socket, but not with a real ACP server, gateway and phone.
 
 ## Physical acceptance procedure
 

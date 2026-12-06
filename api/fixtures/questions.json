@@ -1,0 +1,88 @@
+{
+  "id": "178464e5ea5f1f1ac96e9627b16da774",
+  "revision": "780bdf15cee12de00525869ed68a8295",
+  "label": "project",
+  "project": "/project",
+  "status": {
+    "kind": "needs-you",
+    "label": "needs you",
+    "since": 1700000000000
+  },
+  "attentionKey": "178464e5ea5f1f1ac96e9627b16da774:needs-you:1700000000000",
+  "connected": true,
+  "model": null,
+  "thinking": null,
+  "contextPercent": null,
+  "plan": null,
+  "resources": null,
+  "usage": {
+    "tokens": 0,
+    "cost": 0
+  },
+  "commands": {
+    "prompt": null,
+    "ask": null,
+    "abort": null,
+    "shutdown": null,
+    "compact": "Compact only while idle",
+    "rename": null,
+    "model": null,
+    "thinking": null,
+    "reload": "Reload, new session and restart only while idle",
+    "new": "Reload, new session and restart only while idle",
+    "restart": "Reload, new session and restart only while idle",
+    "suggest": "Request a prompt suggestion only while idle",
+    "dismiss": "Only exited sessions can be dismissed",
+    "approval": "No approval is pending",
+    "question": null,
+    "tree": "Move in the session tree only while idle",
+    "label": null
+  },
+  "roadmap": null,
+  "lastPrompt": null,
+  "slashCommands": [
+    {
+      "name": "model",
+      "description": "Switch the session's model",
+      "argumentHint": "<provider/modelId>",
+      "source": "builtin"
+    },
+    {
+      "name": "skill:commit",
+      "description": "Commit work",
+      "argumentHint": null,
+      "source": "skill"
+    }
+  ],
+  "context": null,
+  "prompts": [],
+  "lastSaid": null,
+  "suggestion": null,
+  "error": null,
+  "models": [],
+  "allModels": [],
+  "tools": [],
+  "asks": [],
+  "approvals": [],
+  "questions": [
+    {
+      "id": "question-5d0c7f4e-2a61-4b9e-9f13-0c8e2d1a7b34",
+      "text": "[app/build.gradle.kts](file:///project/app/build.gradle.kts) sets versionCode = 1 and versionName = \"1.0.0\".\nHow should the release be versioned?",
+      "options": [
+        "1. (Recommended) Bump versionCode to 2 and versionName to 1.0.1",
+        "2. Keep versionCode 1 and versionName 1.0.0",
+        "3. I will specify the versions"
+      ],
+      "since": 1700000000000
+    },
+    {
+      "id": "question-9b47e2d8-6c1a-4f3e-8d25-7a9c0e4b1f62",
+      "text": "Should R8 code and resource shrinking be enabled for the release build?",
+      "options": [
+        "1. (Recommended) Enable R8 shrinking with keep rules for persisted enums",
+        "2. Leave shrinking off"
+      ],
+      "since": 1700000000004
+    }
+  ]
+}

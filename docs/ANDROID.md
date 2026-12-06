@@ -358,6 +358,19 @@ visible before opening it. Update the gateway, remote relays and bridges (protoc
 existing sessions. Decisions are disabled while the connection is stale, a receipt is pending, or the
 host reports that no answer is available.
 
+When a session's agent asks you a multiple-choice question (an Antigravity ACP server's question, offered by
+GatPi-Harness's ACP provider), the session is listed as **needs you** instead of the tool that asked it, and
+Chat replaces the prompt with a **Question** card: the question's wording, its options to choose from, and
+**Answer**, which sends the chosen option. **Answer in next prompt** declines it, as Esc does in pi's dialog:
+the turn ends with the question in its reply, and your next prompt answers it. Questions asked together are
+answered one after another, oldest first, with the number still waiting beside the card's title; the prompt,
+with its unsent draft, returns once none is left. pi's own dialog stays open beside the card and the first
+answer from either wins: answering on the phone closes the dialog, and answering at the desktop, or the turn
+ending, removes the card. Unlike an approval, a question reaches the phone even when it connects after the
+question was asked. It needs this gateway and bridge, and GatPi-Harness's ACP provider that offers its
+questions to pi-dash; `/reload` existing sessions. Answers are disabled while the connection is stale, a
+receipt is pending, or the host reports that no answer is available.
+
 Missing resource/context fields display as unknown rather than zero. Cost is
 pi's API-equivalent usage, not a provider subscription invoice.
 
