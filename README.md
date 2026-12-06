@@ -10,7 +10,9 @@ troubleshooting. This README remains the reference for current commands and beha
 - **State at a glance**: working (with the current tool or thinking/writing), waiting for you,
   error / rate limited, stalled, exited. When a session starts needing you, its row is highlighted,
   and `Tab` jumps to the session that has waited longest. Running background jobs and subagents
-  keep a session working rather than waiting for you, in both pi-dash and Android.
+  keep a session working rather than waiting for you, in both pi-dash and Android. A session whose
+  agent asked you a question (an Antigravity ACP server's multiple-choice question, for one) needs
+  you until it is answered, rather than showing the tool that asked it.
   An activity lane shows the last hour,
   even right after pi-dash starts.
 - **Crash recovery**: interrupted sessions survive dashboard restarts. Press `e` to find them across
@@ -586,7 +588,8 @@ share and cost, but they are not added to the session's totals.
 The optional `pi-dash-server` gateway exposes session management to the Android companion over
 local HTTPS/WSS. G1 glasses are a read-only glance surface; actions remain on the phone. A session
 waiting on an extension's approval shows an **Approvals** card where the phone can accept or deny
-that request. There is no cloud, microphone, arbitrary shell endpoint, or automatic command replay.
+that request, and a question the session's agent asked takes the prompt's place in Chat as a
+multiple-choice answer until it is answered. There is no cloud, microphone, arbitrary shell endpoint, or automatic command replay.
 Optional background monitoring keeps the host connection after the app closes and notifies you when
 a session starts needing you; it runs a `connectedDevice` foreground service (`MonitorService`) with
 one minimal service notification and needs the Android 13+ `POST_NOTIFICATIONS` runtime permission.
