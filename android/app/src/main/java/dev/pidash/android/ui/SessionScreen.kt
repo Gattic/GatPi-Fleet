@@ -141,7 +141,7 @@ internal fun SessionScreen(vm: DashViewModel, state: Dashboard, enabled: Boolean
                         ContextBreakdownCard(detail.context)
                         ResourcesCard(session)
                     }
-                    SessionTab.Manage -> ManageTab(vm, state, detail, enabled, can, { if (vm.gitCommitPrompt(session)) revealComposer = true }, {
+                    SessionTab.Manage -> ManageTab(vm, state, detail, enabled, can, { if (vm.gitCommitPrompt(session)) { revealComposer = true; tab = SessionTab.Chat } }, {
                         revealComposer = true; tab = SessionTab.Chat
                     })
                 }
