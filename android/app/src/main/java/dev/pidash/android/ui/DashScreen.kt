@@ -36,12 +36,17 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.pidash.android.Confirmation
@@ -50,6 +55,7 @@ import dev.pidash.android.Pending
 import dev.pidash.android.R
 import dev.pidash.android.Screen
 import dev.pidash.android.Session
+import dev.pidash.android.localNetworkAllowed
 
 /** App shell: top bar, gateway status line, pending-receipt banner, current screen and navigation. */
 @Composable
@@ -63,6 +69,10 @@ fun DashScreen(vm: DashViewModel = viewModel()) {
     val actionsEnabled = state.fresh && pending == null && !busy
     // Not observable itself; pairing, erasing and each connection attempt change the state above, so re-read it here.
     val host = vm.repository.host()
+    // Read on every resume: the permission prompt and system settings both return through onResume.
+    val context = LocalContext.current
+    var localNetwork by remember { mutableStateOf(localNetworkAllowed(context)) }
+    LifecycleResumeEffect(Unit) { localNetwork = localNetworkAllowed(context); onPauseOrDispose {} }
     BackHandler(screen != Screen.Sessions, vm::back)
     Scaffold(
         topBar = {
@@ -76,7 +86,7 @@ fun DashScreen(vm: DashViewModel = viewModel()) {
         bottomBar = { if (screen !in listOf(Screen.Session, Screen.Jobs, Screen.Memories)) DashNavigation(screen, state.fresh, vm) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
-            StatusLine(state.message, busy)
+            StatusLine(if (localNetwork) state.message else "Local network access is off, so pi-dash cannot reach the gateway. Allow it in the app's Android settings.", busy)
             pending?.let { p ->
                 PendingBanner(
                     p, canCheck = state.fresh && !busy,

@@ -223,6 +223,11 @@ Pinned toolchain: Gradle 9.9.3, AGP 9.5.3 (built-in Kotlin), Kotlin 2.5.0, Compo
 (Android 12+) and targets API 37. Play Store publication is not configured; reassess
 target-SDK requirements before distribution there.
 
+On Android 17 (API 37) an app targeting API 37 cannot reach private LAN or VPN
+addresses, such as the gateway's, without the runtime `ACCESS_LOCAL_NETWORK`
+permission. The app asks for it on first launch. If it is refused, the dashboard
+stays offline and says so until it is allowed in the app's Android settings.
+
 ```sh
 cd android
 export JAVA_HOME=/path/to/android-studio/jbr
