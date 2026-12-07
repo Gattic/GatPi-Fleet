@@ -10,6 +10,7 @@ import piDashBridge from "../src/bridge/index.ts";
 import { type ApprovalRequestData, emptyUsage, LineDecoder, MAX_PROMPTS, MAX_SUGGESTION_DIRECTION, type PromptSuggestionModelReply, type QuestionRequestData, socketPath, type BridgeMessage, type SessionState } from "../src/protocol/index.ts";
 import { RecoveryJournal } from "../src/manager/recovery.ts";
 import { roadmapFixture } from "../scripts/roadmap-fixture.ts";
+import { swarmFixture, swarmServiceFixture } from "../scripts/swarm-fixture.ts";
 import { TREE_LEAF, treeEntries, treeNodes } from "../scripts/tree-fixture.ts";
 import { posixTest } from "./platform.ts";
 
@@ -344,6 +345,21 @@ test("bridge carries nested roadmap viewer snapshots and clears them without inv
 	assert.deepEqual((await snapshot()).plan?.viewer, plan.viewer);
 	publish(null);
 	assert.equal((await snapshot()).plan, undefined);
+});
+
+test("bridge carries bounded swarm snapshots, ignores malformed frames and clears on null", async (t) => {
+	const { bus, snapshot } = startBridge(t);
+	assert.equal((await snapshot()).swarm, undefined, "an absent publisher is not an empty successful swarm");
+	bus.get("swarm:service")!(swarmServiceFixture());
+	bus.get("swarm:changed")!(swarmFixture({ service: undefined }));
+	const carried = (await snapshot()).swarm;
+	assert.equal(carried?.service?.service, "swarm");
+	assert.equal(carried?.runs.length, 1);
+	assert.equal(carried?.runs[0].posts[0].bodyOmitted, true, "the projection is body-free");
+	bus.get("swarm:changed")!({ schemaVersion: 1, runs: [{ runId: "bad" }] });
+	assert.equal((await snapshot()).swarm?.runs.length, 1, "a malformed frame cannot erase the last known projection");
+	bus.get("swarm:changed")!(null);
+	assert.equal((await snapshot()).swarm, undefined, "a null publisher clears the projection");
 });
 
 test("bridge counts tool progress and raw provider events as activity", async (t) => {

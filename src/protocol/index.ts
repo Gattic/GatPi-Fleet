@@ -140,6 +140,163 @@ export interface PlanSnapshot {
 
 export const ROADMAP_CHANGED_EVENT = "roadmap:changed";
 
+/** Version of the read-only swarm projection the Harness publisher emits. */
+export const SWARM_SNAPSHOT_VERSION = 1;
+
+/** Capabilities the owning Harness session reports for its swarm service. */
+export interface SwarmServiceDescriptor {
+	schemaVersion: number;
+	service: "swarm";
+	enabled: boolean;
+	autoRouter: "off" | string;
+	capabilities: Record<string, boolean | string>;
+	note?: string;
+}
+
+export interface SwarmCounts {
+	members: number;
+	tasks: number;
+	attempts: number;
+	artifacts: number;
+	verifications: number;
+	posts: number;
+	activeAttempts: number;
+}
+
+export interface SwarmBudgets {
+	activationsUsed: number;
+	maxActivations: number | null;
+	postsUsed: number;
+	maxPosts: number | null;
+	wallClockMs: number | null;
+	wallClockRemainingMs: number | null;
+}
+
+export interface SwarmOwnership {
+	present: boolean;
+	live: boolean;
+	epoch: number | null;
+	reason: string | null;
+}
+
+/** Bounded summary of one durable swarm run. */
+export interface SwarmRunSummary {
+	runId: string;
+	seq: number;
+	digest?: string | null;
+	state: string;
+	task: string;
+	title: string;
+	terminal: boolean;
+	terminalReason: string | null;
+	mutation: "read-only" | string;
+	createdAt: string;
+	settledAt?: string | null;
+	deadlineAt?: string | null;
+	/** Publisher time of this summary; a stale run keeps its last known values. */
+	updatedAt: string;
+	counts: SwarmCounts;
+	budgets: SwarmBudgets;
+	ownership: SwarmOwnership;
+}
+
+export interface SwarmMemberView {
+	memberId: string;
+	handle: string;
+	roleId: string;
+	status: string;
+	statusReason?: string | null;
+	attemptCount: number;
+	lastDisposition?: string | null;
+	currentAttemptId?: string | null;
+}
+
+export interface SwarmTaskView {
+	taskId: string;
+	revision: number;
+	ownerHandle: string;
+	status: string;
+	scope: string;
+	dependencies: string[];
+	expectedArtifacts: string[];
+	artifactId?: string | null;
+	verificationOutcome?: string | null;
+}
+
+export interface SwarmAttemptView {
+	attemptId: string;
+	memberHandle: string;
+	taskId?: string | null;
+	status: string;
+	resultStatus?: string | null;
+	disposition?: string | null;
+	subagentId?: string | null;
+	startedAt?: string | null;
+	settledAt?: string | null;
+}
+
+export interface SwarmArtifactView {
+	artifactId: string;
+	taskId?: string | null;
+	type: string;
+	revision: number;
+	digest: string;
+	validation: string;
+}
+
+export interface SwarmVerificationView {
+	verificationId: string;
+	artifactId?: string | null;
+	taskId?: string | null;
+	outcome: string;
+	invalidated: boolean;
+}
+
+export interface SwarmAlertView {
+	code: string;
+	seq: number;
+	reason: string;
+	memberHandle?: string | null;
+}
+
+/** Board metadata only: bodies are withheld from the Fleet projection in this release. */
+export interface SwarmPostView {
+	postId: string;
+	seq: number;
+	authorHandle: string;
+	recipientHandles: string[];
+	kind: string;
+	taskId?: string | null;
+	bodyChars: number;
+	bodyOmitted: true;
+}
+
+/** One run as the owning Harness session publishes it: bounded, read-only and body-free. */
+export interface SwarmRunView extends SwarmRunSummary {
+	members: SwarmMemberView[];
+	tasks: SwarmTaskView[];
+	attempts: SwarmAttemptView[];
+	artifacts: SwarmArtifactView[];
+	verifications: SwarmVerificationView[];
+	alerts: SwarmAlertView[];
+	posts: SwarmPostView[];
+	postsHasMore: boolean;
+}
+
+/** Published on `swarm:changed`: the latest bounded projection of recent runs. */
+export interface SwarmSnapshot {
+	schemaVersion: number;
+	updatedAt: string;
+	service?: SwarmServiceDescriptor;
+	runs: SwarmRunView[];
+}
+
+/** Published on `swarm:service` before any run exists. */
+export const SWARM_SERVICE_EVENT = "swarm:service";
+export const SWARM_CHANGED_EVENT = "swarm:changed";
+/** A missing publisher is unsupported, never an empty successful swarm. */
+export const SWARM_UNSUPPORTED = "unsupported";
+
 /** Published by the GatPi-Harness prompt-suggestions extension: the suggested next prompt, or null. */
 export const PROMPT_SUGGESTION_CHANGED_EVENT = "prompt-suggestion:changed";
 /** Request the publisher's retry, shaped by an optional direction; respond(null) accepts, respond(error) rejects synchronously. */
@@ -472,6 +629,8 @@ export interface SessionState extends SessionIdentity {
 	/** Per-minute usage (direct + indirect) for the last two hours. */
 	usageMinutes: UsageMinute[];
 	plan?: PlanSnapshot;
+	/** The owning Harness session's read-only swarm projection; absent without a swarm publisher. */
+	swarm?: SwarmSnapshot;
 	/** Most recent tool runs, oldest first. */
 	tools: ToolRun[];
 	/** State changes over the last TIMELINE_MS, oldest first, starting no earlier than the pi process. */

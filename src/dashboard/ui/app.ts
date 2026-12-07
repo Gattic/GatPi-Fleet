@@ -40,6 +40,7 @@ import { JobsPage } from "./views/jobs.ts";
 import { MemoriesPage } from "./views/memories.ts";
 import { OverviewPage } from "./views/overview.ts";
 import { RoadmapPage } from "./views/roadmap.ts";
+import { SwarmPage } from "./views/swarm.ts";
 import { background, SPINNER, statusCell, TABS, tabAt, type ViewContext, type ViewName } from "./views/shared.ts";
 import { UsagePage } from "./views/usage.ts";
 
@@ -93,7 +94,7 @@ export class App implements Component {
 	// A view's key hints at a width never change, and fitting them costs more than any other line of a frame.
 	private hints?: { view: ViewName; width: number; line: string };
 	private spinnerIndex = 0;
-	private readonly pages: Record<ViewName, Page> = { overview: new OverviewPage(), detail: new DetailPage(), jobs: new JobsPage(), usage: new UsagePage(), context: new ContextPage(), roadmap: new RoadmapPage(), memories: new MemoriesPage() };
+	private readonly pages: Record<ViewName, Page> = { overview: new OverviewPage(), detail: new DetailPage(), jobs: new JobsPage(), usage: new UsagePage(), context: new ContextPage(), roadmap: new RoadmapPage(), swarm: new SwarmPage(), memories: new MemoriesPage() };
 	/** Lines the frame put above the page (the interrupted-sessions banner), for the mouse. */
 	private bannerRows = 0;
 	private overlay?: OverlayHandle;

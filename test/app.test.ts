@@ -27,6 +27,7 @@ import { App } from "../src/dashboard/ui/app.ts";
 import { Help } from "../src/dashboard/ui/overlays.ts";
 import { COMMIT_REVIEW_PROMPT } from "../src/manager/actions/git.ts";
 import { roadmapFixture } from "../scripts/roadmap-fixture.ts";
+import { swarmFixture, swarmRunFixture, swarmServiceFixture } from "../scripts/swarm-fixture.ts";
 import { UsageIndex } from "../src/manager/usage/usage-index.ts";
 import { type Command, emptyUsage, type SessionState } from "../src/protocol/index.ts";
 import { posixTest } from "./platform.ts";
@@ -330,6 +331,40 @@ test("the roadmap page handles no selection, unpublished plans and plan clearing
 	assert.match(page(), /No pi sessions running|SESSION +STATE/);
 	assert.equal(ui.dialog(), undefined);
 	assert.deepEqual(ui.sent, []);
+});
+
+test("the swarm page shows the read-only projection, moves between runs and labels stale/disabled states", () => {
+	const ui = harness("/nonexistent");
+	const base: SessionState = { pid: 101, cwd: "/work", sessionId: "s", instanceId: "instance", phase: "idle", phaseSince: 1, lastEventAt: 1, usage: { direct: emptyUsage(), indirect: emptyUsage() }, usageMinutes: [], tools: [], timeline: [], models: [], asks: [], prompts: [], slashCommands: [] };
+	const page = () => strip(ui.app.render(120).join("\n"));
+	ui.press("w");
+	assert.match(page(), /No session selected/);
+	ui.store.setState(101, base);
+	assert.match(page(), /No swarm runs published for work/, "a bridge without a swarm publisher publishes no runs");
+	const live = swarmFixture({ updatedAt: new Date().toISOString(), runs: [swarmRunFixture({ runId: "swarm_a" }), swarmRunFixture({ runId: "swarm_b", title: "Second swarm run", updatedAt: new Date().toISOString() })] });
+	const sessions = ui.store.ordered().length;
+	ui.store.setState(101, { ...base, swarm: live });
+	assert.equal(ui.store.ordered().length, sessions, "swarm runs and attempts are not sessions");
+	assert.match(page(), /SWARM +1 work 0s ago/, "the header names the session and snapshot age");
+	assert.match(page(), /live · 2 runs · read-only projection/, "the page is live while snapshots arrive");
+	assert.match(page(), /swarm_a/);
+	assert.match(page(), /@lead researcher active attempts=1/);
+	assert.match(page(), /task_plan r1 settled owner=@lead verify=passed/);
+	assert.match(page(), /board \(bodies withheld\)/);
+	assert.match(page(), /#40 @lead → @worker \[progress_summary\] task_plan 120 chars/);
+	ui.press("j");
+	assert.match(page(), /Second swarm run/, "↓ shows the next run's detail");
+	ui.store.setState(101, { ...base, swarm: swarmFixture({ updatedAt: "2026-10-22T12:00:00.000Z" }) });
+	assert.match(page(), /last known · .* ago/, "an old snapshot keeps its values but is labelled stale");
+	ui.store.setState(101, { ...base, swarm: swarmFixture({ service: { ...swarmServiceFixture(), enabled: false } }) });
+	assert.match(page(), /Swarm runtime is disabled in this session/);
+	ui.store.setState(101, { ...base, swarm: swarmFixture({ runs: [] }) });
+	assert.match(page(), /No swarm runs yet/);
+	ui.store.setState(101, base);
+	assert.match(page(), /No swarm runs published for work/);
+	ui.press("\x1b");
+	assert.match(page(), /No pi sessions running|SESSION +STATE/);
+	assert.deepEqual(ui.sent, [], "viewing the swarm page sends no commands or model prompts");
 });
 
 test("J opens the jobs page from sessions, its cursor moves through background work and Esc returns", () => {
@@ -895,13 +930,13 @@ test("a click on a tab opens it, a click on a session row selects it, and [ ] wa
 	assert.match(ui.app.render(140).map(strip)[bravo], /^▌2 bravo/, "a click on a row selects its session");
 	assert.equal(ui.app.handleMouse(mouse("click", 139, 0)), undefined, "the clock is no tab");
 
-	const active = () => ["sessions", "detail", "jobs", "usage", "context", "roadmap", "memories"].find((tab) => new RegExp(`\\x1b\\[1m(\\x1b\\[[0-9;]*m)* ${tab}`).test(ui.app.render(140)[0]));
+	const active = () => ["sessions", "detail", "jobs", "usage", "context", "roadmap", "swarm", "memories"].find((tab) => new RegExp(`\\x1b\\[1m(\\x1b\\[[0-9;]*m)* ${tab}`).test(ui.app.render(140)[0]));
 	const walked = [];
-	for (let step = 0; step < 7; step++) {
+	for (let step = 0; step < 8; step++) {
 		ui.press("]");
 		walked.push(active());
 	}
-	assert.deepEqual(walked, ["detail", "jobs", "usage", "context", "roadmap", "memories", "sessions"], "] goes to the next tab and wraps");
+	assert.deepEqual(walked, ["detail", "jobs", "usage", "context", "roadmap", "swarm", "memories", "sessions"], "] goes to the next tab and wraps");
 	ui.press("[");
 	assert.equal(active(), "memories", "[ goes back");
 });
@@ -1238,7 +1273,7 @@ test("abort, said, resume and restart are offered by the session menu, not by th
 	const bar = strip(ui.app.render(400).at(-1) ?? "");
 	assert.match(bar, /1-9 select  Tab next ◆  ⏎ detail  p prompt  i ask  H Hermes  g git  m menu  v peek  a attach  n new  e interrupted  c close  h hosts  \? help  q quit/);
 	for (const tab of [/o roadmap/, /u usage/, /K context/, /J jobs/]) assert.doesNotMatch(bar, tab, "the tab bar names its tabs' keys");
-	assert.match(strip(ui.app.render(400)[0]), /detail ⏎ +jobs J +usage u +context K +roadmap o +memories y/);
+	assert.match(strip(ui.app.render(400)[0]), /detail ⏎ +jobs J +usage u +context K +roadmap o +swarm w +memories y/);
 	for (const moved of [/x abort/, /s said/, /r resume/, /S restart/]) assert.doesNotMatch(bar, moved);
 
 	ui.press("m", "s");

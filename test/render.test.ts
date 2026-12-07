@@ -715,9 +715,9 @@ test("the title bar keeps today's total in view at 100 columns with remote hosts
 			assert.ok(visibleWidth(lines[0]) <= width);
 		}
 	}
-	assert.match(strip(renderOverview(ctx, 200, 30)[0]), /pi-dash +sessions +detail ⏎ +jobs J +usage u +context K +roadmap o +memories y +⠹ 1 working +◆ 1 needs you +✖ 1 error +⚙ 1 job +\$1235 today/, "a wide bar spells everything out and names each tab's key");
-	assert.match(strip(renderOverview(ctx, 100, 30)[0]), /^ +sessions +detail +jobs +usage +context +roadmap +memories +⠹ 1 +◆ 1 +✖ 1 +⚙ 1 +\$1235 +\d\d:\d\d $/, "a bar without the room gives up the tabs' keys, the words and the name before today's total");
-	assert.match(strip(renderOverview(ctx, 80, 30)[0]), /^ +sessions +detail jobs usage context roadmap memories +⠹ 1 +◆ 1 +✖ 1 +\d\d:\d\d $/, "a narrow one keeps the seven tabs, closer together, the counts and the clock");
+	assert.match(strip(renderOverview(ctx, 200, 30)[0]), /pi-dash +sessions +detail ⏎ +jobs J +usage u +context K +roadmap o +swarm w +memories y +⠹ 1 working +◆ 1 needs you +✖ 1 error +⚙ 1 job +\$1235 today/, "a wide bar spells everything out and names each tab's key");
+	assert.match(strip(renderOverview(ctx, 100, 30)[0]), /^ +sessions +detail +jobs +usage +context +roadmap +swarm +memories +⠹ 1 +◆ 1 +✖ 1 +⚙ 1 +\$1235 +\d\d:\d\d $/, "a bar without the room gives up the tabs' keys, the words and the name before today's total");
+	assert.match(strip(renderOverview(ctx, 80, 30)[0]), /^ +sessions +detail jobs usage context roadmap swarm memories +⠹ 1 +◆ 1 +✖ 1 +\d\d:\d\d $/, "a narrow one keeps the eight tabs, closer together, the counts and the clock");
 });
 
 test("detail shows the reply as one line, then the suggested next prompt", () => {

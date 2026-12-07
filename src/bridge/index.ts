@@ -45,6 +45,11 @@ import {
 	type QuestionSettleData,
 	QUESTION_SETTLE_EVENT,
 	ROADMAP_CHANGED_EVENT,
+	SWARM_CHANGED_EVENT,
+	SWARM_SERVICE_EVENT,
+	SWARM_SNAPSHOT_VERSION,
+	type SwarmServiceDescriptor,
+	type SwarmSnapshot,
 	type SessionPatch,
 	type SessionState,
 	socketDir,
@@ -237,7 +242,33 @@ function providerOwnedRequest(entries: readonly SessionEntry[]): boolean {
 	return false;
 }
 
-function initialState(pi: ExtensionAPI, ctx: ExtensionContext, published: Pick<SessionState, "plan" | "suggestion" | "memoryWriter">, capturedSystem: SystemMessage | undefined): SessionState {
+/** A swarm snapshot is bounded, versioned and body-free; a malformed one is ignored, never guessed. */
+const SWARM_RUN_LIMIT = 20;
+function boundSwarmService(data: unknown): SwarmServiceDescriptor | undefined {
+	const value = data as SwarmServiceDescriptor | undefined;
+	if (!value || typeof value !== "object" || value.service !== "swarm" || value.schemaVersion !== SWARM_SNAPSHOT_VERSION) return undefined;
+	if (typeof value.enabled !== "boolean" || typeof value.autoRouter !== "string" || !value.capabilities || typeof value.capabilities !== "object") return undefined;
+	return value;
+}
+
+function boundSwarmSnapshot(data: unknown, service: SwarmServiceDescriptor | undefined): SwarmSnapshot | undefined {
+	const value = data as SwarmSnapshot | undefined;
+	if (!value || typeof value !== "object" || value.schemaVersion !== SWARM_SNAPSHOT_VERSION || !Array.isArray(value.runs)) return undefined;
+	const valid = (run: unknown): run is SwarmSnapshot["runs"][number] => {
+		const candidate = run as SwarmSnapshot["runs"][number] | undefined;
+		return Boolean(candidate && typeof candidate.runId === "string" && typeof candidate.state === "string" && Array.isArray(candidate.members) && Array.isArray(candidate.tasks));
+	};
+	if (!value.runs.every(valid)) return undefined;
+	const runs = value.runs.slice(0, SWARM_RUN_LIMIT);
+	return {
+		schemaVersion: SWARM_SNAPSHOT_VERSION,
+		updatedAt: typeof value.updatedAt === "string" ? value.updatedAt : new Date().toISOString(),
+		service: service ?? value.service,
+		runs,
+	};
+}
+
+function initialState(pi: ExtensionAPI, ctx: ExtensionContext, published: Pick<SessionState, "plan" | "suggestion" | "memoryWriter" | "swarm">, capturedSystem: SystemMessage | undefined): SessionState {
 	const now = Date.now();
 	const entries = ctx.sessionManager.getEntries();
 	const idle = ctx.isIdle();
@@ -335,6 +366,7 @@ function initialState(pi: ExtensionAPI, ctx: ExtensionContext, published: Pick<S
 		usage: { direct, indirect },
 		usageMinutes,
 		plan: published.plan,
+		swarm: published.swarm,
 		suggestion: published.suggestion,
 		memoryWriter: published.memoryWriter,
 		tools: recentTools,
@@ -411,6 +443,8 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 	}
 	// The roadmap, prompt suggestions and the memory service may publish before this extension's session_start runs.
 	let plan: PlanSnapshot | undefined;
+	let swarm: SwarmSnapshot | undefined;
+	let swarmService: SwarmServiceDescriptor | undefined;
 	let suggestion: string | undefined;
 	let memoryService: MemoryService | undefined;
 	let server: Server | undefined;
@@ -1142,6 +1176,27 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 		set({ plan });
 	});
 
+	pi.events.on(SWARM_SERVICE_EVENT, (data) => {
+		const descriptor = boundSwarmService(data);
+		if (!descriptor) return;
+		swarmService = descriptor;
+		if (swarm) set({ swarm: { ...swarm, service: descriptor } });
+	});
+
+	pi.events.on(SWARM_CHANGED_EVENT, (data) => {
+		// A null publisher means the run list was cleared; a malformed snapshot is
+		// ignored so a bad frame cannot erase the last known projection.
+		if (data === null || data === undefined) {
+			swarm = undefined;
+			set({ swarm: undefined });
+			return;
+		}
+		const next = boundSwarmSnapshot(data, swarmService);
+		if (!next) return;
+		swarm = next;
+		set({ swarm: next });
+	});
+
 	pi.events.on(PROMPT_SUGGESTION_CHANGED_EVENT, (data) => {
 		suggestion = typeof data === "string" && data.trim() ? bound(data, SUGGESTION_LIMIT) : undefined;
 		set({ suggestion });
@@ -1156,7 +1211,7 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 		if (context.mode !== "tui") return;
 		ctx = context;
 		capturedSystem = undefined;
-		state = initialState(pi, context, { plan, suggestion, memoryWriter: memoryService ? true : undefined }, capturedSystem);
+		state = initialState(pi, context, { plan, swarm: swarm ? { ...swarm, service: swarm.service ?? swarmService } : undefined, suggestion, memoryWriter: memoryService ? true : undefined }, capturedSystem);
 		settled = { direct: { ...state.usage.direct }, indirect: { ...state.usage.indirect } };
 		partialUsageKey = "";
 		liveContextAt = 0;
@@ -1169,6 +1224,8 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 	pi.on("session_shutdown", (event) => {
 		// The service is of the copy this session held; what replaces the session publishes its own.
 		memoryService = undefined;
+		swarm = undefined;
+		swarmService = undefined;
 		if (!state) return;
 		// Reload closes the extension, not the conversation. Keep recovery until its replacement
 		// records ownership, so a fatal error or OOM during reload cannot erase the current session.

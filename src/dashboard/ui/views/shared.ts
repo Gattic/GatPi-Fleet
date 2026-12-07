@@ -44,7 +44,7 @@ export const MIN_MEM_SCALE = 4 * 1024 ** 3;
 /** CPU charts never scale below one core. */
 export const MIN_CPU_SCALE = 1;
 
-export type ViewName = "overview" | "detail" | "jobs" | "usage" | "context" | "roadmap" | "memories";
+export type ViewName = "overview" | "detail" | "jobs" | "usage" | "context" | "roadmap" | "swarm" | "memories";
 
 /** The pages in tab order, each with its label and the key that opens it. */
 export const TABS: readonly (readonly [view: ViewName, label: string, key: string])[] = [
@@ -54,6 +54,7 @@ export const TABS: readonly (readonly [view: ViewName, label: string, key: strin
 	["usage", "usage", "u"],
 	["context", "context", "K"],
 	["roadmap", "roadmap", "o"],
+	["swarm", "swarm", "w"],
 	["memories", "memories", "y"],
 ];
 
@@ -140,7 +141,8 @@ function titleStatus(ctx: ViewContext, level: number): string {
 		spend,
 		theme.muted(new Date(ctx.now).toTimeString().slice(0, 5)),
 	].filter(Boolean);
-	return `${parts.join(long ? "   " : "  ")} `;
+	// A narrow bar gives up the gaps between figures before it gives up the clock.
+	return `${parts.join(long ? "   " : level >= 2 ? " " : "  ")} `;
 }
 
 /** Tab keys go first when the bar is too narrow, then the words, the name, the space between the tabs, the spend and the work count. */
