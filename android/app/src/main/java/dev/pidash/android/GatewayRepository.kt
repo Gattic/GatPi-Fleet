@@ -36,7 +36,7 @@ suspend fun gatewayJson(client: OkHttpClient, origin: String, token: String, pat
     val request = Request.Builder().url(origin + path).header("Authorization", "Bearer $token")
     if (body != null) request.post(body.toString().toRequestBody("application/json".toMediaType()))
     client.newCall(request.build()).execute().use { response ->
-        val source = response.body?.source() ?: throw IOException("Empty gateway response")
+        val source = response.body.source()
         source.request(1_048_577)
         require(source.buffer.size <= 1_048_576) { "Gateway response too large" }
         val json = JSONObject(source.readUtf8())
