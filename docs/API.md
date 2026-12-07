@@ -18,7 +18,7 @@ Errors use HTTP status plus `{ "error": "description" }`.
 
 | Method/path | Response |
 |---|---|
-| `GET /api/v1/info` | `version`, `epoch`, host `label`, `capabilities` (`sessions`, `commands`, `launch`, `usage`, `git`, `context`, `memories`, `memory-changes`, `g1-display`, `tree`, `suggestion-model`) |
+| `GET /api/v1/info` | `version`, `epoch`, host `label`, `capabilities` (`sessions`, `commands`, `launch`, `usage`, `git`, `context`, `memories`, `memory-changes`, `g1-display`, `tree`, `suggestion-model`, `swarm-control`) |
 | `GET /api/v1/sessions` | `sessions` overview array (epoch is supplied by info/the stream) |
 | `GET /api/v1/sessions/:id` | Selected detail object |
 | `GET /api/v1/sessions/:id/git` | Git menu: `epoch`, `revision`, `location`, `head`, nullable `branch`/`upstream`/`pushRemote`, `ahead`/`behind`, `tree`, working-session `warning`, editable `commitPrompt`, and `actions` (`kind`, `label`, nullable `blocked`/`description`) |
@@ -314,6 +314,57 @@ maximum frame/backpressure: 1 MiB. Limits: 240 HTTP/upgrade requests per source 
 per minute, 60 mutation requests/device/minute, 120 memory questions/device/minute, 120 subscriptions/device/minute,
 and bounded socket/device counts. There is no credential-independent health data.
 
+## Swarm operator control
+
+When the selected session publishes a swarm service with `control: "operator-confirmed"`, Fleet may
+send one typed control command through the same authenticated session-command endpoint:
+
+```json
+{
+  "requestId": "a fresh UUID",
+  "epoch": "current gateway UUID",
+  "revision": "revision from the selected session",
+  "command": {
+    "kind": "swarm",
+    "commandId": "a stable UUID reused only for this action",
+    "operation": "cancel",
+    "runId": "swarm_...",
+    "expectedSeq": 42,
+    "expectedState": "running",
+    "confirmation": "swarm_..."
+  }
+}
+```
+
+`pause`, `resume` and `cancel` require `confirmation` to equal `runId`. `message` requires
+`recipient` (one member handle) and `text` (1–4,000 characters) and may omit confirmation. The
+gateway refuses a run that is no longer published, a changed `expectedSeq` or `expectedState`, a
+terminal run for pause/resume/cancel, and a Harness whose service descriptor does not advertise the
+operation or control capability. The owning Harness repeats the stale-target and confirmation checks
+immediately before dispatch.
+
+An accepted receipt's `result` is a bounded swarm receipt:
+
+```json
+{
+  "schemaVersion": 1,
+  "commandId": "the command id",
+  "operation": "cancel",
+  "runId": "swarm_...",
+  "accepted": true,
+  "state": "cancelling",
+  "seq": 43,
+  "digest": "sha256:...",
+  "ownerEpoch": 2,
+  "at": "2026-10-22T12:01:00.000Z"
+}
+```
+
+A message receipt also carries `postId` and `postSeq`. A repeated `commandId` with identical
+content is deduplicated; different content is refused. A lost acknowledgement or a server restart
+leaves the receipt `unknown`; inspect the run and session state, do not replay automatically.
+Fleet never sends a control command for a stale run automatically after reconnect.
+
 ## Mutations and receipts
 
 `POST /api/v1/sessions/:id/commands`:
@@ -330,8 +381,9 @@ and bounded socket/device counts. There is no credential-independent health data
 Typed commands: prompt (32k characters; `steer`/`followUp` required while working),
 ask (4k), approval (`id`, `accept` or `deny`), question (`id`, `option` index or null), rename (120), model (`provider`, `id`), thinking (`level`), abort,
 shutdown, compact, reload, new, restart, suggest (optionally shaped by a `direction`), suggestionModel (`provider`, `id`), dismiss,
-tree (`entryId`, `summarize`, optional `instructions`) and label (`entryId`, `label`). No unknown
-properties/commands are accepted. Dismiss is
+tree (`entryId`, `summarize`, optional `instructions`), label (`entryId`, `label`) and swarm
+(`commandId`, `operation`, `runId`, `expectedSeq`, optional `expectedState`, confirmation or message
+fields). No unknown properties/commands are accepted. Dismiss is
 the only command for an exited session and does not reach a bridge: it removes the
 session from the overview and from the dashboard (`d` there does the same for the
 gateway; both record dismissals in `$XDG_RUNTIME_DIR/pi-dash/dismissed/` on the session's host,
@@ -405,8 +457,9 @@ output limit), or a lost remote mutation acknowledgement, is unknown, not a safe
 is pending so the operator can inspect before dismissing it.
 
 A mutation returns a receipt:
-`{requestId, state, at, error?}`. States are `received`, `accepted`, `failed`,
-`unknown`. Acceptance is dispatch acknowledgement, not eventual turn completion.
+`{requestId, state, at, error?, result?}`. States are `received`, `accepted`, `failed`,
+`unknown`. `result` carries a typed bridge result, such as a swarm command receipt.
+Acceptance is dispatch acknowledgement, not eventual turn completion.
 Bridge disconnect/timeout after dispatch is unknown, never a guaranteed failure.
 The gateway records at most 1,000 receipts/device for 24 hours in memory. Reusing
 an ID with identical content returns the same receipt, not another dispatch;

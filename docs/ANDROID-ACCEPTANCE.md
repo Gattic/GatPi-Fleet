@@ -142,3 +142,21 @@ this app, firmware and phone. Retain concise metadata results and failures; do
 not retain secrets, full BLE payloads, user replies or redundant fixture copies.
 Follow-on PLAN-5 parity (Git/Hermes and phone restart) remains separately scoped,
 not hidden behind unsupported mobile buttons.
+
+## Swarm control parity decision (M5)
+
+The authenticated operator-control surface is implemented for the pi-dash TUI: pause, resume, cancel
+and message are confirmation-bound, stale-target-checked against the run sequence/state, routed to
+the owning Harness through the session bridge, and return a typed receipt. The gateway and bridge
+tests cover authorization, confirmation, stale targets, terminal runs and receipt lookup.
+
+Android remains a read-only swarm consumer in this release. No Android swarm control buttons are
+exposed, because the phone has no swarm projection/control screen yet and its pending-receipt and
+confirmation flows have not been exercised against a real device. This is an explicit parity
+decision, not an unsupported-looking control hidden behind a disabled button.
+
+Device acceptance status for swarm control: **not run**. Unit, bridge and gateway tests are not a
+substitute. Before Android control parity is claimed, the phone needs a swarm screen, the same typed
+command and receipt persistence, a visible stale-target confirmation, and a dated physical-device
+run covering cancel/message authorization and reconnect behavior. Until then Android keeps the
+existing G1 read-only posture.

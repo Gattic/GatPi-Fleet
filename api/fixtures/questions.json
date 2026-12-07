@@ -37,7 +37,8 @@
     "approval": "No approval is pending",
     "question": null,
     "tree": "Move in the session tree only while idle",
-    "label": null
+    "label": null,
+    "swarm": "No swarm publisher in this session"
   },
   "roadmap": null,
   "lastPrompt": null,

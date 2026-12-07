@@ -681,6 +681,9 @@ test("receipts preserve uncertainty, reject reused content IDs, and do not rerun
 	assert.equal(first.state, "unknown"); assert.equal(calls, 1);
 	assert.throws(() => receipts.submit("device", "id", { a: 2 }, async () => {}), /different content/);
 	assert.equal(new Receipts(() => {}).get("device", "id"), undefined);
+	const typed = new Receipts(() => {}).submit("device", "typed", { command: "swarm" }, async () => ({ schemaVersion: 1, accepted: true, seq: 43 }));
+	await until(() => typed.state === "accepted");
+	assert.deepEqual(typed.result, { schemaVersion: 1, accepted: true, seq: 43 }, "a typed bridge receipt survives the gateway receipt");
 });
 
 test("mobile contract fixtures and projections keep missing metrics missing and strip terminal controls", () => {

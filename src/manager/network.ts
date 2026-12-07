@@ -18,7 +18,7 @@ export class Network {
 		return row.host === undefined ? this.local.isConnected(row.pid) : (this.remotes.get(row.host)?.isConnected(row.pid) ?? false);
 	}
 
-	async send(row: SessionRow, command: Command): Promise<void> {
+	async send(row: SessionRow, command: Command): Promise<unknown> {
 		if (!row.bridge) throw new Error("session has no bridge");
 		if (row.host === undefined) return this.local.send(row.bridge, command);
 		return this.remote(row.host).send(row.bridge, command);

@@ -266,6 +266,7 @@ function pageHost(ctx: ReturnType<typeof fleet>) {
 			new SessionMemory(target.cwd).apply(command.change);
 		}),
 		command: () => {},
+		send: async () => undefined,
 		notify: (text) => void notes.push(text),
 	};
 	return { host, prompts, picks, reads, notes, confirms, forms };

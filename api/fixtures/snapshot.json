@@ -44,7 +44,8 @@
         "approval": "No approval is pending",
         "question": "No question is pending",
         "tree": null,
-        "label": null
+        "label": null,
+        "swarm": "No swarm publisher in this session"
       }
     }
   ]

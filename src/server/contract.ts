@@ -41,6 +41,9 @@ export const CommandSchema = Type.Union([
 	object({ kind: Type.Literal("tree"), entryId: EntryId, summarize: Type.Boolean(), instructions: Type.Optional(text(TREE_INSTRUCTIONS_LIMIT)) }),
 	// An empty label removes the entry's label.
 	object({ kind: Type.Literal("label"), entryId: EntryId, label: Type.String({ maxLength: TREE_LABEL_LIMIT }) }),
+	// Operator control of one exact swarm run through its owning Harness. Pause, resume and cancel name the run again.
+	object({ kind: Type.Literal("swarm"), commandId: RequestId, operation: Type.Union([Type.Literal("pause"), Type.Literal("resume"), Type.Literal("cancel")]), runId: text(120), expectedSeq: Type.Integer({ minimum: 0 }), expectedState: Type.Optional(text(80)), confirmation: text(120) }),
+	object({ kind: Type.Literal("swarm"), commandId: RequestId, operation: Type.Literal("message"), runId: text(120), expectedSeq: Type.Integer({ minimum: 0 }), expectedState: Type.Optional(text(80)), confirmation: Type.Optional(text(120)), recipient: text(80), text: text(4000) }),
 	// The managers act on these, not the bridge.
 	object({ kind: Type.Literal("restart") }), object({ kind: Type.Literal("dismiss") }),
 ]);

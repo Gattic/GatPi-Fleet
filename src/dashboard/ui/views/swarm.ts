@@ -1,8 +1,9 @@
 // The swarm page: the selected session's read-only swarm projection. The owning Harness session
 // publishes bounded, body-free snapshots; Fleet never schedules, settles or writes a swarm journal.
+import { randomUUID } from "node:crypto";
 import { Key, matchesKey } from "@earendil-works/pi-tui";
 import { rowLabel, type SessionRow } from "../../../manager/model/store.ts";
-import type { SwarmRunView, SwarmSnapshot } from "../../../protocol/index.ts";
+import type { SwarmControlCommand, SwarmControlOperation, SwarmRunView, SwarmSnapshot } from "../../../protocol/index.ts";
 import { fit } from "../format.ts";
 import { Cursor } from "../list.ts";
 import type { Page, PageHost } from "../page.ts";
@@ -94,7 +95,9 @@ export function renderSwarm(ctx: ViewContext, width: number, height: number, sta
 	}
 	const freshness = stale(snapshot, ctx.now) ? `last known · ${ageLabel(snapshot.updatedAt, ctx.now)}` : "live";
 	const disabled = snapshot.service?.enabled === false;
-	lines.push(fit(` ${theme.working(freshness)} · ${theme.text(`${snapshot.runs.length} run${snapshot.runs.length === 1 ? "" : "s"}`)}${disabled ? theme.waiting(" · runtime disabled") : ""} · ${theme.dim("read-only projection")}`, width));
+	const control = snapshot.service?.capabilities?.control;
+	const controlLabel = control === "operator-confirmed" || control === true ? "operator control" : "read-only projection";
+	lines.push(fit(` ${theme.working(freshness)} · ${theme.text(`${snapshot.runs.length} run${snapshot.runs.length === 1 ? "" : "s"}`)}${disabled ? theme.waiting(" · runtime disabled") : ""} · ${theme.dim(controlLabel)}`, width));
 	lines.push(rule(width));
 	if (disabled) {
 		lines.push(fit(`  ${theme.waiting("Swarm runtime is disabled in this session.")}`, width));
@@ -123,9 +126,21 @@ export function renderSwarm(ctx: ViewContext, width: number, height: number, sta
 	return [...lines, ...detail.slice(0, room)];
 }
 
+function controlCommand(operation: SwarmControlOperation, run: SwarmRunView): SwarmControlCommand {
+	return {
+		kind: "swarm",
+		commandId: randomUUID(),
+		operation,
+		runId: run.runId,
+		expectedSeq: run.seq,
+		expectedState: run.state,
+		...(operation === "message" ? {} : { confirmation: run.runId }),
+	};
+}
+
 export class SwarmPage implements Page {
 	readonly name = "swarm";
-	readonly keys = [["Esc", "back"], ["1-9", "session"], ["↑↓", "run"], ["?", "help"]] as const;
+	readonly keys = [["Esc", "back"], ["1-9", "session"], ["↑↓", "run"], ["p", "pause"], ["u", "resume"], ["x", "cancel"], ["m", "message"], ["?", "help"]] as const;
 	readonly sessionCommands = true;
 	readonly state = swarmState();
 
@@ -142,7 +157,29 @@ export class SwarmPage implements Page {
 		else if (matchesKey(data, Key.pageDown)) this.state.cursor.page(1, snapshot.runs.length);
 		else if (matchesKey(data, Key.home)) this.state.cursor.to(0);
 		else if (matchesKey(data, Key.end)) this.state.cursor.to(snapshot.runs.length - 1);
-		else return false;
+		else {
+			const run = snapshot.runs[this.state.cursor.index];
+			if (!run) return false;
+			const control = snapshot.service?.capabilities?.control;
+			if (control !== "operator-confirmed" && control !== true) return false;
+			if (data === "p" || data === "u" || data === "x") {
+				const operation: SwarmControlOperation = data === "p" ? "pause" : data === "u" ? "resume" : "cancel";
+				host.confirm(`${operation[0].toUpperCase()}${operation.slice(1)} swarm run?`, `Run ${run.runId}\nState ${run.state} · seq ${run.seq}\nThis ${operation === "cancel" ? "cancels the run and interrupts owned attempts" : operation === "pause" ? "stops new admissions until resumed" : "allows admissions again"}.`, () => {
+					host.send(controlCommand(operation, run), `${operation} requested for ${run.runId}`).catch(() => {});
+				});
+				return true;
+			}
+			if (data === "m") {
+				host.pick("Message swarm member", run.members.map((member) => ({ label: `@${member.handle} ${member.roleId} ${member.status}`, value: member.handle })), (item) => {
+					host.prompt("Message swarm member", "", "send", (text) => {
+						const command = { ...controlCommand("message", run), recipient: String(item.value), text };
+						host.send(command, `message queued for ${run.runId}`).catch(() => {});
+					});
+				});
+				return true;
+			}
+			return false;
+		}
 		this.state.runId = snapshot.runs[this.state.cursor.index]?.runId;
 		return true;
 	}

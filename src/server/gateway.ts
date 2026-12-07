@@ -146,7 +146,7 @@ export class Gateway {
 		const path = url.pathname;
 		if (req.method === "GET") {
 			let result: unknown;
-			if (path === "/api/v1/info") result = { version: API_VERSION, epoch: this.epoch, label: this.config.label, capabilities: ["sessions", "commands", "launch", "usage", "git", "context", "memories", "memory-changes", "tree", "suggestion-model", "g1-display"] };
+			if (path === "/api/v1/info") result = { version: API_VERSION, epoch: this.epoch, label: this.config.label, capabilities: ["sessions", "commands", "launch", "usage", "git", "context", "memories", "memory-changes", "tree", "suggestion-model", "swarm-control", "g1-display"] };
 			else if (path === "/api/v1/sessions") result = { sessions: this.sessions.overview() };
 			else if (path === "/api/v1/context") result = contextReport(this.sessions.runtime);
 			else if (/^\/api\/v1\/sessions\/[a-f0-9]{32}\/git$/.test(path)) result = { epoch: this.epoch, ...await this.git.menu(path.split("/")[4]) };

@@ -5,6 +5,7 @@ import type { MemoryChange, MemoryDraft } from "../../manager/memory/change.ts";
 import type { MemoryTarget } from "../../manager/memory/monitor.ts";
 import type { MemoryRow } from "../../manager/memory/query.ts";
 import type { SessionRow } from "../../manager/model/store.ts";
+import type { Command } from "../../protocol/index.ts";
 import type { ViewContext, ViewName } from "./views/shared.ts";
 
 /** What a page may ask of the app. */
@@ -30,6 +31,8 @@ export interface PageHost {
 	changeMemory(target: MemoryTarget, change: MemoryChange): Promise<MemoryRow | null>;
 	/** Run a session command (by its key) on the selected session. */
 	command(key: string): void;
+	/** Send a typed command to the selected session and report its receipt; the app reports failures. */
+	send(command: Command, success: string): Promise<unknown>;
 	notify(text: string, error?: boolean): void;
 }
 

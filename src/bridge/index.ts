@@ -46,8 +46,10 @@ import {
 	QUESTION_SETTLE_EVENT,
 	ROADMAP_CHANGED_EVENT,
 	SWARM_CHANGED_EVENT,
+	SWARM_CONTROL_EVENT,
 	SWARM_SERVICE_EVENT,
 	SWARM_SNAPSHOT_VERSION,
+	type SwarmCommandReceipt,
 	type SwarmServiceDescriptor,
 	type SwarmSnapshot,
 	type SessionPatch,
@@ -926,7 +928,7 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 		throw new Error(`unknown slash command /${name}; type / for the available commands`);
 	}
 
-	async function runCommand(command: Command, target: ClientMessage["target"]): Promise<void> {
+	async function runCommand(command: Command, target: ClientMessage["target"]): Promise<SwarmCommandReceipt | undefined> {
 		if (!ctx || !state) throw new Error("session is not ready");
 		if (!target || !sameSession(state, target)) throw new Error("session changed; refresh before sending");
 		switch (command.kind) {
@@ -1042,6 +1044,24 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 				pi.setLabel(command.entryId, clip(command.label, TREE_LABEL_LIMIT) || undefined);
 				return;
 			}
+			case "swarm": {
+				const request = {
+					commandId: command.commandId,
+					operation: command.operation,
+					runId: command.runId,
+					expectedSeq: command.expectedSeq,
+					expectedState: command.expectedState,
+					confirmation: command.confirmation,
+					recipient: command.recipient,
+					text: command.text,
+				};
+				let reply: { ok: boolean; error?: string; receipt?: SwarmCommandReceipt } | undefined;
+				pi.events.emit(SWARM_CONTROL_EVENT, { request, respond: (value: typeof reply) => { reply = value; } });
+				if (!reply) throw new Error("swarm control unavailable; update GatPi-Harness and reload this session");
+				if (!reply.ok) throw new Error(reply.error || "swarm control failed");
+				if (!reply.receipt || typeof reply.receipt !== "object") throw new Error("swarm control returned no receipt");
+				return reply.receipt;
+			}
 			default:
 				throw new Error(`unknown command ${(command as { kind?: unknown }).kind}`);
 		}
@@ -1114,7 +1134,7 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 				}
 				const { id, command, target } = message as ClientMessage;
 				runCommand(command, target).then(
-					() => socket.write(encodeMessage({ type: "ack", id, ok: true })),
+					(receipt) => socket.write(encodeMessage({ type: "ack", id, ok: true, ...(receipt ? { receipt } : {}) })),
 					(error: unknown) => socket.write(encodeMessage({ type: "ack", id, ok: false, error: error instanceof Error ? error.message : String(error) })),
 				);
 			}

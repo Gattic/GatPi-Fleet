@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { connect } from "node:net";
@@ -7,7 +8,7 @@ import { join } from "node:path";
 import { type TestContext } from "node:test";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import piDashBridge from "../src/bridge/index.ts";
-import { type ApprovalRequestData, emptyUsage, LineDecoder, MAX_PROMPTS, MAX_SUGGESTION_DIRECTION, type PromptSuggestionModelReply, type QuestionRequestData, socketPath, type BridgeMessage, type SessionState } from "../src/protocol/index.ts";
+import { type ApprovalRequestData, emptyUsage, LineDecoder, MAX_PROMPTS, MAX_SUGGESTION_DIRECTION, type PromptSuggestionModelReply, type QuestionRequestData, socketPath, SWARM_CONTROL_EVENT, type BridgeMessage, type SessionState } from "../src/protocol/index.ts";
 import { RecoveryJournal } from "../src/manager/recovery.ts";
 import { roadmapFixture } from "../scripts/roadmap-fixture.ts";
 import { swarmFixture, swarmServiceFixture } from "../scripts/swarm-fixture.ts";
@@ -189,6 +190,25 @@ function startBridge(t: TestContext, entries: unknown[] = [], catalogue: { scope
 	}
 	return { commands, sent, bus, command, query, handlers, snapshot, stream, root, session, ctx, calls, setIdle: (value: boolean) => { idle = value; }, publish: (data: unknown) => bus.get("roadmap:changed")!(data) };
 }
+
+test("swarm control reaches the owning Harness and returns its typed receipt", async (t) => {
+	const { bus, command } = startBridge(t);
+	const commandId = randomUUID();
+	const seen: unknown[] = [];
+	bus.set(SWARM_CONTROL_EVENT, (data: any) => {
+		seen.push(data.request);
+		data.respond({ ok: true, receipt: { schemaVersion: 1, commandId, operation: "pause", runId: "swarm_a", accepted: true, state: "paused", seq: 43, digest: "sha256:a", ownerEpoch: 2, at: "2026-10-22T12:01:00.000Z" } });
+	});
+	const ack = await command({ kind: "swarm", commandId, operation: "pause", runId: "swarm_a", expectedSeq: 42, expectedState: "running", confirmation: "swarm_a" });
+	assert.equal(ack.ok, true);
+	assert.equal(ack.receipt?.commandId, commandId);
+	assert.equal(ack.receipt?.state, "paused");
+	assert.deepEqual(seen, [{ commandId, operation: "pause", runId: "swarm_a", expectedSeq: 42, expectedState: "running", confirmation: "swarm_a", recipient: undefined, text: undefined }]);
+	bus.delete(SWARM_CONTROL_EVENT);
+	const missing = await command({ kind: "swarm", commandId: randomUUID(), operation: "cancel", runId: "swarm_a", expectedSeq: 42, confirmation: "swarm_a" });
+	assert.equal(missing.ok, false);
+	assert.match(missing.error!, /swarm control unavailable/);
+});
 
 test("a scoped session reports the models it could still switch to", async (t) => {
 	const opus = { provider: "anthropic", id: "claude-opus" };

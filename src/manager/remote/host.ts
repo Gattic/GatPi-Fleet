@@ -109,11 +109,11 @@ export class RemoteHost {
 		return this.status.kind === "online" && this.states.has(pid);
 	}
 
-	send(target: SessionIdentity, command: Command): Promise<void> {
+	send(target: SessionIdentity, command: Command): Promise<unknown> {
 		const state = this.states.get(target.pid);
 		if (!state || this.status.kind !== "online") return Promise.reject(new Error("session is not connected"));
 		if (!sameSession(state, target)) return Promise.reject(new Error("session changed; refresh before sending"));
-		return this.request("command", { target, command }).then(() => undefined);
+		return this.request("command", { target, command });
 	}
 
 	/** What the session answers to `query`, like BridgeHub.query. */

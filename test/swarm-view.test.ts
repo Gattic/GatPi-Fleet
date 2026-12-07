@@ -32,7 +32,7 @@ const now = Date.now();
 const live = swarmFixture({ updatedAt: new Date(now).toISOString(), runs: [swarmRunFixture({ updatedAt: new Date(now).toISOString() })] });
 const livePage = page(context(row({ ...emptyBridge, swarm: live }), now));
 assert.match(livePage, /SWARM +1 work/);
-assert.match(livePage, /live · 1 run · read-only projection/);
+assert.match(livePage, /live · 1 run · operator control/);
 assert.match(livePage, /board \(bodies withheld\)/, "bodies are withheld from the Fleet projection");
 assert.match(livePage, /#40 @lead → @worker \[progress_summary\] task_plan 120 chars/);
 assert.doesNotMatch(livePage, /evidence packet body/i);

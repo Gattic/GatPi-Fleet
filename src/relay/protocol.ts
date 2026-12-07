@@ -40,7 +40,7 @@ export type GitMethod = (typeof GIT_METHODS)[number];
 
 export interface RelayOps {
 	/** Resolves once the bridge acknowledges, like BridgeHub.send. */
-	command: { params: { target: SessionIdentity; command: Command }; result: null };
+	command: { params: { target: SessionIdentity; command: Command }; result: unknown };
 	/** What the session answers to a question about itself, like BridgeHub.query. */
 	query: { params: { target: SessionIdentity; query: Query }; result: QueryResults[Query["kind"]] };
 	sample: { params: { targets: SampleTarget[] }; result: WireSample };

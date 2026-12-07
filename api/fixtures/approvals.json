@@ -37,7 +37,8 @@
     "approval": null,
     "question": "No question is pending",
     "tree": null,
-    "label": null
+    "label": null,
+    "swarm": "No swarm publisher in this session"
   },
   "roadmap": null,
   "lastPrompt": null,

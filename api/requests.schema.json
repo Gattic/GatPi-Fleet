@@ -398,6 +398,127 @@
           {
             "type": "object",
             "required": [
+              "kind",
+              "commandId",
+              "operation",
+              "runId",
+              "expectedSeq",
+              "confirmation"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "swarm"
+              },
+              "commandId": {
+                "type": "string",
+                "pattern": "^[a-f0-9-]{36}$"
+              },
+              "operation": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "pause"
+                  },
+                  {
+                    "type": "string",
+                    "const": "resume"
+                  },
+                  {
+                    "type": "string",
+                    "const": "cancel"
+                  }
+                ]
+              },
+              "runId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "pattern": "\\S"
+              },
+              "expectedSeq": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "expectedState": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "\\S"
+              },
+              "confirmation": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "pattern": "\\S"
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "commandId",
+              "operation",
+              "runId",
+              "expectedSeq",
+              "recipient",
+              "text"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "swarm"
+              },
+              "commandId": {
+                "type": "string",
+                "pattern": "^[a-f0-9-]{36}$"
+              },
+              "operation": {
+                "type": "string",
+                "const": "message"
+              },
+              "runId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "pattern": "\\S"
+              },
+              "expectedSeq": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "expectedState": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "\\S"
+              },
+              "confirmation": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "pattern": "\\S"
+              },
+              "recipient": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "\\S"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000,
+                "pattern": "\\S"
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
               "kind"
             ],
             "properties": {

@@ -333,7 +333,7 @@ test("the roadmap page handles no selection, unpublished plans and plan clearing
 	assert.deepEqual(ui.sent, []);
 });
 
-test("the swarm page shows the read-only projection, moves between runs and labels stale/disabled states", () => {
+test("the swarm page shows the projection, moves between runs, labels stale/disabled states and sends confirmed control", async () => {
 	const ui = harness("/nonexistent");
 	const base: SessionState = { pid: 101, cwd: "/work", sessionId: "s", instanceId: "instance", phase: "idle", phaseSince: 1, lastEventAt: 1, usage: { direct: emptyUsage(), indirect: emptyUsage() }, usageMinutes: [], tools: [], timeline: [], models: [], asks: [], prompts: [], slashCommands: [] };
 	const page = () => strip(ui.app.render(120).join("\n"));
@@ -346,7 +346,7 @@ test("the swarm page shows the read-only projection, moves between runs and labe
 	ui.store.setState(101, { ...base, swarm: live });
 	assert.equal(ui.store.ordered().length, sessions, "swarm runs and attempts are not sessions");
 	assert.match(page(), /SWARM +1 work 0s ago/, "the header names the session and snapshot age");
-	assert.match(page(), /live · 2 runs · read-only projection/, "the page is live while snapshots arrive");
+	assert.match(page(), /live · 2 runs · operator control/, "the page is live while snapshots arrive");
 	assert.match(page(), /swarm_a/);
 	assert.match(page(), /@lead researcher active attempts=1/);
 	assert.match(page(), /task_plan r1 settled owner=@lead verify=passed/);
@@ -354,6 +354,18 @@ test("the swarm page shows the read-only projection, moves between runs and labe
 	assert.match(page(), /#40 @lead → @worker \[progress_summary\] task_plan 120 chars/);
 	ui.press("j");
 	assert.match(page(), /Second swarm run/, "↓ shows the next run's detail");
+	ui.press("x");
+	assert.match(ui.dialog() ?? "", /Cancel swarm run\?[\s\S]*swarm_b/, "cancel confirms the exact run");
+	ui.press("y");
+	await eventually(() => assert.equal(ui.sent.at(-1)?.kind, "swarm"));
+	assert.deepEqual(ui.sent.at(-1), { kind: "swarm", commandId: (ui.sent.at(-1) as { commandId: string }).commandId, operation: "cancel", runId: "swarm_b", expectedSeq: 42, expectedState: "running", confirmation: "swarm_b" });
+	ui.press("m");
+	ui.press("\r");
+	ui.press("focus on the review");
+	ui.press("\r");
+	await eventually(() => assert.equal(ui.sent.at(-1)?.kind, "swarm"));
+	assert.equal((ui.sent.at(-1) as { operation: string }).operation, "message");
+	assert.equal((ui.sent.at(-1) as { recipient: string }).recipient, "lead");
 	ui.store.setState(101, { ...base, swarm: swarmFixture({ updatedAt: "2026-10-22T12:00:00.000Z" }) });
 	assert.match(page(), /last known · .* ago/, "an old snapshot keeps its values but is labelled stale");
 	ui.store.setState(101, { ...base, swarm: swarmFixture({ service: { ...swarmServiceFixture(), enabled: false } }) });
@@ -364,7 +376,7 @@ test("the swarm page shows the read-only projection, moves between runs and labe
 	assert.match(page(), /No swarm runs published for work/);
 	ui.press("\x1b");
 	assert.match(page(), /No pi sessions running|SESSION +STATE/);
-	assert.deepEqual(ui.sent, [], "viewing the swarm page sends no commands or model prompts");
+	assert.deepEqual(ui.sent.filter((command) => command.kind !== "swarm"), [], "viewing the swarm page sends no commands or model prompts");
 });
 
 test("J opens the jobs page from sessions, its cursor moves through background work and Esc returns", () => {

@@ -93,8 +93,8 @@ export class BridgeHub {
 		}
 	}
 
-	send(target: SessionIdentity, command: Command): Promise<void> {
-		return this.request(target, { command }).then(() => undefined);
+	send(target: SessionIdentity, command: Command): Promise<unknown> {
+		return this.request(target, { command });
 	}
 
 	/** What the session answers to `query`. It reads only, so no answer is a failure that may be asked again. */
@@ -186,7 +186,7 @@ export class BridgeHub {
 				if (!pending) return;
 				connection.pending.delete(message.id);
 				clearTimeout(pending.timer);
-				if (message.ok) pending.resolve(undefined);
+				if (message.ok) pending.resolve(message.receipt);
 				else pending.reject(new Error(message.error ?? "command failed"));
 				return;
 			}

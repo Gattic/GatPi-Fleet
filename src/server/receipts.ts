@@ -7,6 +7,8 @@ export interface Receipt {
 	state: "received" | "accepted" | "failed" | "unknown";
 	at: number;
 	error?: string;
+	/** A typed result the bridge returned, e.g. a swarm control receipt. */
+	result?: unknown;
 }
 interface Entry { receipt: Receipt; fingerprint: string }
 function canonical(value: unknown): string {
@@ -40,7 +42,7 @@ export class Receipts {
 		const receipt: Receipt = { requestId, state: "received", at: Date.now() };
 		entries.set(requestId, { receipt, fingerprint });
 		void Promise.resolve().then(action).then(
-			() => { receipt.state = "accepted"; },
+			(result) => { receipt.state = "accepted"; receipt.result = result; },
 			(error: unknown) => {
 				receipt.state = error instanceof UncertainCommandError ? "unknown" : "failed";
 				receipt.error = error instanceof Error ? error.message.slice(0, 500) : "Command failed";

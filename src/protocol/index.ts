@@ -297,6 +297,45 @@ export const SWARM_CHANGED_EVENT = "swarm:changed";
 /** A missing publisher is unsupported, never an empty successful swarm. */
 export const SWARM_UNSUPPORTED = "unsupported";
 
+/** Version of the typed operator-control channel carried by the owning Harness bridge. */
+export const SWARM_CONTROL_VERSION = 1;
+/** The bridge asks the owning Harness's swarm publisher to apply one confirmed command. */
+export const SWARM_CONTROL_EVENT = "swarm:control";
+export type SwarmControlOperation = "pause" | "resume" | "cancel" | "message";
+/** A typed, confirmed command aimed at one exact run revision. */
+export interface SwarmControlCommand {
+	kind: "swarm";
+	/** Stable across reconnects; reused with different content is refused. */
+	commandId: string;
+	operation: SwarmControlOperation;
+	runId: string;
+	/** The run sequence the operator reviewed; a changed run must be inspected again. */
+	expectedSeq: number;
+	expectedState?: string;
+	/** Exactly the run id for pause, resume and cancel. */
+	confirmation?: string;
+	/** A member handle for message. */
+	recipient?: string;
+	/** Bounded operator text for message; never projected to Fleet. */
+	text?: string;
+}
+/** What the owning Harness accepted, bound to the command id and run revision. */
+export interface SwarmCommandReceipt {
+	schemaVersion: number;
+	commandId: string;
+	operation: SwarmControlOperation;
+	runId: string;
+	accepted: true;
+	state: string | null;
+	seq: number | null;
+	digest?: string | null;
+	ownerEpoch?: number | null;
+	at: string;
+	postId?: string | null;
+	postSeq?: number | null;
+	deduped?: boolean;
+}
+
 /** Published by the GatPi-Harness prompt-suggestions extension: the suggested next prompt, or null. */
 export const PROMPT_SUGGESTION_CHANGED_EVENT = "prompt-suggestion:changed";
 /** Request the publisher's retry, shaped by an optional direction; respond(null) accepts, respond(error) rejects synchronously. */
@@ -660,7 +699,7 @@ export type BridgeMessage =
 	| { type: "hello"; version: number; instanceId: string }
 	| { type: "snapshot"; state: SessionState }
 	| { type: "patch"; changes: SessionPatch }
-	| { type: "ack"; id: number; ok: boolean; error?: string }
+	| { type: "ack"; id: number; ok: boolean; error?: string; receipt?: SwarmCommandReceipt }
 	/** The answer to a query, or why there is none. */
 	| { type: "result"; id: number; ok: true; value: unknown }
 	| { type: "result"; id: number; ok: false; error: string }
@@ -698,7 +737,9 @@ export type Command =
 	 */
 	| { kind: "tree"; entryId: string; summarize: boolean; instructions?: string }
 	/** Labels an entry of the session's tree; an empty label removes the one it has. */
-	| { kind: "label"; entryId: string; label: string };
+	| { kind: "label"; entryId: string; label: string }
+	/** Operator control of a swarm run through its owning Harness; confirmation and receipts are typed. */
+	| SwarmControlCommand;
 
 export type ClientMessage = { type: "command"; id: number; target: SessionIdentity; command: Command };
 

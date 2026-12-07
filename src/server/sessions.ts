@@ -15,7 +15,7 @@ import { MAX_APPROVALS, MAX_PROMPTS, MAX_QUESTIONS, MAX_SLASH_COMMANDS, SLASH_CO
 import { ApiError, type CommandRequest, type LaunchRequest, MAX_PROMPT, type MemoriesRequest, type MemoryChangeRequest } from "./contract.ts";
 
 type CommandKind = CommandRequest["command"]["kind"];
-const COMMANDS = ["prompt", "ask", "abort", "shutdown", "compact", "rename", "model", "thinking", "reload", "new", "restart", "suggest", "suggestionModel", "dismiss", "approval", "question", "tree", "label"] as const satisfies readonly CommandKind[];
+const COMMANDS = ["prompt", "ask", "abort", "shutdown", "compact", "rename", "model", "thinking", "reload", "new", "restart", "suggest", "suggestionModel", "dismiss", "approval", "question", "tree", "label", "swarm"] as const satisfies readonly CommandKind[];
 
 /** A directory to start or resume pi in, on this machine (host null) or a remote host. */
 export interface ProjectChoice {
@@ -56,6 +56,12 @@ export function disabled(row: SessionRow, kind: CommandKind): string | null {
 	// pi takes no prompt while it summarizes the branch a move leaves.
 	if (kind === "prompt" && bridge.activity?.kind === "summarizing") return "The session is moving in its tree; prompt when it has moved";
 	if (kind === "tree" && bridge.phase !== "idle") return "Move in the session tree only while idle";
+	if (kind === "swarm") {
+		if (!bridge.swarm) return "No swarm publisher in this session";
+		if (bridge.swarm.service?.enabled === false) return "Swarm runtime is disabled";
+		const control = bridge.swarm.service?.capabilities?.control;
+		if (control !== true && control !== "operator-confirmed") return "Swarm control unavailable; update GatPi-Harness and reload this session";
+	}
 	return null;
 }
 
@@ -207,7 +213,7 @@ export class Sessions {
 			})) ?? [],
 		};
 	}
-	async command(id: string, input: CommandRequest): Promise<void> {
+	async command(id: string, input: CommandRequest): Promise<unknown> {
 		const row = this.find(id);
 		if (revision(row) !== input.revision) throw new ApiError(409, "Session state changed; review the action again");
 		const command = input.command;
@@ -215,6 +221,18 @@ export class Sessions {
 		if (reason) throw new ApiError(409, reason);
 		if (command.kind === "dismiss") return this.runtime.dismiss(row);
 		if (command.kind === "restart") return this.runtime.restart(row);
+		if (command.kind === "swarm") {
+			const snapshot = row.bridge!.swarm;
+			const run = snapshot?.runs.find((candidate) => candidate.runId === command.runId);
+			if (!run) throw new ApiError(409, "Swarm run is no longer published; refresh before acting");
+			if (run.seq !== command.expectedSeq) throw new ApiError(409, `Swarm run changed since it was reviewed (seq ${run.seq}, expected ${command.expectedSeq}); refresh before acting`);
+			if (command.expectedState !== undefined && run.state !== command.expectedState) throw new ApiError(409, `Swarm run is ${run.state}, not ${command.expectedState}; refresh before acting`);
+			if (command.operation !== "message" && command.confirmation !== command.runId) throw new ApiError(409, `Confirm the exact run ${command.runId} before ${command.operation}`);
+			if (command.operation !== "message" && run.terminal) throw new ApiError(409, `Swarm run is ${run.state}; a terminal run cannot be ${command.operation}ed`);
+			const capability = snapshot?.service?.capabilities?.[command.operation];
+			if (capability !== true && capability !== "operator-confirmed" && capability !== "operator-command") throw new ApiError(409, `Swarm ${command.operation} is not supported by this Harness; reload it`);
+			return this.runtime.network.send(row, command);
+		}
 		if (command.kind === "prompt" && row.bridge!.phase === "working" && !command.deliverAs) throw new ApiError(400, "Choose steer or follow-up for a working session");
 		await this.runtime.network.send(row, command);
 	}
