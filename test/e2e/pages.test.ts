@@ -181,7 +181,7 @@ after(cleanup);
 
 test("the sessions page shows quotas and hosts in a few rows, and the selected session in the dock", async () => {
 	const page = await shows("the dock of the selected session", [SESSIONS, /^ QUOTA +no logins/m, /^ HOST +● \S+ +cpu .*mem /m, new RegExp(`── \\d ${label} `), /^ SAID +tool finished/m, /ACTIVITY/, /✔ bash +echo hello-from-the-tool/]);
-	assert.match(page.split("\n")[0], /pi-dash +sessions +detail ⏎ +jobs J +usage u +context K +roadmap o +memories y/, "the title bar names each tab's key");
+	assert.match(page.split("\n")[0], /pi-dash +sessions +detail ⏎ +jobs J +usage u +context K +roadmap o +swarm w +memories y/, "the title bar names each tab's key");
 	assert.match(page, /ROADMAP 1\/4 · ⚠ 1 blocked/, "the roadmap around the current item is among the cards");
 	assert.doesNotMatch(page, /COOLDOWN/);
 	// The machine is the one the TUI was given in place of /proc: this run's pi is its only session, and its memory the fixture's.
