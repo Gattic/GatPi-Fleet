@@ -52,11 +52,9 @@ data class Confirmation(val title: String, val description: String, val target: 
 /** [drafts] are kept in the app's encrypted vault for the selected session; tests pass their own. */
 class DashViewModel @JvmOverloads constructor(
     application: Application,
-    private val savedState: SavedStateHandle = SavedStateHandle(),
+    private val savedState: SavedStateHandle,
     val drafts: Drafts = (application as DashApp).let { app -> Drafts(VaultDraftStorage(app.vault)) { app.repository.state.value.selected } },
 ) : AndroidViewModel(application) {
-    constructor(application: Application, drafts: Drafts) : this(application, SavedStateHandle(), drafts)
-
     val app = application as DashApp
     val repository = app.repository
     val screen = MutableStateFlow(Screen.Sessions)

@@ -13,12 +13,13 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.pidash.android.DashViewModel
 import dev.pidash.android.HostUsage
@@ -31,6 +32,7 @@ import dev.pidash.android.UsageSnapshot
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -41,7 +43,7 @@ import org.junit.Test
 class UsageNarrowScreenTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun vm() = DashViewModel(InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application)
+    private fun vm() = DashViewModel(InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application, SavedStateHandle())
 
     private fun narrow(vm: DashViewModel) = compose.setContent {
         CompositionLocalProvider(LocalDensity provides Density(density = 2f, fontScale = 2f)) {
@@ -56,7 +58,7 @@ class UsageNarrowScreenTest {
      */
     private fun cutOff(text: String): Boolean {
         val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(text).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        assertTrue("no text layout for \"$text\"", compose.onNodeWithText(text).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts))
         val layout = layouts.single()
         return layout.didOverflowHeight || (0 until layout.lineCount).any(layout::isLineEllipsized)
     }

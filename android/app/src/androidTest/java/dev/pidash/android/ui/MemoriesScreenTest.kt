@@ -12,13 +12,14 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.pidash.android.DashViewModel
 import dev.pidash.android.MEMORY_FACETS
@@ -262,7 +263,7 @@ class MemoriesScreenTest {
 
     /** The project's id is not one a gateway lists, so a paired device's host is asked about nothing it has. */
     @Test fun aProjectOpensItsMemoriesAndBackReturnsToTheProjects() {
-        val vm = DashViewModel(InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application)
+        val vm = DashViewModel(InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application, SavedStateHandle())
         vm.projects.value = Projects(listOf(project), emptyList())
         compose.setContent { MaterialTheme { ProjectsScreen(vm, enabled = true) } }
         compose.onNodeWithText("Memories").performClick()
@@ -276,7 +277,7 @@ class MemoriesScreenTest {
 
     /** No gateway is asked: what the phone can tell is wrong is said in the form, and a change that cannot be sent stays in it. */
     @Test fun theFormOfThePageKeepsWhatCannotBeSaved() {
-        val vm = DashViewModel(InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application)
+        val vm = DashViewModel(InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application, SavedStateHandle())
         val relay = memory("mem_relay", "semantic", "Relay protocol", "A change to the relay messages bumps its version.")
         compose.runOnUiThread {
             vm.openMemories(project)

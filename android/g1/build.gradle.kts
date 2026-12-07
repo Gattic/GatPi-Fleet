@@ -1,11 +1,13 @@
-plugins { id("com.android.library"); id("org.jetbrains.kotlin.android") }
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins { id("com.android.library") }
 android {
     namespace = "dev.pidash.g1"
-    compileSdk = 35
+    compileSdk = 37
     defaultConfig { minSdk = 31 }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-    kotlinOptions { jvmTarget = "17" }
 }
+kotlin { compilerOptions { jvmTarget = JvmTarget.JVM_17 } }
 dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     testImplementation("junit:junit:4.13.2")

@@ -88,8 +88,8 @@ class RoadmapTest {
         val updated = reduceFrame(state, frame, 10)
         assertFalse(updated.detailStale)
         assertFalse(updated.detail!!.session.connected)
-        assertEquals("exited", updated.detail!!.session.status)
-        assertSame(detail.roadmap, updated.detail!!.roadmap)
+        assertEquals("exited", updated.detail.session.status)
+        assertSame(detail.roadmap, updated.detail.roadmap)
     }
 
     @Test fun rejectsInvalidPathsKindsAndEntryCounts() {

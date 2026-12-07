@@ -9,12 +9,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -110,7 +111,7 @@ private fun ModelSearchField(currentModel: String?, models: List<String>, allMod
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it; expanded = true },
-                modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryEditable, enabled),
+                modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable, enabled),
                 enabled = enabled,
                 singleLine = true,
                 label = { Text("Search models") },
@@ -125,7 +126,7 @@ private fun ModelSearchField(currentModel: String?, models: List<String>, allMod
                         }
                         ExposedDropdownMenuDefaults.TrailingIcon(
                             expanded = expanded && enabled,
-                            modifier = Modifier.menuAnchor(MenuAnchorType.SecondaryEditable, enabled),
+                            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.SecondaryEditable, enabled),
                         )
                     }
                 },

@@ -10,13 +10,14 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.pidash.android.DashViewModel
 import dev.pidash.android.Dashboard
@@ -43,7 +44,7 @@ class PromptCardTest {
 
     @Test fun slashCommandsAreOfferedAndChosenIntoTheDraft() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
-        val vm = DashViewModel(app, Drafts(storage) { session.id })
+        val vm = DashViewModel(app, SavedStateHandle(), Drafts(storage) { session.id })
         val withCommands = session.copy(slashCommands = listOf(
             SlashCommand("model", "Switch the session's model", "<provider/modelId>", "builtin"),
             SlashCommand("skill:commit", "Commit work", null, "skill"),
@@ -61,7 +62,7 @@ class PromptCardTest {
 
     @Test fun suggestionRequestIsGatedAndIncomingSuggestionsNeverReplaceADraft() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
-        val vm = DashViewModel(app, Drafts(storage) { session.id })
+        val vm = DashViewModel(app, SavedStateHandle(), Drafts(storage) { session.id })
         val current = mutableStateOf(session.copy(commands = mapOf("prompt" to null, "suggest" to null)))
         val suggestion = mutableStateOf<String?>(null)
         val enabled = mutableStateOf(true)
@@ -89,7 +90,7 @@ class PromptCardTest {
 
     @Test fun aDirectionShapesTheSuggestionRequestAndNeverChangesTheDraft() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
-        val vm = DashViewModel(app, Drafts(storage) { session.id })
+        val vm = DashViewModel(app, SavedStateHandle(), Drafts(storage) { session.id })
         vm.drafts.edit("Keep my draft")
         compose.setContent { MaterialTheme { SessionScreen(vm, Dashboard(detail = detail(emptyList())), enabled = true) } }
         compose.onNodeWithText("Direction").performScrollTo().performClick()
@@ -103,7 +104,7 @@ class PromptCardTest {
 
     @Test fun recalledPromptsAreOnlyShownAndTypingAddsToTheirEnd() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
-        val vm = DashViewModel(app, Drafts(storage) { session.id })
+        val vm = DashViewModel(app, SavedStateHandle(), Drafts(storage) { session.id })
         // This test is about recall, so it types exactly what it asserts.
         vm.app.setSentenceCapitalization(false)
         compose.setContent { MaterialTheme { SessionScreen(vm, Dashboard(detail = detail(listOf("gamma typed in pi", "delta prompt"))), enabled = true) } }
@@ -123,7 +124,7 @@ class PromptCardTest {
 
     @Test fun sentenceCapitalizationAppliesToTypingAndCanBeTurnedOff() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
-        val vm = DashViewModel(app, Drafts(storage) { session.id })
+        val vm = DashViewModel(app, SavedStateHandle(), Drafts(storage) { session.id })
         vm.app.setSentenceCapitalization(true)
         compose.setContent { MaterialTheme { SessionScreen(vm, Dashboard(detail = detail(emptyList())), enabled = true) } }
         compose.onNodeWithText("Capitalize sentences").performScrollTo().assertIsOn()
@@ -139,7 +140,7 @@ class PromptCardTest {
 
     @Test fun maximizeOpensAFullScreenEditorOfTheSameDraft() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
-        val vm = DashViewModel(app, Drafts(storage) { session.id })
+        val vm = DashViewModel(app, SavedStateHandle(), Drafts(storage) { session.id })
         vm.app.setSentenceCapitalization(true)
         vm.drafts.edit("Keep this draft")
         compose.setContent { MaterialTheme { SessionScreen(vm, Dashboard(detail = detail(listOf("earlier prompt"))), enabled = true) } }

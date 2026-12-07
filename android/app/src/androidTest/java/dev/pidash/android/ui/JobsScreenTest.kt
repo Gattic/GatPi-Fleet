@@ -3,9 +3,10 @@ package dev.pidash.android.ui
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.pidash.android.DashViewModel
 import dev.pidash.android.Dashboard
@@ -21,7 +22,7 @@ import org.junit.Test
 class JobsScreenTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun vm() = DashViewModel(InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application)
+    private fun vm() = DashViewModel(InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application, SavedStateHandle())
 
     private fun session(id: String, label: String, kind: String, name: String, detail: String?): Session =
         Session.parse(JSONObject()

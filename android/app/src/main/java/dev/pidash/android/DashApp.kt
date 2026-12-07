@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
+import androidx.core.content.edit
 import dev.pidash.g1.G1Glasses
 import dev.pidash.g1.GlassesState
 import kotlinx.coroutines.CoroutineScope
@@ -42,7 +43,7 @@ class DashApp : Application() {
         vault = Vault(this)
         repository = GatewayRepository(scope, vault)
         val prefs = display()
-        prefs.edit().remove("channel").apply()
+        prefs.edit { remove("channel") }
         attentionAlerts.value = prefs.getBoolean("attention", false)
         sentenceCapitalization.value = prefs.getBoolean("capitalize", true)
         background.value = prefs.getBoolean("background", false)
@@ -68,21 +69,21 @@ class DashApp : Application() {
     }
     fun display(id: String? = null, excerpt: String? = null) {
         wearSelection.value = WearSelection(id, excerpt, wearSelection.value.version + 1)
-        display().edit().putString("pin", id).apply()
+        display().edit { putString("pin", id) }
     }
     fun alerts(enabled: Boolean) {
         attentionAlerts.value = enabled
-        display().edit().putBoolean("attention", enabled).apply()
+        display().edit { putBoolean("attention", enabled) }
     }
     fun setBackground(enabled: Boolean) {
         background.value = enabled
-        display().edit().putBoolean("background", enabled).apply()
+        display().edit { putBoolean("background", enabled) }
         // Withdraw what is on screen when monitoring stops; the next start seeds silently.
         if (!enabled) notifier.reset().forEach(::cancelAttention)
     }
     fun setSentenceCapitalization(enabled: Boolean) {
         sentenceCapitalization.value = enabled
-        display().edit().putBoolean("capitalize", enabled).apply()
+        display().edit { putBoolean("capitalize", enabled) }
     }
     private fun display() = getSharedPreferences("display", Context.MODE_PRIVATE)
     /** Names and status only, hidden while the phone is locked: never prompts, replies, addresses or tool output. */

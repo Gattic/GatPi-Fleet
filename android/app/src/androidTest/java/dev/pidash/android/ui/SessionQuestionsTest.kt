@@ -7,11 +7,12 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.pidash.android.DashViewModel
 import dev.pidash.android.Dashboard
@@ -63,7 +64,7 @@ class SessionQuestionsTest {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
         val session = Session("s", "r", "project", "/work/project", "needs-you", "needs you", null, null, true, null, null, null, null, null, null, null,
             mapOf("prompt" to null, "question" to null))
-        val vm = DashViewModel(app, Drafts(object : DraftStorage {
+        val vm = DashViewModel(app, SavedStateHandle(), Drafts(object : DraftStorage {
             override fun read(): String? = null
             override fun save(document: String) = Unit
         }) { session.id })
