@@ -42,6 +42,11 @@ host/session control or Bluetooth monitoring.
   Both API 37 images on that build host (android-37.0 google_apis and aosp_atd)
   restart system_server in a loop: AdvancedProtectionService rejects the feature flag
   `android.security.aapm_feature_disable_insecure_wifi_autojoin`.
+  On 2026-12-07 that build, installed on a Samsung SM-F976B with Android 17 (API 37),
+  stayed offline: without `ACCESS_LOCAL_NETWORK` the app's connections to the
+  gateway's VPN address and to the LAN timed out while internet addresses worked.
+  Apps targeting API 36 or lower are granted the permission implicitly. The app now
+  declares it and asks for it on first launch.
 - The session-tree sheet on a phone through a gateway, with a live session. Its
   instrumented `TreeSheetTest` cases (filters, search, folding, entry actions) first
   ran on an API 35 emulator on 2026-12-06, after the tree was merged: four failed,
