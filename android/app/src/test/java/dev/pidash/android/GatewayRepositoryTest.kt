@@ -271,9 +271,6 @@ class GatewayRepositoryTest {
 
     private fun originAt(port: Int) = "https://127.0.0.1:$port"
 
-    /** [actual] says what [expected] says, whatever order its keys are written in. */
-    private fun assertJson(expected: String, actual: JSONObject) = assertTrue(actual.toString(), JSONObject(expected).similar(actual))
-
     /** A port nothing listens on yet: connecting is refused. */
     private fun freePort() = ServerSocket(0, 1, localhost).use { it.localPort }
 

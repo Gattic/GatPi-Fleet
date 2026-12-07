@@ -8,12 +8,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.pidash.android.DashViewModel
 import dev.pidash.android.Dashboard
@@ -40,7 +41,7 @@ class SessionReviewScrollTest {
                 GitAction("push", "Send (push)", null, "Publish main to origin/main?"),
                 GitAction("switch", "Switch branch", null, null),
             ))
-        val vm = DashViewModel(app, Drafts(object : DraftStorage {
+        val vm = DashViewModel(app, SavedStateHandle(), Drafts(object : DraftStorage {
             override fun read(): String? = null
             override fun save(document: String) = Unit
         }) { session.id })

@@ -5,10 +5,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.pidash.android.DashViewModel
 import dev.pidash.android.Dashboard
@@ -31,7 +32,7 @@ class SessionControlsTest {
             override fun read(): String? = null
             override fun save(document: String) = Unit
         }) { session.id }
-        val vm = DashViewModel(app, drafts)
+        val vm = DashViewModel(app, SavedStateHandle(), drafts)
         val current = mutableStateOf(session)
         val enabled = mutableStateOf(true)
         compose.setContent {

@@ -67,7 +67,7 @@ class MemoriesTest {
         assertEquals(listOf("api", "relay", "v9"), MemoryDraft(tags = " api,relay  api\nv9, ").tagList)
         assertEquals(emptyList<String>(), MemoryDraft(tags = " , ").tagList)
         val written = MemoryDraft("strategic", " Ship it ", "\nBy Friday. ", "goal, goal", "inferred", 0.5).wire()
-        assertTrue(written.toString(), JSONObject("""{"type":"strategic","title":"Ship it","content":"By Friday.","tags":["goal"],"verification":"inferred","confidence":0.5}""").similar(written))
+        assertJson("""{"type":"strategic","title":"Ship it","content":"By Friday.","tags":["goal"],"verification":"inferred","confidence":0.5}""", written)
     }
 
     @Test fun aChangeNamesTheMemoryAsThePageListedIt() {
@@ -75,7 +75,7 @@ class MemoriesTest {
         assertEquals("add", MemoryChange.Add(MemoryDraft(title = "x", content = "y")).wire().getString("kind"))
         val update = MemoryChange.Update(relay, MemoryDraft.of(relay).copy(content = "Changed.")).wire()
         assertEquals(listOf("update", relay.id, relay.updatedAt, "Changed."), listOf(update.getString("kind"), update.getString("id"), update.getLong("updatedAt"), update.getJSONObject("draft").getString("content")))
-        assertTrue(JSONObject("""{"kind":"remove","id":"${relay.id}","updatedAt":${relay.updatedAt}}""").similar(MemoryChange.Remove(relay).wire()))
+        assertJson("""{"kind":"remove","id":"${relay.id}","updatedAt":${relay.updatedAt}}""", MemoryChange.Remove(relay).wire())
         assertEquals(listOf("Memory add", "Memory edit", "Memory remove"), listOf(MemoryChange.Add(MemoryDraft()), MemoryChange.Update(relay, MemoryDraft()), MemoryChange.Remove(relay)).map { it.description })
 
         // The form starts from the memory, or empty; saving a new one adds it, saving another rewrites that one.

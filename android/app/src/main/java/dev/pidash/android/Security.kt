@@ -1,5 +1,6 @@
 package dev.pidash.android
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -73,6 +74,8 @@ interface SecretStorage {
 }
 
 /** Private, backup-excluded storage. Credentials and drafts use an Android Keystore AES key. */
+// Writes check commit()'s result; the KTX edit {} that UseKtx proposes would discard it.
+@SuppressLint("UseKtx")
 class Vault(context: Context) : SecretStorage {
     private val prefs = context.getSharedPreferences("vault", Context.MODE_PRIVATE)
     private val alias = "pi-dash-storage"

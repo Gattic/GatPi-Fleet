@@ -36,6 +36,12 @@ host/session control or Bluetooth monitoring.
   `/new`, `/reload`, gateway restart and network loss.
 - Background monitoring and attention notifications while the screen is off, and
   under OEM battery policy.
+- The app on an API 37 device, where targeting API 37 changes runtime behaviour. After
+  the move to target API 37 (AGP 9.5.3, Compose BOM 2026.12.00) all 87 instrumented
+  tests passed on an API 35 emulator on 2026-12-06, where those changes do not apply.
+  Both API 37 images on that build host (android-37.0 google_apis and aosp_atd)
+  restart system_server in a loop: AdvancedProtectionService rejects the feature flag
+  `android.security.aapm_feature_disable_insecure_wifi_autojoin`.
 - The session-tree sheet on a phone through a gateway, with a live session. Its
   instrumented `TreeSheetTest` cases (filters, search, folding, entry actions) first
   ran on an API 35 emulator on 2026-12-06, after the tree was merged: four failed,

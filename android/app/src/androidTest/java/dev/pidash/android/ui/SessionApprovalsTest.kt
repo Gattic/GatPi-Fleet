@@ -6,11 +6,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.pidash.android.Approval
 import dev.pidash.android.DashViewModel
@@ -52,7 +53,7 @@ class SessionApprovalsTest {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
         val session = Session("s", "r", "project", "/work/project", "working", "bash", null, null, true, null, null, null, null, null, null, null,
             mapOf("approval" to "No approval is pending"))
-        val vm = DashViewModel(app, Drafts(object : DraftStorage {
+        val vm = DashViewModel(app, SavedStateHandle(), Drafts(object : DraftStorage {
             override fun read(): String? = null
             override fun save(document: String) = Unit
         }) { session.id })

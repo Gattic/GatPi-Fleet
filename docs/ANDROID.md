@@ -217,10 +217,11 @@ inspect Git on the host before dismissing it; never blindly resend.
 
 ## 2. Build and install Android
 
-Pinned toolchain: Gradle 8.10.2, AGP 8.7.3, Kotlin 2.0.21, Compose BOM 2024.12.01,
-OkHttp 4.12.0. JDK 17 or the Android Studio JBR, Android SDK 35. The sideloaded app
-supports API 31+ (Android 12+) and targets API 35. Play Store publication is not
-configured; reassess target-SDK requirements before distribution there.
+Pinned toolchain: Gradle 9.9.3, AGP 9.5.3 (built-in Kotlin), Kotlin 2.5.0, Compose BOM
+2026.12.00, OkHttp 4.12.0. JDK 17 or the Android Studio JBR, Android SDK platform 37.1
+(the Compose libraries require compileSdk 37.1). The sideloaded app supports API 31+
+(Android 12+) and targets API 37. Play Store publication is not configured; reassess
+target-SDK requirements before distribution there.
 
 ```sh
 cd android

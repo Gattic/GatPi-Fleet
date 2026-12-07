@@ -9,10 +9,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.pidash.android.DashViewModel
 import dev.pidash.android.DraftStorage
@@ -78,7 +79,7 @@ class GitCardTest {
             override fun save(document: String) { saved = document }
         }) { session.id }
         compose.runOnIdle {
-            val vm = DashViewModel(app, drafts)
+            val vm = DashViewModel(app, SavedStateHandle(), drafts)
             vm.git.value = GitView(session.id, menu)
             vm.confirmGit(session, "push")
             assertEquals("Publish main to origin/main?", vm.confirmation.value!!.description)

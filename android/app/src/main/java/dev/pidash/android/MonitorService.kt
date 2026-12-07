@@ -90,7 +90,7 @@ class MonitorService : Service() {
             policy.next(state, app.attentionAlerts.value, now)?.let { alert = it; alertUntil = now + 10_000 }
             val pages = when {
                 !state.fresh -> cards.overview(state)
-                alert != null && now < alertUntil -> cards.attention(state, alert!!)
+                alert != null && now < alertUntil -> cards.attention(state, alert)
                 selection.excerpt != null -> cards.excerpt(selection.excerpt)
                 selection.id != null -> cards.session(state, selection.id)
                 else -> cards.overview(state)
