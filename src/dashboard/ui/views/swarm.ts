@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { Key, matchesKey } from "@earendil-works/pi-tui";
 import { rowLabel, type SessionRow } from "../../../manager/model/store.ts";
-import type { SwarmControlCommand, SwarmControlOperation, SwarmRunView, SwarmSnapshot } from "../../../protocol/index.ts";
+import type { SwarmControlCommand, SwarmControlOperation, SwarmRunView, SwarmSnapshot, SwarmTaskView } from "../../../protocol/index.ts";
 import { fit } from "../format.ts";
 import { Cursor } from "../list.ts";
 import type { Page, PageHost } from "../page.ts";
@@ -65,6 +65,18 @@ function runLine(run: SwarmRunView, selected: boolean, width: number): string {
 	return `${marker} ${fit(`${state} ${run.runId} ${theme.text(run.title)} ${theme.dim(counts)}${evidence}${blocked}`, width - 2)}`;
 }
 
+/**
+ * What the latest attempt of a dependent task received from its prerequisites. A dependent that
+ * ran without any prerequisite evidence worked blind, so that case is flagged; a publisher that
+ * does not report inputs shows nothing rather than a guess.
+ */
+function inputLabel(run: SwarmRunView, task: SwarmTaskView): string {
+	if (!task.dependencies.length) return "";
+	const inputs = run.attempts.filter((attempt) => attempt.taskId === task.taskId).at(-1)?.inputArtifactIds;
+	if (!inputs) return "";
+	return inputs.length ? ` inputs=${inputs.length}` : ` ${theme.waiting("⚠ no prerequisite evidence")}`;
+}
+
 function detailLines(run: SwarmRunView, width: number): string[] {
 	const lines: string[] = [];
 	lines.push(`  ${theme.bold(run.title)}`);
@@ -77,7 +89,7 @@ function detailLines(run: SwarmRunView, width: number): string[] {
 	lines.push(`  ${theme.dim("members")}`);
 	for (const member of run.members) lines.push(fit(`    @${member.handle} ${member.roleId} ${member.status}${member.statusReason ? ` (${member.statusReason})` : ""} attempts=${member.attemptCount}`, width));
 	lines.push(`  ${theme.dim("tasks")}`);
-	for (const task of run.tasks) lines.push(fit(`    ${task.taskId} r${task.revision} ${task.status} owner=@${task.ownerHandle}${task.dependencies.length ? ` deps=${task.dependencies.join(",")}` : ""}${task.expectedArtifacts.length ? ` expected=${task.expectedArtifacts.join(",")}` : ""}${task.artifactId ? ` artifact=${task.artifactId}` : ""}${task.verificationOutcome ? ` verify=${task.verificationOutcome}` : ""}`, width));
+	for (const task of run.tasks) lines.push(fit(`    ${task.taskId} r${task.revision} ${task.status} owner=@${task.ownerHandle}${task.dependencies.length ? ` deps=${task.dependencies.join(",")}` : ""}${task.expectedArtifacts.length ? ` expected=${task.expectedArtifacts.join(",")}` : ""}${inputLabel(run, task)}${task.artifactId ? ` artifact=${task.artifactId}` : ""}${task.verificationOutcome ? ` verify=${task.verificationOutcome}` : ""}`, width));
 	if (run.unverified?.length) {
 		lines.push(`  ${theme.dim("unverified")}`);
 		for (const entry of run.unverified) lines.push(fit(`    ${theme.waiting("⚠")} ${entry.taskId || "run"} ${entry.reason}`, width));

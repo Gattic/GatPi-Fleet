@@ -49,6 +49,7 @@ import {
 	SWARM_CONTROL_EVENT,
 	SWARM_SERVICE_EVENT,
 	SWARM_SNAPSHOT_VERSION,
+	type SwarmAttemptView,
 	type SwarmCommandReceipt,
 	type SwarmServiceDescriptor,
 	type SwarmSnapshot,
@@ -262,7 +263,12 @@ function boundSwarmSnapshot(data: unknown, service: SwarmServiceDescriptor | und
 		return Boolean(candidate && typeof candidate.runId === "string" && typeof candidate.state === "string" && Array.isArray(candidate.members) && Array.isArray(candidate.tasks));
 	};
 	if (!value.runs.every(valid)) return undefined;
-	const runs = value.runs.slice(0, SWARM_RUN_LIMIT).map((run) => ({ ...run, blockedReason: typeof run.blockedReason === "string" ? run.blockedReason.slice(0, 120) : null, unverified: boundSwarmUnverified(run.unverified) }));
+	const runs = value.runs.slice(0, SWARM_RUN_LIMIT).map((run) => ({
+		...run,
+		blockedReason: typeof run.blockedReason === "string" ? run.blockedReason.slice(0, 120) : null,
+		unverified: boundSwarmUnverified(run.unverified),
+		attempts: Array.isArray(run.attempts) ? run.attempts.map(boundSwarmAttemptInputs) : [],
+	}));
 	return {
 		schemaVersion: SWARM_SNAPSHOT_VERSION,
 		updatedAt: typeof value.updatedAt === "string" ? value.updatedAt : new Date().toISOString(),
@@ -279,6 +285,17 @@ function boundSwarmUnverified(value: unknown): SwarmUnverifiedView[] {
 		.slice(0, SWARM_UNVERIFIED_LIMIT)
 		.filter((entry): entry is SwarmUnverifiedView => Boolean(entry && typeof entry === "object" && typeof (entry as SwarmUnverifiedView).taskId === "string" && typeof (entry as SwarmUnverifiedView).reason === "string"))
 		.map((entry) => ({ taskId: entry.taskId.slice(0, 80), reason: entry.reason.slice(0, 80) }));
+}
+
+const SWARM_INPUT_LIMIT = 16;
+/**
+ * The prerequisite evidence an attempt received. A malformed list is dropped to "not reported"
+ * rather than an empty one, which would claim the attempt received nothing.
+ */
+function boundSwarmAttemptInputs(attempt: SwarmAttemptView): SwarmAttemptView {
+	const { inputArtifactIds, ...rest } = attempt;
+	if (!Array.isArray(inputArtifactIds) || !inputArtifactIds.every((id) => typeof id === "string")) return rest;
+	return { ...rest, inputArtifactIds: inputArtifactIds.slice(0, SWARM_INPUT_LIMIT).map((id) => id.slice(0, 80)) };
 }
 
 function initialState(pi: ExtensionAPI, ctx: ExtensionContext, published: Pick<SessionState, "plan" | "suggestion" | "memoryWriter" | "swarm">, capturedSystem: SystemMessage | undefined): SessionState {

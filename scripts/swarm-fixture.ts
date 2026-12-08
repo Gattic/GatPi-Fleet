@@ -41,7 +41,7 @@ export function swarmRunFixture(overrides: Partial<SwarmRunView> = {}): SwarmRun
 		],
 		attempts: [
 			{ attemptId: "attempt_lead", memberHandle: "lead", taskId: "task_plan", status: "settled", resultStatus: "succeeded", disposition: "completed", subagentId: "sub_fixture_lead", startedAt: "2026-10-22T11:56:00.000Z", settledAt: "2026-10-22T11:57:00.000Z" },
-			{ attemptId: "attempt_worker", memberHandle: "worker", taskId: "task_execute", status: "launched", resultStatus: null, disposition: null, subagentId: "sub_fixture_worker", startedAt: "2026-10-22T11:59:00.000Z", settledAt: null },
+			{ attemptId: "attempt_worker", memberHandle: "worker", taskId: "task_execute", status: "launched", resultStatus: null, disposition: null, subagentId: "sub_fixture_worker", inputArtifactIds: ["artifact_plan"], startedAt: "2026-10-22T11:59:00.000Z", settledAt: null },
 		],
 		artifacts: [{ artifactId: "artifact_plan", taskId: "task_plan", type: "evidence_packet", revision: 1, digest: "sha256:plan", validation: "verified" }],
 		verifications: [{ verificationId: "verification_plan", artifactId: "artifact_plan", taskId: "task_plan", outcome: "passed", invalidated: false }],

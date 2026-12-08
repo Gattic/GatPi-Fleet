@@ -383,6 +383,15 @@ test("bridge carries bounded swarm snapshots, ignores malformed frames and clear
 	const boundedUnverified = (await snapshot()).swarm?.runs[0].unverified;
 	assert.deepEqual(boundedUnverified, [{ taskId: "task_plan", reason: "missing-artifact" }], "only well-formed unverified rows cross the bridge");
 	assert.equal(carried?.runs[0].blockedReason, null, "a run that is not blocked carries no block reason");
+	assert.deepEqual(carried?.runs[0].attempts.map((attempt) => attempt.inputArtifactIds), [undefined, ["artifact_plan"]], "each attempt carries the prerequisite evidence it received");
+	const flooded = swarmRunFixture().attempts.map((attempt) => ({ ...attempt, inputArtifactIds: Array.from({ length: 40 }, (_, index) => `artifact_${index}_${"x".repeat(200)}`) }));
+	bus.get("swarm:changed")!(swarmFixture({ service: undefined, runs: [{ ...swarmRunFixture(), attempts: flooded }] }));
+	const floodedInputs = (await snapshot()).swarm?.runs[0].attempts[1].inputArtifactIds;
+	assert.equal(floodedInputs?.length, 16, "attempt inputs are bounded in count at the bridge");
+	assert.ok(floodedInputs?.every((id) => id.length === 80), "attempt inputs are bounded in length at the bridge");
+	const malformedInputs = swarmRunFixture().attempts.map((attempt) => ({ ...attempt, inputArtifactIds: ["artifact_plan", 7] as unknown as string[] }));
+	bus.get("swarm:changed")!(swarmFixture({ service: undefined, runs: [{ ...swarmRunFixture(), attempts: malformedInputs }] }));
+	assert.equal((await snapshot()).swarm?.runs[0].attempts[1].inputArtifactIds, undefined, "malformed inputs are dropped to not reported, never to an empty list");
 	bus.get("swarm:changed")!(swarmFixture({ service: undefined, runs: [{ ...swarmRunFixture(), state: "blocked", blockedReason: `recovery-pump-failed:${"E".repeat(400)}` }] }));
 	assert.equal((await snapshot()).swarm?.runs[0].blockedReason?.length, 120, "the block reason is bounded at the bridge");
 	bus.get("swarm:changed")!(swarmFixture({ service: undefined, runs: [{ ...swarmRunFixture(), blockedReason: 7 as unknown as string }] }));
