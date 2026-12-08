@@ -56,7 +56,11 @@ function runLine(run: SwarmRunView, selected: boolean, width: number): string {
 	const marker = selected ? theme.accent("▌") : " ";
 	const state = run.terminal ? theme.dim(run.state) : theme.working(run.state);
 	const counts = `${run.counts.tasks} tasks · ${run.counts.activeAttempts} active · ${run.counts.posts} posts`;
-	return `${marker} ${fit(`${state} ${run.runId} ${theme.text(run.title)} ${theme.dim(counts)}`, width - 2)}`;
+	// A settled run with no evidence on the board is worth surfacing even when the
+	// runtime accepted it: the operator sees the gap without opening the detail.
+	const noEvidence = run.terminal && run.state === "succeeded" && run.counts.artifacts === 0;
+	const evidence = noEvidence ? ` ${theme.waiting("⚠ no evidence")}` : "";
+	return `${marker} ${fit(`${state} ${run.runId} ${theme.text(run.title)} ${theme.dim(counts)}${evidence}`, width - 2)}`;
 }
 
 function detailLines(run: SwarmRunView, width: number): string[] {
@@ -70,7 +74,11 @@ function detailLines(run: SwarmRunView, width: number): string[] {
 	lines.push(`  ${theme.dim("members")}`);
 	for (const member of run.members) lines.push(fit(`    @${member.handle} ${member.roleId} ${member.status}${member.statusReason ? ` (${member.statusReason})` : ""} attempts=${member.attemptCount}`, width));
 	lines.push(`  ${theme.dim("tasks")}`);
-	for (const task of run.tasks) lines.push(fit(`    ${task.taskId} r${task.revision} ${task.status} owner=@${task.ownerHandle}${task.dependencies.length ? ` deps=${task.dependencies.join(",")}` : ""}${task.verificationOutcome ? ` verify=${task.verificationOutcome}` : ""}`, width));
+	for (const task of run.tasks) lines.push(fit(`    ${task.taskId} r${task.revision} ${task.status} owner=@${task.ownerHandle}${task.dependencies.length ? ` deps=${task.dependencies.join(",")}` : ""}${task.expectedArtifacts.length ? ` expected=${task.expectedArtifacts.join(",")}` : ""}${task.artifactId ? ` artifact=${task.artifactId}` : ""}${task.verificationOutcome ? ` verify=${task.verificationOutcome}` : ""}`, width));
+	if (run.unverified?.length) {
+		lines.push(`  ${theme.dim("unverified")}`);
+		for (const entry of run.unverified) lines.push(fit(`    ${theme.waiting("⚠")} ${entry.taskId || "run"} ${entry.reason}`, width));
+	}
 	if (run.alerts.length) {
 		lines.push(`  ${theme.dim("alerts")}`);
 		for (const alert of run.alerts) lines.push(fit(`    ${theme.waiting("⚠")} ${alert.code} ${alert.reason}${alert.memberHandle ? ` @${alert.memberHandle}` : ""}`, width));

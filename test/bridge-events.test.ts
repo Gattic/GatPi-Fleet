@@ -11,7 +11,8 @@ import piDashBridge from "../src/bridge/index.ts";
 import { type ApprovalRequestData, emptyUsage, LineDecoder, MAX_PROMPTS, MAX_SUGGESTION_DIRECTION, type PromptSuggestionModelReply, type QuestionRequestData, socketPath, SWARM_CONTROL_EVENT, type BridgeMessage, type SessionState } from "../src/protocol/index.ts";
 import { RecoveryJournal } from "../src/manager/recovery.ts";
 import { roadmapFixture } from "../scripts/roadmap-fixture.ts";
-import { swarmFixture, swarmServiceFixture } from "../scripts/swarm-fixture.ts";
+import { swarmFixture, swarmRunFixture, swarmServiceFixture } from "../scripts/swarm-fixture.ts";
+import type { SwarmUnverifiedView } from "../src/protocol/index.ts";
 import { TREE_LEAF, treeEntries, treeNodes } from "../scripts/tree-fixture.ts";
 import { posixTest } from "./platform.ts";
 
@@ -376,6 +377,11 @@ test("bridge carries bounded swarm snapshots, ignores malformed frames and clear
 	assert.equal(carried?.service?.service, "swarm");
 	assert.equal(carried?.runs.length, 1);
 	assert.equal(carried?.runs[0].posts[0].bodyOmitted, true, "the projection is body-free");
+	assert.deepEqual(carried?.runs[0].unverified, [], "a publisher that reports no unverified artifacts carries an empty list");
+	const malformedUnverified: unknown[] = [{ taskId: "task_plan", reason: "missing-artifact" }, { taskId: "task_execute" }, "junk", { reason: "no-task" }];
+	bus.get("swarm:changed")!(swarmFixture({ service: undefined, runs: [{ ...swarmRunFixture(), unverified: malformedUnverified as unknown as SwarmUnverifiedView[] }] }));
+	const boundedUnverified = (await snapshot()).swarm?.runs[0].unverified;
+	assert.deepEqual(boundedUnverified, [{ taskId: "task_plan", reason: "missing-artifact" }], "only well-formed unverified rows cross the bridge");
 	bus.get("swarm:changed")!({ schemaVersion: 1, runs: [{ runId: "bad" }] });
 	assert.equal((await snapshot()).swarm?.runs.length, 1, "a malformed frame cannot erase the last known projection");
 	bus.get("swarm:changed")!(null);

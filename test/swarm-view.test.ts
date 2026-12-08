@@ -47,4 +47,44 @@ assert.match(disabledPage, /Swarm runtime is disabled in this session/);
 const emptyPage = page(context(row({ ...emptyBridge, swarm: swarmFixture({ runs: [] }) }), now));
 assert.match(emptyPage, /No swarm runs yet/);
 
+// A run that failed its evidence gate names the declared artifacts it could not
+// verify, so an empty board is never mistaken for success.
+const failedRun = swarmRunFixture({
+	state: "failed",
+	terminal: true,
+	terminalReason: "declared-artifacts-unverified",
+	counts: { members: 2, tasks: 2, attempts: 2, artifacts: 0, verifications: 0, posts: 0, activeAttempts: 0 },
+	tasks: [
+		{ taskId: "task_plan", revision: 1, ownerHandle: "lead", status: "settled", scope: "Publish a bounded plan", dependencies: [], expectedArtifacts: ["evidence_packet"], artifactId: null, verificationOutcome: null },
+		{ taskId: "task_execute", revision: 1, ownerHandle: "worker", status: "failed", scope: "Execute the declared scope", dependencies: ["task_plan"], expectedArtifacts: ["evidence_packet"], artifactId: null, verificationOutcome: null },
+	],
+	unverified: [
+		{ taskId: "task_plan", reason: "missing-artifact" },
+		{ taskId: "task_execute", reason: "missing-artifact" },
+	],
+	posts: [],
+});
+const failedPage = page(context(row({ ...emptyBridge, swarm: swarmFixture({ runs: [failedRun] }) }), now));
+assert.match(failedPage, /state=failed terminal=true reason=declared-artifacts-unverified/);
+assert.match(failedPage, /artifacts 0 · verifications 0/);
+assert.match(failedPage, /task_plan r1 settled owner=@lead expected=evidence_packet/);
+assert.match(failedPage, /unverified/);
+assert.match(failedPage, /⚠ task_plan missing-artifact/);
+assert.match(failedPage, /⚠ task_execute missing-artifact/);
+assert.match(failedPage, /no posts/, "an evidence-free run still reports its empty board");
+
+// A settled run the runtime accepted but that left no evidence on the board is
+// marked in the run list, so an empty success is never silent.
+const emptySuccess = swarmRunFixture({
+	state: "succeeded",
+	terminal: true,
+	terminalReason: "declared-scope-settled",
+	counts: { members: 2, tasks: 2, attempts: 2, artifacts: 0, verifications: 0, posts: 0, activeAttempts: 0 },
+	posts: [],
+});
+const emptySuccessPage = page(context(row({ ...emptyBridge, swarm: swarmFixture({ runs: [emptySuccess] }) }), now));
+assert.match(emptySuccessPage, /succeeded swarm_fixture [^\n]*⚠ no evidence/, "a settled run with no artifacts is flagged");
+const evidencedSuccess = swarmRunFixture({ state: "succeeded", terminal: true, terminalReason: "declared-scope-settled" });
+assert.doesNotMatch(page(context(row({ ...emptyBridge, swarm: swarmFixture({ runs: [evidencedSuccess] }) }), now)), /no evidence/, "a settled run with a registered artifact is not flagged");
+
 console.log("swarm view tests passed");

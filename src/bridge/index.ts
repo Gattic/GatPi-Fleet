@@ -52,6 +52,7 @@ import {
 	type SwarmCommandReceipt,
 	type SwarmServiceDescriptor,
 	type SwarmSnapshot,
+	type SwarmUnverifiedView,
 	type SessionPatch,
 	type SessionState,
 	socketDir,
@@ -261,13 +262,23 @@ function boundSwarmSnapshot(data: unknown, service: SwarmServiceDescriptor | und
 		return Boolean(candidate && typeof candidate.runId === "string" && typeof candidate.state === "string" && Array.isArray(candidate.members) && Array.isArray(candidate.tasks));
 	};
 	if (!value.runs.every(valid)) return undefined;
-	const runs = value.runs.slice(0, SWARM_RUN_LIMIT);
+	const runs = value.runs.slice(0, SWARM_RUN_LIMIT).map((run) => ({ ...run, unverified: boundSwarmUnverified(run.unverified) }));
 	return {
 		schemaVersion: SWARM_SNAPSHOT_VERSION,
 		updatedAt: typeof value.updatedAt === "string" ? value.updatedAt : new Date().toISOString(),
 		service: service ?? value.service,
 		runs,
 	};
+}
+
+const SWARM_UNVERIFIED_LIMIT = 32;
+/** Which declared artifacts a settlement could not verify; unknown shapes are dropped. */
+function boundSwarmUnverified(value: unknown): SwarmUnverifiedView[] {
+	if (!Array.isArray(value)) return [];
+	return value
+		.slice(0, SWARM_UNVERIFIED_LIMIT)
+		.filter((entry): entry is SwarmUnverifiedView => Boolean(entry && typeof entry === "object" && typeof (entry as SwarmUnverifiedView).taskId === "string" && typeof (entry as SwarmUnverifiedView).reason === "string"))
+		.map((entry) => ({ taskId: entry.taskId.slice(0, 80), reason: entry.reason.slice(0, 80) }));
 }
 
 function initialState(pi: ExtensionAPI, ctx: ExtensionContext, published: Pick<SessionState, "plan" | "suggestion" | "memoryWriter" | "swarm">, capturedSystem: SystemMessage | undefined): SessionState {
