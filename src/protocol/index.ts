@@ -179,6 +179,12 @@ export interface SwarmOwnership {
 	reason: string | null;
 }
 
+/** A declared artifact a settlement reported as never registered or never verified. */
+export interface SwarmUnverifiedView {
+	taskId: string;
+	reason: string;
+}
+
 /** Bounded summary of one durable swarm run. */
 export interface SwarmRunSummary {
 	runId: string;
@@ -189,6 +195,8 @@ export interface SwarmRunSummary {
 	title: string;
 	terminal: boolean;
 	terminalReason: string | null;
+	/** Which declared artifacts the settlement could not verify; empty when it could. */
+	unverified?: SwarmUnverifiedView[];
 	mutation: "read-only" | string;
 	createdAt: string;
 	settledAt?: string | null;

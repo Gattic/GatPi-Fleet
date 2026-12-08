@@ -349,7 +349,7 @@ test("the swarm page shows the projection, moves between runs, labels stale/disa
 	assert.match(page(), /live · 2 runs · operator control/, "the page is live while snapshots arrive");
 	assert.match(page(), /swarm_a/);
 	assert.match(page(), /@lead researcher active attempts=1/);
-	assert.match(page(), /task_plan r1 settled owner=@lead verify=passed/);
+	assert.match(page(), /task_plan r1 settled owner=@lead artifact=artifact_plan verify=passed/, "a settled task shows its registered artifact and verification");
 	assert.match(page(), /board \(bodies withheld\)/);
 	assert.match(page(), /#40 @lead → @worker \[progress_summary\] task_plan 120 chars/);
 	ui.press("j");
