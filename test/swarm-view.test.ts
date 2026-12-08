@@ -87,4 +87,12 @@ assert.match(emptySuccessPage, /succeeded swarm_fixture [^\n]*⚠ no evidence/, 
 const evidencedSuccess = swarmRunFixture({ state: "succeeded", terminal: true, terminalReason: "declared-scope-settled" });
 assert.doesNotMatch(page(context(row({ ...emptyBridge, swarm: swarmFixture({ runs: [evidencedSuccess] }) }), now)), /no evidence/, "a settled run with a registered artifact is not flagged");
 
+// A blocked run admits no work until an operator resumes it, so its cause is
+// named in the run list and the detail instead of looking like a healthy run.
+const blockedRun = swarmRunFixture({ state: "blocked", blockedReason: "recovery-pump-failed:ENOTDIR", counts: { members: 2, tasks: 2, attempts: 0, artifacts: 0, verifications: 0, posts: 0, activeAttempts: 0 } });
+const blockedPage = page(context(row({ ...emptyBridge, swarm: swarmFixture({ runs: [blockedRun] }) }), now), 160);
+assert.match(blockedPage, /blocked swarm_fixture [^\n]*⚠ recovery-pump-failed:ENOTDIR/, "the run list names why the run is blocked");
+assert.match(blockedPage, /⚠ blocked: recovery-pump-failed:ENOTDIR/, "the detail names why the run is blocked");
+assert.doesNotMatch(livePage, /⚠ blocked/, "a running run reports no block");
+
 console.log("swarm view tests passed");

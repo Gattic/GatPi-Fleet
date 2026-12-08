@@ -22,6 +22,7 @@ export function swarmRunFixture(overrides: Partial<SwarmRunView> = {}): SwarmRun
 		title: "Release review swarm 界 🧭",
 		terminal: false,
 		terminalReason: null,
+		blockedReason: null,
 		mutation: "read-only",
 		createdAt: "2026-10-22T11:55:00.000Z",
 		settledAt: null,

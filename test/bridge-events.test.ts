@@ -382,6 +382,11 @@ test("bridge carries bounded swarm snapshots, ignores malformed frames and clear
 	bus.get("swarm:changed")!(swarmFixture({ service: undefined, runs: [{ ...swarmRunFixture(), unverified: malformedUnverified as unknown as SwarmUnverifiedView[] }] }));
 	const boundedUnverified = (await snapshot()).swarm?.runs[0].unverified;
 	assert.deepEqual(boundedUnverified, [{ taskId: "task_plan", reason: "missing-artifact" }], "only well-formed unverified rows cross the bridge");
+	assert.equal(carried?.runs[0].blockedReason, null, "a run that is not blocked carries no block reason");
+	bus.get("swarm:changed")!(swarmFixture({ service: undefined, runs: [{ ...swarmRunFixture(), state: "blocked", blockedReason: `recovery-pump-failed:${"E".repeat(400)}` }] }));
+	assert.equal((await snapshot()).swarm?.runs[0].blockedReason?.length, 120, "the block reason is bounded at the bridge");
+	bus.get("swarm:changed")!(swarmFixture({ service: undefined, runs: [{ ...swarmRunFixture(), blockedReason: 7 as unknown as string }] }));
+	assert.equal((await snapshot()).swarm?.runs[0].blockedReason, null, "a malformed block reason is dropped");
 	bus.get("swarm:changed")!({ schemaVersion: 1, runs: [{ runId: "bad" }] });
 	assert.equal((await snapshot()).swarm?.runs.length, 1, "a malformed frame cannot erase the last known projection");
 	bus.get("swarm:changed")!(null);

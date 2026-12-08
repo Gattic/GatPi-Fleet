@@ -262,7 +262,7 @@ function boundSwarmSnapshot(data: unknown, service: SwarmServiceDescriptor | und
 		return Boolean(candidate && typeof candidate.runId === "string" && typeof candidate.state === "string" && Array.isArray(candidate.members) && Array.isArray(candidate.tasks));
 	};
 	if (!value.runs.every(valid)) return undefined;
-	const runs = value.runs.slice(0, SWARM_RUN_LIMIT).map((run) => ({ ...run, unverified: boundSwarmUnverified(run.unverified) }));
+	const runs = value.runs.slice(0, SWARM_RUN_LIMIT).map((run) => ({ ...run, blockedReason: typeof run.blockedReason === "string" ? run.blockedReason.slice(0, 120) : null, unverified: boundSwarmUnverified(run.unverified) }));
 	return {
 		schemaVersion: SWARM_SNAPSHOT_VERSION,
 		updatedAt: typeof value.updatedAt === "string" ? value.updatedAt : new Date().toISOString(),

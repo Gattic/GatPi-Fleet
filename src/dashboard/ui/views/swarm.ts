@@ -60,7 +60,9 @@ function runLine(run: SwarmRunView, selected: boolean, width: number): string {
 	// runtime accepted it: the operator sees the gap without opening the detail.
 	const noEvidence = run.terminal && run.state === "succeeded" && run.counts.artifacts === 0;
 	const evidence = noEvidence ? ` ${theme.waiting("⚠ no evidence")}` : "";
-	return `${marker} ${fit(`${state} ${run.runId} ${theme.text(run.title)} ${theme.dim(counts)}${evidence}`, width - 2)}`;
+	// A blocked run admits no work until an operator acts, so the cause is shown in the list.
+	const blocked = run.blockedReason ? ` ${theme.waiting(`⚠ ${run.blockedReason}`)}` : "";
+	return `${marker} ${fit(`${state} ${run.runId} ${theme.text(run.title)} ${theme.dim(counts)}${evidence}${blocked}`, width - 2)}`;
 }
 
 function detailLines(run: SwarmRunView, width: number): string[] {
@@ -68,6 +70,7 @@ function detailLines(run: SwarmRunView, width: number): string[] {
 	lines.push(`  ${theme.bold(run.title)}`);
 	lines.push(`  ${theme.dim(`task: ${run.task}`)}`);
 	lines.push(`  ${theme.dim(`state=${run.state} terminal=${run.terminal} reason=${run.terminalReason ?? "none"} mutation=${run.mutation}`)}`);
+	if (run.blockedReason) lines.push(fit(`  ${theme.waiting(`⚠ blocked: ${run.blockedReason}`)}`, width));
 	const budget = run.budgets;
 	lines.push(`  ${theme.dim(`activations ${budget.activationsUsed}/${budget.maxActivations ?? "∞"} · posts ${budget.postsUsed}/${budget.maxPosts ?? "∞"} · wall ${budget.wallClockRemainingMs == null ? "?" : `${Math.round(budget.wallClockRemainingMs / 1000)}s`} left`)}`);
 	lines.push(`  ${theme.dim(`owner ${run.ownership.live ? "live" : run.ownership.present ? "stale" : "absent"}${run.ownership.reason ? ` (${run.ownership.reason})` : ""} · artifacts ${run.counts.artifacts} · verifications ${run.counts.verifications}`)}`);

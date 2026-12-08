@@ -195,6 +195,8 @@ export interface SwarmRunSummary {
 	title: string;
 	terminal: boolean;
 	terminalReason: string | null;
+	/** Why a blocked run stopped admitting work; null unless the run is blocked. */
+	blockedReason?: string | null;
 	/** Which declared artifacts the settlement could not verify; empty when it could. */
 	unverified?: SwarmUnverifiedView[];
 	mutation: "read-only" | string;
