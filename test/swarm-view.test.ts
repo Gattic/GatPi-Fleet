@@ -36,6 +36,21 @@ assert.match(livePage, /live · 1 run · operator control/);
 assert.match(livePage, /board \(bodies withheld\)/, "bodies are withheld from the Fleet projection");
 assert.match(livePage, /#40 @lead → @worker \[progress_summary\] task_plan 120 chars/);
 assert.doesNotMatch(livePage, /evidence packet body/i);
+assert.match(livePage, /task_execute r1 assigned owner=@worker deps=task_plan inputs=1/, "a dependent shows the prerequisite evidence it received");
+assert.doesNotMatch(livePage, /task_plan r1 settled owner=@lead[^\n]*inputs=/, "a task without prerequisites shows no inputs");
+
+// A dependent that ran without any prerequisite evidence worked blind, which is
+// how a lead's plan was lost before the runtime handed it off; it is flagged.
+const blindRun = swarmRunFixture({
+	attempts: swarmRunFixture().attempts.map((attempt) => (attempt.taskId === "task_execute" ? { ...attempt, inputArtifactIds: [] } : attempt)),
+});
+assert.match(page(context(row({ ...emptyBridge, swarm: swarmFixture({ runs: [blindRun] }) }), now), 160), /task_execute r1 assigned owner=@worker deps=task_plan ⚠ no prerequisite evidence/);
+// A publisher that does not report inputs shows nothing rather than a guess.
+const unreportedRun = swarmRunFixture({
+	attempts: swarmRunFixture().attempts.map(({ inputArtifactIds: _inputs, ...attempt }) => attempt),
+});
+const unreportedPage = page(context(row({ ...emptyBridge, swarm: swarmFixture({ runs: [unreportedRun] }) }), now), 160);
+assert.doesNotMatch(unreportedPage, /inputs=|no prerequisite evidence/);
 
 const stalePage = page(context(row({ ...emptyBridge, swarm: { ...live, updatedAt: new Date(now - SWARM_STALE_MS - 1_000).toISOString() } }), now));
 assert.match(stalePage, /last known · \d+[sm] ago/, "an old snapshot keeps its values but is labelled stale");

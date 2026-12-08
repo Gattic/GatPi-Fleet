@@ -241,6 +241,8 @@ export interface SwarmAttemptView {
 	resultStatus?: string | null;
 	disposition?: string | null;
 	subagentId?: string | null;
+	/** Prerequisite evidence packets the runtime handed this attempt; absent when the publisher does not report it. */
+	inputArtifactIds?: string[];
 	startedAt?: string | null;
 	settledAt?: string | null;
 }
