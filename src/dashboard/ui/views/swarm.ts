@@ -108,9 +108,7 @@ function detailLines(run: SwarmRunView, width: number): string[] {
 	if (run.blockedReason) lines.push(fit(`  ${theme.waiting(`⚠ blocked: ${run.blockedReason}`)}`, width));
 	const candidate = candidateLine(run, width);
 	if (candidate) lines.push(candidate);
-	const budget = run.budgets;
-	lines.push(`  ${theme.dim(`activations ${budget.activationsUsed}/${budget.maxActivations ?? "∞"} · posts ${budget.postsUsed}/${budget.maxPosts ?? "∞"} · wall ${budget.wallClockRemainingMs == null ? "?" : `${Math.round(budget.wallClockRemainingMs / 1000)}s`} left`)}`);
-	lines.push(`  ${theme.dim(`owner ${run.ownership.live ? "live" : run.ownership.present ? "stale" : "absent"}${run.ownership.reason ? ` (${run.ownership.reason})` : ""} · artifacts ${run.counts.artifacts} · verifications ${run.counts.verifications}`)}`);
+	lines.push(`  ${theme.dim(`owner ${run.ownership.live ? "live" : run.ownership.present ? "stale" : "absent"}${run.ownership.reason ? ` (${run.ownership.reason})` : ""} · attempts ${run.counts.attempts} · artifacts ${run.counts.artifacts} · verifications ${run.counts.verifications}`)}`);
 	lines.push(`  ${theme.dim("members")}`);
 	for (const member of run.members) lines.push(fit(`    @${member.handle} ${member.roleId} ${member.status}${member.statusReason ? ` (${member.statusReason})` : ""} attempts=${member.attemptCount}`, width));
 	lines.push(`  ${theme.dim("tasks")}`);

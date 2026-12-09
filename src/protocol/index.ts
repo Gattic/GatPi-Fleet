@@ -163,15 +163,6 @@ export interface SwarmCounts {
 	activeAttempts: number;
 }
 
-export interface SwarmBudgets {
-	activationsUsed: number;
-	maxActivations: number | null;
-	postsUsed: number;
-	maxPosts: number | null;
-	wallClockMs: number | null;
-	wallClockRemainingMs: number | null;
-}
-
 export interface SwarmOwnership {
 	present: boolean;
 	live: boolean;
@@ -217,11 +208,9 @@ export interface SwarmRunSummary {
 	applied?: boolean;
 	createdAt: string;
 	settledAt?: string | null;
-	deadlineAt?: string | null;
 	/** Publisher time of this summary; a stale run keeps its last known values. */
 	updatedAt: string;
 	counts: SwarmCounts;
-	budgets: SwarmBudgets;
 	ownership: SwarmOwnership;
 }
 

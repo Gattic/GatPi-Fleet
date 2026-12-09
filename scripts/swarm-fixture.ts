@@ -26,10 +26,8 @@ export function swarmRunFixture(overrides: Partial<SwarmRunView> = {}): SwarmRun
 		mutation: "read-only",
 		createdAt: "2026-10-22T11:55:00.000Z",
 		settledAt: null,
-		deadlineAt: "2026-10-22T12:10:00.000Z",
 		updatedAt: "2026-10-22T12:00:00.000Z",
 		counts: { members: 2, tasks: 2, attempts: 2, artifacts: 1, verifications: 1, posts: 3, activeAttempts: 1 },
-		budgets: { activationsUsed: 3, maxActivations: 24, postsUsed: 3, maxPosts: 64, wallClockMs: 900_000, wallClockRemainingMs: 600_000 },
 		ownership: { present: true, live: true, epoch: 2, reason: "owner" },
 		members: [
 			{ memberId: "member_lead", handle: "lead", roleId: "researcher", status: "active", statusReason: null, attemptCount: 1, lastDisposition: "completed", currentAttemptId: "attempt_lead" },

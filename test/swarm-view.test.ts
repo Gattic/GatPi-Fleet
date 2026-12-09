@@ -34,6 +34,8 @@ const livePage = page(context(row({ ...emptyBridge, swarm: live }), now));
 assert.match(livePage, /SWARM +1 work/);
 assert.match(livePage, /live · 1 run · operator control/);
 assert.match(livePage, /board \(bodies withheld\)/, "bodies are withheld from the Fleet projection");
+assert.match(livePage, /owner live \(owner\) · attempts 2 · artifacts 1 · verifications 1/, "usage comes from counts");
+assert.doesNotMatch(livePage, /activations|wall .* left/, "a swarm run has no activation budget or deadline to show");
 assert.match(livePage, /#40 @lead → @worker \[progress_summary\] task_plan 120 chars/);
 assert.doesNotMatch(livePage, /evidence packet body/i);
 assert.match(livePage, /task_execute r1 assigned owner=@worker deps=task_plan inputs=1/, "a dependent shows the prerequisite evidence it received");
