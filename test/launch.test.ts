@@ -219,3 +219,33 @@ test("a failed screen launch releases its reservation and reports screen's reaso
 	assert.throws(() => launchSession({ cwd: root, label: "test", sessionFile: file }, [], root), { message: "screen could not start pi: Directory '/run/screen' must have mode 777. Second line." });
 	assert.deepEqual(readdirSync(join(root, "launches")), []);
 });
+
+test("a new project's folder is made for its session, and a launch that fails leaves none behind", (t) => {
+	const root = fs.realpathSync(mkdtempSync(join(tmpdir(), "pi-dash-launch-create-")));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const bin = join(root, "bin"); mkdirSync(bin);
+	const record = join(root, "arguments");
+	const screen = (script: string) => writeFileSync(join(bin, "screen"), `#!/bin/sh\n${screenVersion}${script}`, { mode: 0o700 });
+	screen('printf "%s\\n" "$@" > "$PI_TEST_SCREEN_ARGUMENTS"\n');
+	const path = process.env.PATH;
+	process.env.PATH = `${bin}:${path}`; process.env.PI_TEST_SCREEN_ARGUMENTS = record;
+	t.after(() => { process.env.PATH = path; delete process.env.PI_TEST_SCREEN_ARGUMENTS; });
+	const fresh = join(root, "fresh");
+
+	assert.match(launchSession({ cwd: fresh, label: "fresh", create: true }, [], root), /^pi-fresh-/);
+	assert.ok(fs.statSync(fresh).isDirectory());
+	// screen's arguments end with the directory pi starts in and the (absent) reservation.
+	assert.deepEqual(readFileSync(record, "utf8").split("\n").slice(-4), ["pi-dash", fresh, "", ""]);
+
+	// The name of a folder that exists is not taken over, and what is in it stays.
+	writeFileSync(join(fresh, "kept.txt"), "");
+	assert.throws(() => launchSession({ cwd: fresh, label: "fresh", create: true }, [], root), { message: `${fresh} already exists; open it instead` });
+	assert.deepEqual(readdirSync(fresh), ["kept.txt"]);
+	assert.throws(() => launchSession({ cwd: join(root, "absent", "nested"), label: "nested", create: true }, [], root), { message: `${join(root, "absent")} does not exist` });
+	assert.equal(fs.existsSync(join(root, "absent")), false, "only the one folder is made, never its parents");
+
+	screen("echo 'No Sockets found.'\nexit 1\n");
+	const failed = join(root, "failed");
+	assert.throws(() => launchSession({ cwd: failed, label: "failed", create: true }, [], root), { message: "screen could not start pi: No Sockets found." });
+	assert.equal(fs.existsSync(failed), false, "nothing started in it");
+});

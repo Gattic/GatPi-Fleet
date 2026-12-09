@@ -9,10 +9,10 @@ import type { ManagerRuntime } from "../manager/runtime.ts";
 import { DeviceStore } from "./auth.ts";
 import { Audit } from "./audit.ts";
 import { TREE_FILTERS, type TreeFilter } from "../protocol/index.ts";
-import { API_VERSION, ApiError, ENTRY_ID, MAX_BODY, MAX_FRAME, commandRequest, gitRequest, launchRequest, memoriesRequest, memoryChangeRequest, parseJson, subscription } from "./contract.ts";
+import { API_VERSION, ApiError, ENTRY_ID, MAX_BODY, MAX_FRAME, commandRequest, directoriesRequest, gitRequest, launchRequest, memoriesRequest, memoryChangeRequest, parseJson, subscription } from "./contract.ts";
 import type { ServerConfig } from "./config.ts";
 import { Receipts, type Receipt } from "./receipts.ts";
-import { Sessions } from "./sessions.ts";
+import { ref, Sessions } from "./sessions.ts";
 import { contextReport } from "./context.ts";
 import { usageReport } from "./usage.ts";
 import { SessionGit } from "./git.ts";
@@ -146,7 +146,7 @@ export class Gateway {
 		const path = url.pathname;
 		if (req.method === "GET") {
 			let result: unknown;
-			if (path === "/api/v1/info") result = { version: API_VERSION, epoch: this.epoch, label: this.config.label, capabilities: ["sessions", "commands", "launch", "usage", "git", "context", "memories", "memory-changes", "tree", "suggestion-model", "swarm-control", "g1-display"] };
+			if (path === "/api/v1/info") result = { version: API_VERSION, epoch: this.epoch, label: this.config.label, capabilities: ["sessions", "commands", "launch", "usage", "git", "context", "memories", "memory-changes", "tree", "suggestion-model", "swarm-control", "g1-display", "new-project"] };
 			else if (path === "/api/v1/sessions") result = { sessions: this.sessions.overview() };
 			else if (path === "/api/v1/context") result = contextReport(this.sessions.runtime);
 			else if (/^\/api\/v1\/sessions\/[a-f0-9]{32}\/git$/.test(path)) result = { epoch: this.epoch, ...await this.git.menu(path.split("/")[4]) };
@@ -165,12 +165,18 @@ export class Gateway {
 		}
 		if (req.method !== "POST") throw new ApiError(405, "Method not allowed");
 		// A question with a body: it only reads, so it has no receipt and is not counted as a command.
-		if (/^\/api\/v1\/projects\/[a-f0-9]{32}\/memories$/.test(path)) {
+		const memories = /^\/api\/v1\/projects\/[a-f0-9]{32}\/memories$/.test(path);
+		if (memories || path === "/api/v1/directories") {
 			this.question(device.id);
 			const query = await body(req);
 			this.devices.authenticate(req.headers.authorization);
-			if (!memoriesRequest.Check(query)) throw new ApiError(400, "Invalid memories request");
-			this.json(res, 200, await this.sessions.memories(path.split("/")[4], query));
+			if (memories) {
+				if (!memoriesRequest.Check(query)) throw new ApiError(400, "Invalid memories request");
+				this.json(res, 200, await this.sessions.memories(path.split("/")[4], query));
+			} else {
+				if (!directoriesRequest.Check(query)) throw new ApiError(400, "Invalid directories request");
+				this.json(res, 200, await this.sessions.directories(query));
+			}
 			return;
 		}
 		if (!this.rate.allow(`commands:${device.id}`, 60)) throw new ApiError(429, "Command rate exceeded");
@@ -181,7 +187,8 @@ export class Gateway {
 		if (path === "/api/v1/sessions") {
 			if (!launchRequest.Check(input)) throw new ApiError(400, "Invalid launch request");
 			if (input.epoch !== this.epoch) throw new ApiError(409, "Gateway restarted; refresh, do not replay old actions");
-			this.audit.write(device.id, input.projectId, input.sessionRef ? "resume" : "new", "received");
+			if ("directory" in input) this.audit.write(device.id, ref(`${input.directory.host ?? ""}:${input.directory.path}`), input.directory.folder === undefined ? "new-project" : "new-folder", "received");
+			else this.audit.write(device.id, input.projectId, input.sessionRef ? "resume" : "new", "received");
 			receipt = this.receipts.submit(device.id, input.requestId, { path, input }, () => this.sessions.launch(input));
 		} else if (/^\/api\/v1\/projects\/[a-f0-9]{32}\/memories\/changes$/.test(path)) {
 			if (!memoryChangeRequest.Check(input)) throw new ApiError(400, "Invalid memory change");

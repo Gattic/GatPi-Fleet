@@ -68,6 +68,15 @@ host/session control or Bluetooth monitoring.
   answered in turn, and pi's desktop dialog closing. `SessionQuestionsTest` ran on
   an API 35 emulator, and the bridge was driven by GatPi-Harness's requester over
   its socket, but not with a real ACP server, gateway and phone.
+- **New project** on a phone through a gateway: choosing a folder of the gateway's
+  machine or of a remote host, opening pi in it and in a new folder made there, and
+  the session appearing in Sessions. On 2026-12-09 the five `NewProjectScreenTest`
+  cases (entering and leaving folders, the host chips, a new folder's name, a
+  listing cut short, a folder that cannot be listed, nothing offered offline or while
+  an action is pending) and the four `ProjectsScreenTest` cases passed on an API 35
+  (google_apis, x86_64) emulator; the gateway's answers and launches ran in host
+  tests against a real gateway and relay, with a stub in place of screen. The app was
+  not paired with a gateway for it.
 
 ## Physical acceptance procedure
 

@@ -66,9 +66,13 @@ restarts; a port in use at start stops the gateway. The gateway also shows and d
 hosts listed in pi-dash's `~/.config/pi-dash/hosts.json` (README, "Remote hosts"),
 over its own ssh links. New/Resume offer the same projects as the dashboard's `n`
 picker on each host: every directory with pi session history plus those of open
-sessions.
-Project paths/session references supplied by a client are never executed as
-arbitrary filesystem or shell paths.
+sessions. **New project** adds what that picker's **New project…** does: the phone
+lists the folders of the gateway's machine or of one of its hosts and starts pi in a
+folder it names, or in a new folder made there. So a paired phone can see folder names
+(never files) and start pi anywhere the gateway's user may enter or create a folder,
+on this machine and on its hosts.
+A session file is only ever one of a listed project's history, and a path or folder
+name a client supplies is used as a directory only, never run as a command.
 
 The listen addresses choose which of this host's addresses answer, not which networks may
 connect. Linux accepts a connection to any of its addresses arriving on any interface, so
@@ -252,7 +256,7 @@ pairing/drafts; revoke the old device token and re-pair afterward.
 
 ## 3. Session management
 
-The app has six tabs: **Sessions**, **Projects** (new/resume in any known project),
+The app has six tabs: **Sessions**, **Projects** (new/resume in any known project, or a new project in any folder),
 **Usage**, **Context**, **Glasses** and **Pairing**. Tapping a session opens its detail. A long press
 on a session in Sessions opens its management menu instead: abort, compact, reload, new session,
 restart, close gracefully and, once the session has exited, **Dismiss**. The menu lists only the
@@ -274,6 +278,24 @@ The **Jobs** chip on Sessions opens a read-only jobs page: every running
 `bg_run` job and subagent across sessions, with its session, age, CPU/memory and the
 recorded command or task it runs. Tapping a job opens its session. The jobs page is a
 sub-page of Sessions, not a tab.
+
+**New project** at the top of Projects starts pi where it has not run before: in a folder that
+exists, or in a new one. The page lists the folders of the home directory of the gateway's
+machine, hidden ones last; with remote hosts, **Host** chooses whose folders are listed, starting
+at that host's home. Tap a folder to enter it and **Up** to leave it. **Open pi here** starts a
+session in the folder shown; **New folder name** with **Create and open** has the host make a
+folder of that name there and start the session in it. Both ask first and name the host and
+folder. The new session then appears in Sessions, where the phone returns, and its folder is listed
+in Projects like any other: while a session is open there, and afterwards once pi has saved a
+conversation in it. A folder that cannot be listed is named with the reason above the one still
+shown. What the host refuses to start is said in the status line and the page stays as it was: a
+name that already exists (open that folder instead), a name with `/` in it, no permission to
+create one. Only the one folder is made, never its parents, and a
+launch that fails takes the folder it made with it. Only folder names are sent to the phone, at
+most 1,000 a folder, and no file is listed or read. The page is a sub-page of Projects: Back returns
+to the project list. Update and restart the gateway before using it, and run
+`pi-dash-host add HOST` for each remote host (relay v14): an older gateway is named with "Update
+the host: it cannot start new projects yet".
 
 **Memories** on a project in Projects opens that project's memories page: what GatPi-Harness
 remembers about the project, read by the project's host. **Find** lists the memories, newest
@@ -415,7 +437,7 @@ host notices remain visible while searching.
 Phone actions: prompt, new prompt suggestion, explicit steer/follow-up when working, accept or deny a
 pending approval, abort, compact, rename, model/thinking changes, reload, clear/new session, restart,
 graceful close, side question, launching a new session or resuming in any known project on any host,
-and dismissing an exited session. Dismissing removes it from the list on the phone and in pi-dash;
+starting a new project in any folder of a host or in a new one, and dismissing an exited session. Dismissing removes it from the list on the phone and in pi-dash;
 `d` in pi-dash removes it from the phone too. Abort/compact/reload/new/restart/close/launch/resume
 require confirmation.
 **Manage → Run control → Reload** refreshes pi's extensions, skills, prompts,

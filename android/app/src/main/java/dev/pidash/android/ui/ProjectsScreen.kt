@@ -63,6 +63,11 @@ internal fun ProjectsScreen(vm: DashViewModel, enabled: Boolean) {
             }
         }
         item {
+            FilledTonalButton(onClick = vm::openNewProject, modifier = Modifier.fillMaxWidth(), enabled = enabled) {
+                Icon(Icons.Filled.Add, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text("New project")
+            }
+        }
+        item {
             OutlinedTextField(
                 value = filter, onValueChange = { vm.projectFilter.value = it },
                 modifier = Modifier.fillMaxWidth(), label = { Text("Search projects") }, singleLine = true,
@@ -76,7 +81,7 @@ internal fun ProjectsScreen(vm: DashViewModel, enabled: Boolean) {
         }
         when {
             choices == null -> item { if (busy) Loading("Loading projects…") else Hint("Projects were not loaded. Tap Projects to try again.") }
-            choices.projects.isEmpty() -> item { Hint("No projects yet. Projects appear once pi has run in them on a host.") }
+            choices.projects.isEmpty() -> item { Hint("No projects yet. Projects appear once pi has run in them on a host; New project starts one in any folder.") }
             matching.isEmpty() -> item { Hint("No projects match your search.") }
         }
         byHost.forEach { (host, projects) ->

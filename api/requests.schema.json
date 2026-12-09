@@ -547,6 +547,35 @@
     },
     "additionalProperties": false
   },
+  "directories": {
+    "type": "object",
+    "required": [
+      "host",
+      "path"
+    ],
+    "properties": {
+      "host": {
+        "anyOf": [
+          {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "\\S"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "path": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096,
+        "pattern": "\\S"
+      }
+    },
+    "additionalProperties": false
+  },
   "git": {
     "type": "object",
     "required": [
@@ -622,31 +651,89 @@
     "additionalProperties": false
   },
   "launch": {
-    "type": "object",
-    "required": [
-      "requestId",
-      "epoch",
-      "projectId"
-    ],
-    "properties": {
-      "requestId": {
-        "type": "string",
-        "pattern": "^[a-f0-9-]{36}$"
+    "anyOf": [
+      {
+        "type": "object",
+        "required": [
+          "requestId",
+          "epoch",
+          "projectId"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$"
+          },
+          "epoch": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$"
+          },
+          "projectId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$"
+          },
+          "sessionRef": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$"
+          }
+        },
+        "additionalProperties": false
       },
-      "epoch": {
-        "type": "string",
-        "pattern": "^[a-f0-9-]{36}$"
-      },
-      "projectId": {
-        "type": "string",
-        "pattern": "^[a-f0-9]{32}$"
-      },
-      "sessionRef": {
-        "type": "string",
-        "pattern": "^[a-f0-9]{32}$"
+      {
+        "type": "object",
+        "required": [
+          "requestId",
+          "epoch",
+          "directory"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$"
+          },
+          "epoch": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$"
+          },
+          "directory": {
+            "type": "object",
+            "required": [
+              "host",
+              "path"
+            ],
+            "properties": {
+              "host": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255,
+                    "pattern": "\\S"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "pattern": "\\S"
+              },
+              "folder": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255,
+                "pattern": "\\S"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
       }
-    },
-    "additionalProperties": false
+    ]
   },
   "memories": {
     "anyOf": [

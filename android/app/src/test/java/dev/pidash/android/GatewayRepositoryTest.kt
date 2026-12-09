@@ -159,6 +159,41 @@ class GatewayRepositoryTest {
         assertEquals(listOf(404, "Unknown endpoint"), listOf(refused.status, refused.message))
     }
 
+    @Test fun aNewProjectsFoldersAreAskedForWithAQuestionAndItsLaunchNamesTheDirectory() {
+        val gateway = Gateway()
+        val app = App(gateway.url).open()
+        waitFor(10.0, "online") { app.onlineThrough(gateway) }
+
+        // The folders are read: the question has no request id or epoch and leaves no receipt.
+        val directory = app.directory("box00", HOME_DIRECTORY)
+        assertEquals(listOf("box00:/home/user/code", "/home/user"), listOf(directory.location, directory.parent))
+        assertJson("""{"host":"box00","path":"~"}""", gateway.directoryPosts.single())
+        assertNull(app.pending())
+        app.directory(null, "/srv")
+        assertJson("""{"host":null,"path":"/srv"}""", gateway.directoryPosts.last())
+
+        // pi starts in the folder as the host named it, or in a new folder the host makes there.
+        assertEquals(true, app.launch(directory, null)?.accepted)
+        assertJson("""{"host":"box00","path":"/home/user/code"}""", gateway.launches.single().getJSONObject("directory"))
+        assertEquals("Accepted: New project · code. Completion is shown in session state.", app.message())
+        assertEquals(true, app.launch(directory, "fresh")?.accepted)
+        val made = gateway.launches.last()
+        assertJson("""{"host":"box00","path":"/home/user/code","folder":"fresh"}""", made.getJSONObject("directory"))
+        assertTrue("a directory takes the place of a listed project", !made.has("projectId") && made.has("requestId") && made.has("epoch"))
+        assertNull("the launch receipt came back", app.pending())
+
+        // What the host refuses is its reason, and nothing is left to reconcile.
+        gateway.launchReceipt = { id -> JSONObject().put("requestId", id).put("state", "failed").put("error", "/home/user/code/fresh already exists; open it instead") }
+        val refused = app.launch(directory, "fresh")
+        assertEquals(listOf(false, "/home/user/code/fresh already exists; open it instead"), listOf(refused?.accepted, refused?.reason))
+        assertNull(app.pending())
+
+        // A gateway that predates new projects refuses the route; the app says so instead of showing no folders.
+        gateway.serveDirectories = false
+        val outdated = assertThrows(GatewayFailure::class.java) { app.directory(null, HOME_DIRECTORY) }
+        assertEquals(listOf(404, "Unknown endpoint"), listOf(outdated.status, outdated.message))
+    }
+
     @Test fun aMemoryChangeIsSentOnceWithAReceiptAndSaysHowItEnded() {
         val gateway = Gateway()
         val app = App(gateway.url).open()
@@ -308,6 +343,8 @@ class GatewayRepositoryTest {
         fun changeMemory(project: Project, change: MemoryChange) = onMain { repository.changeMemory(project, change) }
         fun message() = repository.state.value.message
         fun launch(project: Project) = onMain { repository.launch(project, null) }
+        fun directory(host: String?, path: String) = onMain { repository.directory(host, path) }
+        fun launch(directory: Directory, folder: String?) = onMain { repository.launch(directory, folder) }
         fun pending() = repository.pending.value
         fun session() = repository.state.value.sessions.single()
         fun select(id: String?) = onMain { repository.select(id) }
@@ -343,6 +380,13 @@ class GatewayRepositoryTest {
         val memoryChanges = CopyOnWriteArrayList<JSONObject>()
         var memoryReceipt: (String) -> JSONObject = { id -> JSONObject().put("requestId", id).put("state", "accepted") }
         var loseGitReply = false
+        /** The questions posted about a host's folders. */
+        val directoryPosts = CopyOnWriteArrayList<JSONObject>()
+        /** False for a gateway that predates new projects. */
+        var serveDirectories = true
+        /** The launches posted, and what the gateway answers one with. */
+        val launches = CopyOnWriteArrayList<JSONObject>()
+        var launchReceipt: (String) -> JSONObject = { id -> JSONObject().put("requestId", id).put("state", "accepted") }
         /** What `GET /api/v1/usage` returns. */
         var usage = "{}"
         /** What `GET /api/v1/context` returns. */
@@ -385,6 +429,11 @@ class GatewayRepositoryTest {
                         return MockResponse().setBody(pages.getJSONObject(question.getString("mode")).toString())
                     }
                     if (path.endsWith("/memories")) return MockResponse().setResponseCode(404).setBody("""{"error":"Unknown endpoint"}""")
+                    if (path == "/api/v1/directories") {
+                        if (!serveDirectories) return MockResponse().setResponseCode(404).setBody("""{"error":"Unknown endpoint"}""")
+                        directoryPosts += JSONObject(request.body.readUtf8())
+                        return MockResponse().setBody(JSONObject(javaClass.classLoader!!.getResource("directories.json")!!.readText()).getJSONObject("folder").toString())
+                    }
                     return when (request.path) {
                         "/api/v1/events" -> MockResponse().withWebSocketUpgrade(stream)
                         "/api/v1/info" -> MockResponse().setBody("""{"version":1}""")
@@ -392,8 +441,8 @@ class GatewayRepositoryTest {
                         "/api/v1/context" -> MockResponse().setBody(context)
                         "/api/v1/projects" -> MockResponse().setBody("""{"projects":[{"id":"p","host":null,"label":"project","path":"/project"}],"unreachable":[]}""")
                         "/api/v1/sessions" -> {
-                            val id = JSONObject(request.body.readUtf8()).getString("requestId")
-                            MockResponse().setBody(JSONObject().put("requestId", id).put("state", "accepted").toString())
+                            val body = JSONObject(request.body.readUtf8()); launches += body
+                            MockResponse().setBody(launchReceipt(body.getString("requestId")).toString())
                         }
                         else -> MockResponse().setResponseCode(404).setBody("""{"error":"Not found"}""")
                     }

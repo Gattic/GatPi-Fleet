@@ -80,10 +80,11 @@ fun DashScreen(vm: DashViewModel = viewModel()) {
                 Screen.Session -> SessionTopBar(state.detail?.session ?: state.sessions.firstOrNull { it.id == state.selected }, state.fresh, vm::back)
                 Screen.Jobs -> SimpleTopBar("Jobs", "Background work from running sessions", "Back to sessions", vm::back)
                 Screen.Memories -> SimpleTopBar("Memories", memories?.project?.location ?: "What the harness remembers about a project", "Back to projects", vm::back)
+                Screen.NewProject -> SimpleTopBar("New project", "A folder pi has not run in yet, or a new one", "Back to projects", vm::back)
                 else -> DashTopBar(host, state.fresh)
             }
         },
-        bottomBar = { if (screen !in listOf(Screen.Session, Screen.Jobs, Screen.Memories)) DashNavigation(screen, state.fresh, vm) },
+        bottomBar = { if (screen !in listOf(Screen.Session, Screen.Jobs, Screen.Memories, Screen.NewProject)) DashNavigation(screen, state.fresh, vm) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             StatusLine(if (localNetwork) state.message else "Local network access is off, so pi-dash cannot reach the gateway. Allow it in the app's Android settings.", busy)
@@ -101,6 +102,7 @@ fun DashScreen(vm: DashViewModel = viewModel()) {
                     Screen.Jobs -> JobsScreen(vm, state)
                     Screen.Projects -> ProjectsScreen(vm, actionsEnabled)
                     Screen.Memories -> MemoriesScreen(vm, state.fresh)
+                    Screen.NewProject -> NewProjectScreen(vm, state.fresh, actionsEnabled)
                     Screen.Usage -> UsageScreen(vm, state.fresh)
                     Screen.Context -> ContextScreen(vm, state.fresh)
                     Screen.Glasses -> GlassesScreen(vm)

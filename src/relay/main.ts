@@ -1,11 +1,12 @@
 // pi-dash-relay: pi-dash starts it over ssh on a remote host. It serves that host's pi bridges,
-// process samples, peeks, project and session listings, launches, Git operations and project memories on stdin/stdout.
+// process samples, peeks, project, session and folder listings, launches, Git operations and project memories on stdin/stdout.
 // `pi-dash-relay install` registers this package's bridge with the host's pi.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, unlinkSync } from "node:fs";
-import { homedir, hostname } from "node:os";
+import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { expandDirectory, listDirectories } from "../manager/actions/directories.ts";
 import { GitCli } from "../manager/actions/git.ts";
 import { launchSession } from "../manager/actions/launch.ts";
 import { restartSession } from "../manager/actions/restart.ts";
@@ -133,7 +134,11 @@ function serve(): void {
 		},
 		projects: ({ live }) => listProjects(sessionRoot, live),
 		sessions: ({ cwd }) => listSessions(sessionRoot, cwd, usage),
-		launch: ({ cwd, label, sessionFile }) => launchSession({ cwd: cwd.replace(/^~(?=\/|$)/, homedir()), label, sessionFile }, sessionFile ? launchRows() : [], dir),
+		directories: ({ path }) => {
+			if (typeof path !== "string") throw new Error("invalid path");
+			return listDirectories(path);
+		},
+		launch: ({ cwd, label, sessionFile, create }) => launchSession({ cwd: expandDirectory(cwd), label, sessionFile, create: create === true }, sessionFile ? launchRows() : [], dir),
 		restart: ({ target }) => {
 			const row = launchRows().find((row) => row.bridge && sameSession(row.bridge, target));
 			if (!row) throw new Error("Session changed; refresh before restarting");

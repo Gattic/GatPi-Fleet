@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID, X509Certificate } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { request } from "node:https";
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import WebSocket from "ws";
 import { dismissalName } from "../src/manager/dismissals.ts";
@@ -18,7 +18,7 @@ import { sessionTree, treeEntryText } from "../src/bridge/tree.ts";
 import { emptyUsage, encodeMessage, LineDecoder, PROTOCOL_VERSION, socketPath, type ClientMessage, type Command, type MemoryStoreChange, type QueryMessage, type SessionState } from "../src/protocol/index.ts";
 import { DeviceStore } from "../src/server/auth.ts";
 import { loadConfig } from "../src/server/config.ts";
-import { type ApiError, CommandRequestSchema, GitRequestSchema, LaunchRequestSchema, MemoriesRequestSchema, MemoryChangeRequestSchema, SubscriptionSchema } from "../src/server/contract.ts";
+import { type ApiError, CommandRequestSchema, DirectoriesRequestSchema, GitRequestSchema, LaunchRequestSchema, MemoriesRequestSchema, MemoryChangeRequestSchema, SubscriptionSchema } from "../src/server/contract.ts";
 import { Gateway } from "../src/server/gateway.ts";
 import { Receipts } from "../src/server/receipts.ts";
 import { SessionGit } from "../src/server/git.ts";
@@ -28,6 +28,7 @@ import { contextFixture } from "../scripts/context-fixture.ts";
 import { roadmapFixture } from "../scripts/roadmap-fixture.ts";
 import { memoriesFixture } from "../scripts/memories-fixture.ts";
 import { TREE_LEAF, treeEntries, treeNodes } from "../scripts/tree-fixture.ts";
+import { directoriesFixture } from "../scripts/directories-fixture.ts";
 import { posixTest } from "./platform.ts";
 
 const test = posixTest("bridges listen on unix sockets");
@@ -131,7 +132,7 @@ test("HTTPS gateway authenticates, streams private projections, and never replay
 	// The launch body names an unlisted project, so even a regression here could not start pi.
 	const unlisted = { requestId: randomUUID(), epoch: info.epoch, projectId: ref(tmpdir()) };
 	const everyMemory = { mode: "find", text: "", filters: {}, sort: "newest", offset: 0, limit: 50 };
-	for (const [path, data] of [["/api/v1/projects", undefined], [`/api/v1/projects/${ref(project)}/sessions`, undefined], ["/api/v1/sessions", unlisted], ["/api/v1/usage", undefined], ["/api/v1/context", undefined], [`/api/v1/projects/${ref(project)}/memories`, everyMemory]] as const) {
+	for (const [path, data] of [["/api/v1/projects", undefined], [`/api/v1/projects/${ref(project)}/sessions`, undefined], ["/api/v1/sessions", unlisted], ["/api/v1/usage", undefined], ["/api/v1/context", undefined], [`/api/v1/projects/${ref(project)}/memories`, everyMemory], ["/api/v1/directories", { host: null, path: "/" }]] as const) {
 		assert.equal((await get(path, data, "")).status, 401, path);
 		assert.equal((await get(path, data, `Bearer ${"A".repeat(43)}`)).status, 401, path);
 		assert.equal((await get(path, data, auth, "https://evil.invalid")).status, 403, path);
@@ -366,6 +367,54 @@ test("HTTPS gateway authenticates, streams private projections, and never replay
 		assert.equal((await get("/api/v1/sessions", refused)).status, 202);
 		const receipt = (await until(() => frames.find((f) => f.receipt?.requestId === refused.requestId && f.receipt.state !== "received"))).receipt;
 		assert.deepEqual([receipt.state, receipt.error], ["failed", "screen could not start pi: Directory '/run/screen' must have mode 777."]);
+
+		// A new project: the phone lists a host's folders, and pi starts in the one it names or in a new folder made there.
+		const places = join(realpathSync(dir), "places");
+		for (const name of ["alpha", ".hidden"]) mkdirSync(join(places, name), { recursive: true });
+		writeFileSync(join(places, "notes.txt"), "not a folder");
+		const folders = (data: unknown) => get("/api/v1/directories", data);
+		assert.deepEqual(await folders({ host: null, path: places }), { status: 200, data: {
+			host: null, path: places, parent: dirname(places), truncated: false,
+			directories: [{ name: "alpha", path: join(places, "alpha") }, { name: ".hidden", path: join(places, ".hidden") }],
+		} }, "folders only, hidden ones last, each with the path that asks about it next");
+		assert.deepEqual(await folders({ host: null, path: join(places, "absent") }), { status: 409, data: { error: `${join(places, "absent")} does not exist` } });
+		assert.deepEqual(await folders({ host: null, path: "places" }), { status: 409, data: { error: "places is not an absolute path" } });
+		assert.deepEqual(await folders({ host: "elsewhere", path: "/" }), { status: 404, data: { error: "Host is not configured here; refresh" } });
+		for (const invalid of [{}, { host: null }, { path: places }, { host: null, path: "" }, { host: 1, path: places }, { host: null, path: places, files: true }]) {
+			assert.deepEqual(await folders(invalid), { status: 400, data: { error: "Invalid directories request" } }, JSON.stringify(invalid));
+		}
+		assert.equal((await get("/api/v1/directories")).status, 404, "a question is posted");
+		assert.equal((await get("/api/v1/info")).data.capabilities.includes("new-project"), true);
+		// This screen records the directory pi would start in.
+		const record = join(dir, "started");
+		writeFileSync(join(bin, "screen"), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo 'Screen version 4.09.01 (GNU)'; exit 0; fi\nprintf '%s\\n' "\${11}" >> '${record}'\n`, { mode: 0o700 });
+		const start = async (directory: unknown) => {
+			const input = { requestId: randomUUID(), epoch: info.epoch, directory };
+			assert.equal((await get("/api/v1/sessions", input)).status, 202);
+			return (await until(() => frames.find((f) => f.receipt?.requestId === input.requestId && f.receipt.state !== "received"))).receipt;
+		};
+		const opened = await start({ host: null, path: join(places, "alpha") });
+		assert.deepEqual([opened.state, /^pi-alpha-\w+$/.test(opened.result.screen)], ["accepted", true]);
+		const made = await start({ host: null, path: places, folder: " beta " });
+		assert.deepEqual([made.state, /^pi-beta-\w+$/.test(made.result.screen), statSync(join(places, "beta")).isDirectory()], ["accepted", true, true]);
+		assert.deepEqual(readFileSync(record, "utf8").trim().split("\n"), [join(places, "alpha"), join(places, "beta")]);
+		for (const [directory, error] of [
+			[{ host: null, path: places, folder: "beta" }, `${join(places, "beta")} already exists; open it instead`],
+			[{ host: null, path: places, folder: "../escape" }, "A folder name cannot contain / or \\"],
+			[{ host: null, path: join(places, "absent"), folder: "gamma" }, `${join(places, "absent")} does not exist`],
+			[{ host: null, path: join(places, "notes.txt") }, `${join(places, "notes.txt")} is not a directory`],
+			[{ host: null, path: "alpha" }, "alpha is not an absolute path"],
+			[{ host: "elsewhere", path: "/" }, "Host is not configured here; refresh"],
+		] as const) {
+			const refusal = await start(directory);
+			assert.deepEqual([refusal.state, refusal.error], ["failed", error]);
+		}
+		assert.equal(existsSync(join(dir, "escape")), false);
+		assert.equal(readFileSync(record, "utf8").trim().split("\n").length, 2, "nothing else started");
+		// One request names a listed project or a directory, never both, and a folder has a name.
+		for (const invalid of [{ directory: { host: null, path: places }, projectId: ref(project) }, { directory: { host: null } }, { directory: { host: null, path: places, folder: "" } }, { directory: places }]) {
+			assert.deepEqual(await get("/api/v1/sessions", { requestId: randomUUID(), epoch: info.epoch, ...invalid }), { status: 400, data: { error: "Invalid launch request" } }, JSON.stringify(invalid));
+		}
 	} finally {
 		process.env.PATH = path;
 		if (config === undefined) delete process.env.XDG_CONFIG_HOME;
@@ -376,7 +425,7 @@ test("HTTPS gateway authenticates, streams private projections, and never replay
 	runtime.store.setState(12345, { ...state, pid: 12345, cwd: elsewhere });
 	assert.deepEqual((await gateway.sessions.projects()).projects.map((p) => p.path).sort(), [elsewhere, project].sort());
 	runtime.store.bye(12345, "quit");
-	assert.deepEqual(await gateway.sessions.projects(), { projects: [{ id: ref(project), host: null, label: "project", path: project }], unreachable: [] });
+	assert.deepEqual(await gateway.sessions.projects(), { projects: [{ id: ref(project), host: null, label: "project", path: project }], unreachable: [], hosts: [] });
 	// The phone dismisses an exited session; the dashboard, another process with its own store, lets it go too.
 	const dashboard = new ManagerRuntime({ runtimeDir: run, agent: join(dir, "agent"), cacheDir: join(dir, "dashboard-cache") });
 	t.after(() => dashboard.close());
@@ -437,7 +486,10 @@ test("the gateway lists, drives and dismisses the sessions of remote hosts", asy
 	});
 	await new Promise<void>((resolve) => bridge.listen(socketPath(process.pid, join(boxRun, "pi-dash")), resolve));
 	t.after(() => { bridgeSocket?.destroy(); bridge.close(); });
-	const relay = (host: string) => host === "box" ? ["env", `XDG_RUNTIME_DIR=${boxRun}`, `XDG_CACHE_HOME=${join(dir, "box-cache")}`, `PI_CODING_AGENT_DIR=${boxAgent}`, process.execPath, RELAY] : [process.execPath, "-e", "process.exit(3)"];
+	// Its screen is a stub that starts nothing: a session launched on box must not start a real pi.
+	const boxBin = join(dir, "box-bin"); mkdirSync(boxBin);
+	writeFileSync(join(boxBin, "screen"), '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "Screen version 4.09.01 (GNU)"; fi\nexit 0\n', { mode: 0o700 });
+	const relay = (host: string) => host === "box" ? ["env", `PATH=${boxBin}:${process.env.PATH}`, `XDG_RUNTIME_DIR=${boxRun}`, `XDG_CONFIG_HOME=${join(dir, "box-config")}`, `XDG_CACHE_HOME=${join(dir, "box-cache")}`, `PI_CODING_AGENT_DIR=${boxAgent}`, process.execPath, RELAY] : [process.execPath, "-e", "process.exit(3)"];
 	const runtime = new ManagerRuntime({ runtimeDir: join(dir, "run"), agent: join(dir, "agent"), cacheDir: join(dir, "cache"), hosts: ["box", "gone"], relay });
 	t.after(() => runtime.close());
 	for (const remote of runtime.network.remotes.values()) remote.start();
@@ -469,9 +521,21 @@ test("the gateway lists, drives and dismisses the sessions of remote hosts", asy
 	assert.deepEqual(received.map((m) => m.command), [{ kind: "prompt", text: "hi" }]);
 
 	// Projects of every host that answers, and which hosts did not.
-	const { projects, unreachable } = await sessions.projects();
+	const { projects, unreachable, hosts } = await sessions.projects();
 	assert.deepEqual(projects, [{ id: ref(`box:${project}`), host: "box", label: "remote-project", path: project }]);
 	assert.deepEqual(unreachable.map((u) => u.host), ["gone"]);
+	assert.deepEqual(hosts, ["box", "gone"], "every host a new project can be asked of, answering or not");
+	// A new project on a host: its relay lists the folders, makes the new one and starts the session there.
+	const top = realpathSync(dir);
+	const boxFolders = await sessions.directories({ host: "box", path: dir });
+	assert.deepEqual([boxFolders.host, boxFolders.path, boxFolders.parent, boxFolders.directories.find((entry) => entry.name === "remote-project")], ["box", top, dirname(top), { name: "remote-project", path: join(top, "remote-project") }]);
+	await assert.rejects(sessions.directories({ host: "box", path: join(dir, "absent") }), (error: ApiError) => error.status === 409 && error.message === `box: ${join(dir, "absent")} does not exist`);
+	await assert.rejects(sessions.directories({ host: "gone", path: "~" }), (error: ApiError) => error.status === 409 && /^gone: gone is /.test(error.message));
+	await assert.rejects(sessions.directories({ host: "nowhere", path: "~" }), (error: ApiError) => error.status === 404);
+	assert.match((await sessions.launch({ requestId: randomUUID(), epoch, directory: { host: "box", path: dir, folder: "fresh" } })).screen, /^pi-fresh-\w+$/);
+	assert.ok(statSync(join(dir, "fresh")).isDirectory());
+	await assert.rejects(sessions.launch({ requestId: randomUUID(), epoch, directory: { host: "box", path: dir, folder: "fresh" } }), /fresh already exists; open it instead/);
+	await assert.rejects(sessions.launch({ requestId: randomUUID(), epoch, directory: { host: "box", path: join(dir, "absent") } }), /ENOENT/);
 	// A remote project's memories are read by its host's relay.
 	mkdirSync(join(project, ".pi", "cognitive-automation"), { recursive: true });
 	writeFileSync(join(project, ".pi", "cognitive-automation", "cognitive-memory.json"), JSON.stringify({ version: 1, entries: [{
@@ -701,7 +765,8 @@ test("mobile contract fixtures and projections keep missing metrics missing and 
 	assert.equal(fixture.version, 1);
 	assert.deepEqual(fixture.sessions[0], summary(row));
 	const schemas = JSON.parse(readFileSync(new URL("../api/requests.schema.json", import.meta.url), "utf8"));
-	assert.deepEqual(schemas, JSON.parse(JSON.stringify({ command: CommandRequestSchema, git: GitRequestSchema, launch: LaunchRequestSchema, memories: MemoriesRequestSchema, memoryChange: MemoryChangeRequestSchema, subscribe: SubscriptionSchema })));
+	assert.deepEqual(schemas, JSON.parse(JSON.stringify({ command: CommandRequestSchema, directories: DirectoriesRequestSchema, git: GitRequestSchema, launch: LaunchRequestSchema, memories: MemoriesRequestSchema, memoryChange: MemoryChangeRequestSchema, subscribe: SubscriptionSchema })));
+	assert.deepEqual(JSON.parse(readFileSync(new URL("../api/fixtures/directories.json", import.meta.url), "utf8")), directoriesFixture(), "regenerate with npm run api:generate");
 });
 
 test("a session that summarizes the branch it leaves says so, and takes no prompt and no other move meanwhile", () => {

@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
-import { basename, isAbsolute, relative, sep } from "node:path";
+import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { hostPath } from "../platform/index.ts";
 import { realpathSync } from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 import { hostRows, openCwds, rowCwd, rowIncarnation, rowLabel, type SessionRow } from "../manager/model/store.ts";
 import { isAlert } from "../manager/model/status.ts";
+import { type DirectoryListing, expandDirectory, folderName, listDirectories } from "../manager/actions/directories.ts";
 import { launchSession, resumeBlocked } from "../manager/actions/launch.ts";
 import { listProjects, listSessions, type Project, type SessionSummary } from "../manager/actions/sessions.ts";
 import { UncertainCommandError } from "../manager/collectors/bridges.ts";
@@ -12,7 +13,7 @@ import { memoryChangeBlocked } from "../manager/memory/change.ts";
 import { type MemoryPage, queryMemories } from "../manager/memory/query.ts";
 import type { ManagerRuntime } from "../manager/runtime.ts";
 import { MAX_APPROVALS, MAX_PROMPTS, MAX_QUESTIONS, MAX_SLASH_COMMANDS, SLASH_COMMAND_TEXT_LIMIT, TREE_ENTRY_TEXT_LIMIT, TREE_LABEL_LIMIT, TREE_ROWS_MAX, TREE_TEXT_LIMIT, type ContextBreakdown, type Query, type QueryOf, type QueryResults, type SessionState, type SessionTree, type TreeEntryText, type TreeFilter } from "../protocol/index.ts";
-import { ApiError, type CommandRequest, type LaunchRequest, MAX_PROMPT, type MemoriesRequest, type MemoryChangeRequest } from "./contract.ts";
+import { ApiError, type CommandRequest, type DirectoriesRequest, type LaunchRequest, MAX_PROMPT, type MemoriesRequest, type MemoryChangeRequest } from "./contract.ts";
 
 type CommandKind = CommandRequest["command"]["kind"];
 const COMMANDS = ["prompt", "ask", "abort", "shutdown", "compact", "rename", "model", "thinking", "reload", "new", "restart", "suggest", "suggestionModel", "dismiss", "approval", "question", "tree", "label", "swarm"] as const satisfies readonly CommandKind[];
@@ -159,6 +160,19 @@ export function treeEntryProjection(entry: TreeEntryText) {
 	return { text: clean(entry.text, TREE_ENTRY_TEXT_LIMIT), clipped: entry.clipped === true };
 }
 
+/**
+ * A directory's folders for the phone. A path is its host's own, kept whole: it comes back as it is, in the next
+ * question or in a launch. Only folders are named, never a file.
+ */
+export function directoriesProjection(host: string | undefined, listing: DirectoryListing) {
+	const whole = (text: string) => clean(text, text.length)!;
+	return {
+		host: host ?? null, path: whole(listing.path), parent: listing.parent === null ? null : whole(listing.parent),
+		directories: listing.directories.map((name) => ({ name: whole(name), path: whole(host === undefined ? join(listing.path, name) : hostPath.join(listing.path, name)) })),
+		truncated: listing.truncated,
+	};
+}
+
 function choices(host: string | undefined, projects: readonly Project[]): ProjectChoice[] {
 	return projects.slice(0, 200).map(({ cwd }) => ({ id: ref(host === undefined ? cwd : `${host}:${cwd}`), host: host ?? null, label: host === undefined ? basename(cwd) : hostPath.basename(cwd), path: cwd }));
 }
@@ -260,8 +274,11 @@ export class Sessions {
 		const { model } = await this.ask(id, { kind: "suggestionModel" });
 		return { model: clean(model ?? undefined, 500) };
 	}
-	/** The dashboard's new-session picker choices, in its order: this machine's, then those of each remote host that answers. */
-	async projects(): Promise<{ projects: ProjectChoice[]; unreachable: { host: string; error: string }[] }> {
+	/**
+	 * The dashboard's new-session picker choices, in its order: this machine's, then those of each remote host that answers.
+	 * `hosts` names every remote host, also one without a project yet: a new project can start on any of them.
+	 */
+	async projects(): Promise<{ projects: ProjectChoice[]; unreachable: { host: string; error: string }[]; hosts: string[] }> {
 		const rows = this.runtime.store.ordered();
 		const remotes = [...this.runtime.network.remotes.values()];
 		const listed = await Promise.allSettled(remotes.map((remote) => remote.request("projects", { live: openCwds(hostRows(rows, remote.name)) })));
@@ -273,7 +290,21 @@ export class Sessions {
 			else unreachable.push({ host, error: clean(result.reason instanceof Error ? result.reason.message : String(result.reason)) ?? "" });
 		});
 		this.listed = new Map(projects.map((project) => [project.id, project]));
-		return { projects, unreachable };
+		return { projects, unreachable, hosts: remotes.map((remote) => remote.name) };
+	}
+	/** The remote host a client names, or undefined for this machine. Only a host of this gateway is ever asked. */
+	private remoteHost(name: string | null): string | undefined {
+		if (name !== null && !this.runtime.network.remotes.has(name)) throw new ApiError(404, "Host is not configured here; refresh");
+		return name ?? undefined;
+	}
+	/** The folders of a directory on a host, to choose where a new project starts. */
+	async directories(input: DirectoriesRequest) {
+		const host = this.remoteHost(input.host);
+		try {
+			return directoriesProjection(host, host === undefined ? listDirectories(input.path) : await this.runtime.network.remote(host).request("directories", { path: input.path }));
+		} catch (error) {
+			throw new ApiError(409, clean(`${host === undefined ? "" : `${host}: `}${error instanceof Error ? error.message : "The folder could not be listed"}`)!);
+		}
 	}
 	private async project(id: string): Promise<ProjectChoice> {
 		const project = (await this.projects()).projects.find((p) => p.id === id);
@@ -319,7 +350,24 @@ export class Sessions {
 			throw new ApiError(409, message);
 		}
 	}
+	/** Starts pi in a directory of a host, or in a new folder made in it. The host checks the path, makes the folder and starts the session. */
+	private async launchIn(directory: Extract<LaunchRequest, { directory: unknown }>["directory"]): Promise<{ screen: string }> {
+		const host = this.remoteHost(directory.host);
+		const folder = directory.folder === undefined ? undefined : folderName(directory.folder);
+		let screen: string;
+		if (host === undefined) {
+			const parent = expandDirectory(directory.path);
+			const cwd = folder === undefined ? parent : join(parent, folder);
+			screen = launchSession({ cwd, label: basename(cwd), create: folder !== undefined }, [], this.runtime.runtimeDir);
+		} else {
+			const cwd = folder === undefined ? directory.path : hostPath.join(directory.path, folder);
+			screen = await this.runtime.network.remote(host).request("launch", { cwd, label: hostPath.basename(cwd), create: folder !== undefined });
+		}
+		this.runtime.store.expectLaunch(screen, undefined, undefined, host);
+		return { screen };
+	}
 	async launch(input: LaunchRequest): Promise<{ screen: string }> {
+		if ("directory" in input) return this.launchIn(input.directory);
 		const project = await this.project(input.projectId);
 		const host = project.host ?? undefined;
 		const file = input.sessionRef ? (await this.sessionsOf(project)).find((s) => ref(s.path) === input.sessionRef)?.path : undefined;

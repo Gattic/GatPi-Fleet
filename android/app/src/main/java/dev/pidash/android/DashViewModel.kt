@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-enum class Screen { Sessions, Session, Jobs, Projects, Memories, Usage, Context, Glasses, Pairing }
+enum class Screen { Sessions, Session, Jobs, Projects, Memories, NewProject, Usage, Context, Glasses, Pairing }
 
 /** How long typing rests before the memories are asked for again: no faster than the gateway answers one device's questions. */
 private const val MEMORY_TYPING_MS = 500L
@@ -47,7 +47,8 @@ internal fun questionCommand(id: String, option: Int?): JSONObject =
 internal fun sessionPageLostSelection(screen: Screen, state: Dashboard): Boolean =
     screen == Screen.Session && state.connected && state.selected == null
 
-data class Confirmation(val title: String, val description: String, val target: Session? = null, val command: JSONObject? = null, val project: Project? = null, val history: History? = null, val dismissReceipt: Boolean = false, val git: GitConfirmation? = null, val memory: Memory? = null)
+/** [directory] is where a new project starts: in that folder, or with [folder] in a new one of that name made there. */
+data class Confirmation(val title: String, val description: String, val target: Session? = null, val command: JSONObject? = null, val project: Project? = null, val history: History? = null, val dismissReceipt: Boolean = false, val git: GitConfirmation? = null, val memory: Memory? = null, val directory: Directory? = null, val folder: String? = null)
 
 /** [drafts] are kept in the app's encrypted vault for the selected session; tests pass their own. */
 class DashViewModel @JvmOverloads constructor(
@@ -89,6 +90,9 @@ class DashViewModel @JvmOverloads constructor(
     private var memoriesRequest: Job? = null
     /** The memory being written on the Memories page; null while its form is closed. */
     val memoryEdit = MutableStateFlow<MemoryEdit?>(null)
+    /** The New project page; null while it is closed. */
+    val newProject = MutableStateFlow<NewProjectView?>(null)
+    private var directoryRequest: Job? = null
     val busy = MutableStateFlow(false)
     init {
         try { drafts.restore() } catch (_: Exception) { repository.message("Saved drafts unavailable; credentials may need re-pairing") }
@@ -102,8 +106,8 @@ class DashViewModel @JvmOverloads constructor(
                 screen.value = Screen.Session
                 repository.select(selectedId)
             }
-            // The Memories page belongs to a project chosen from the list, which is fetched again.
-            restored in listOf(Screen.Projects, Screen.Memories) && paired -> openProjects()
+            // The Memories and New project pages are opened from the project list, which is fetched again.
+            restored in listOf(Screen.Projects, Screen.Memories, Screen.NewProject) && paired -> openProjects()
             restored == Screen.Usage && paired -> openUsage()
             restored == Screen.Context && paired -> openContext()
             restored in listOf(Screen.Sessions, Screen.Jobs, Screen.Glasses, Screen.Pairing) -> screen.value = restored
@@ -118,9 +122,10 @@ class DashViewModel @JvmOverloads constructor(
         }
     }
     fun select(session: Session) { closeGit(); closeTree(); repository.select(session.id); drafts.open(); ask.value = ""; screen.value = Screen.Session }
-    /** Leaves session detail (or any other screen) for the overview, ending the detail subscription. A project's memories lead back to the projects. */
+    /** Leaves session detail (or any other screen) for the overview, ending the detail subscription. A project's memories and a new project lead back to the projects. */
     fun back() {
         if (screen.value == Screen.Memories) { closeMemories(); return }
+        if (screen.value == Screen.NewProject) { closeNewProject(); return }
         closeGit(); closeTree(); screen.value = Screen.Sessions; repository.select(null)
     }
     fun resetDrafts() { drafts.clear(); ask.value = "" }
@@ -208,6 +213,8 @@ class DashViewModel @JvmOverloads constructor(
                     repository.command(c.target, c.command)
                     if (c.command.getString("kind") in listOf("reload", "new", "restart")) back()
                 }
+                // The new session appears in Sessions. What the host refuses is said in the status line, and the folder stays open.
+                c.directory != null -> if (repository.launch(c.directory, c.folder)?.accepted == true) { closeNewProject(); back() }
                 c.project != null -> repository.launch(c.project, c.history)
             }
         }
@@ -379,6 +386,46 @@ class DashViewModel @JvmOverloads constructor(
         memories.value = null
         memoryEdit.value = null
         screen.value = Screen.Projects
+    }
+    /** Opens the New project page on the home directory of the gateway's machine. */
+    fun openNewProject() {
+        screen.value = Screen.NewProject
+        newProject.value = NewProjectView()
+        browse(null, HOME_DIRECTORY)
+    }
+    /** Back to the project list as it was. */
+    fun closeNewProject() {
+        directoryRequest?.cancel()
+        newProject.value = null
+        if (confirmation.value?.directory != null) confirmation.value = null
+        screen.value = Screen.Projects
+    }
+    /**
+     * Lists the folders of [path] on [host]. The latest question wins, and a folder that cannot be listed leaves the
+     * one shown in place, with the reason.
+     */
+    fun browse(host: String?, path: String) {
+        val view = newProject.value ?: return
+        directoryRequest?.cancel()
+        // Another host's folders are not this one's: show none until its own arrive.
+        newProject.value = view.copy(host = host, directory = view.directory?.takeIf { it.host == host }, loading = true, error = null)
+        directoryRequest = viewModelScope.launch {
+            val answer = try { repository.directory(host, path) } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                // A gateway that predates new projects knows no such route.
+                val outdated = e is GatewayFailure && e.status == 404 && e.message == "Unknown endpoint"
+                newProject.value = newProject.value?.copy(loading = false, error = if (outdated) "Update the host: it cannot start new projects yet" else e.message ?: "The folders could not be listed")
+                return@launch
+            }
+            newProject.value = newProject.value?.copy(directory = answer, loading = false)
+        }
+    }
+    /** Asks before pi starts in the folder shown, or with [folder] in a new folder of that name made there. */
+    fun confirmNewProject(folder: String? = null) {
+        val directory = newProject.value?.directory ?: return
+        val name = folder?.trim()
+        confirmation.value = if (name == null) Confirmation("New project", "${directory.location}\n\nStart a fresh pi session in this folder.", directory = directory)
+            else Confirmation("New project in a new folder", "${directory.location}\n\nCreate the folder \"$name\" here and start a fresh pi session in it.", directory = directory, folder = name)
     }
     /** Opens the form for a new memory, or for [memory] to be rewritten. */
     fun editMemory(memory: Memory? = null) { memoryEdit.value = MemoryEdit(memory) }

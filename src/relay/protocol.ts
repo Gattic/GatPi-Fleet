@@ -3,6 +3,7 @@
 // (states as snapshots and patches) and answers requests.
 import type { GitService } from "../manager/actions/git.ts";
 import type { RecoveryRecord } from "../manager/recovery.ts";
+import type { DirectoryListing } from "../manager/actions/directories.ts";
 import type { LaunchOptions } from "../manager/actions/launch.ts";
 import type { Project, SessionSummary } from "../manager/actions/sessions.ts";
 import type { MachineInfo } from "../manager/collectors/machine.ts";
@@ -14,7 +15,7 @@ import type { FileUsage, UsageDelta } from "../manager/usage/types.ts";
 import type { Command, Query, QueryResults, SessionIdentity, SessionPatch, SessionState } from "../protocol/index.ts";
 
 /** Bumped on any change to these messages; the bridge protocol version is checked separately. */
-export const RELAY_VERSION = 13;
+export const RELAY_VERSION = 14;
 
 export interface GpuSummary {
 	utilization: number;
@@ -48,7 +49,9 @@ export interface RelayOps {
 	peek: { params: { pid: number; sty: string; window?: string }; result: string[] | null };
 	projects: { params: { live: string[] }; result: Project[] };
 	sessions: { params: { cwd: string }; result: SessionSummary[] };
-	/** The new screen's name. A leading `~` in cwd is the relay host's home. */
+	/** The subdirectories of `path` on this host, for choosing where a new project starts. A leading `~` is the relay host's home. */
+	directories: { params: { path: string }; result: DirectoryListing };
+	/** The new screen's name. A leading `~` in cwd is the relay host's home; with `create`, cwd is made first. */
 	launch: { params: LaunchOptions; result: string };
 	/** Gracefully close an idle session, then resume its saved conversation on this host. */
 	restart: { params: { target: SessionIdentity }; result: string };
