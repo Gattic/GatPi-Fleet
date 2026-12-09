@@ -62,7 +62,30 @@ function runLine(run: SwarmRunView, selected: boolean, width: number): string {
 	const evidence = noEvidence ? ` ${theme.waiting("⚠ no evidence")}` : "";
 	// A blocked run admits no work until an operator acts, so the cause is shown in the list.
 	const blocked = run.blockedReason ? ` ${theme.waiting(`⚠ ${run.blockedReason}`)}` : "";
-	return `${marker} ${fit(`${state} ${run.runId} ${theme.text(run.title)} ${theme.dim(counts)}${evidence}${blocked}`, width - 2)}`;
+	const apply = applyPending(run) ? ` ${theme.waiting("apply pending")}` : "";
+	return `${marker} ${fit(`${state} ${run.runId} ${theme.text(run.title)} ${theme.dim(counts)}${evidence}${blocked}${apply}`, width - 2)}`;
+}
+
+/** A succeeded editing run whose verified candidate has not reached the parent tree yet. */
+function applyPending(run: SwarmRunView): boolean {
+	const candidate = run.candidate;
+	return run.mutation === "isolated" && run.state === "succeeded" && run.applied === false && Boolean(candidate?.verified && !candidate.invalidated);
+}
+
+/**
+ * Where an editing run's change stands. The parent tree changes only through `/swarm apply` with
+ * the candidate digest, so a candidate ready to apply is shown with that exact command. A publisher
+ * that does not report the candidate shows nothing rather than a guess.
+ */
+function candidateLine(run: SwarmRunView, width: number): string | undefined {
+	const candidate = run.candidate;
+	if (run.mutation !== "isolated" || candidate === undefined) return undefined;
+	if (!candidate) return fit(`  ${theme.dim("candidate: none")}`, width);
+	const paths = `${candidate.changedPathCount} path${candidate.changedPathCount === 1 ? "" : "s"}`;
+	if (run.applied) return fit(`  ${theme.dim(`candidate applied · ${paths} · ${candidate.digest}`)}`, width);
+	if (candidate.invalidated) return fit(`  ${theme.waiting(`⚠ candidate invalidated · ${paths} · ${candidate.digest}`)}`, width);
+	if (applyPending(run)) return fit(`  ${theme.working(`candidate verified · ${paths} · /swarm apply ${run.runId} ${candidate.digest}`)}`, width);
+	return fit(`  ${theme.dim(`candidate ${candidate.verified ? "verified" : "unverified"} · ${paths} · ${candidate.digest}`)}`, width);
 }
 
 /**
@@ -83,6 +106,8 @@ function detailLines(run: SwarmRunView, width: number): string[] {
 	lines.push(`  ${theme.dim(`task: ${run.task}`)}`);
 	lines.push(`  ${theme.dim(`state=${run.state} terminal=${run.terminal} reason=${run.terminalReason ?? "none"} mutation=${run.mutation}`)}`);
 	if (run.blockedReason) lines.push(fit(`  ${theme.waiting(`⚠ blocked: ${run.blockedReason}`)}`, width));
+	const candidate = candidateLine(run, width);
+	if (candidate) lines.push(candidate);
 	const budget = run.budgets;
 	lines.push(`  ${theme.dim(`activations ${budget.activationsUsed}/${budget.maxActivations ?? "∞"} · posts ${budget.postsUsed}/${budget.maxPosts ?? "∞"} · wall ${budget.wallClockRemainingMs == null ? "?" : `${Math.round(budget.wallClockRemainingMs / 1000)}s`} left`)}`);
 	lines.push(`  ${theme.dim(`owner ${run.ownership.live ? "live" : run.ownership.present ? "stale" : "absent"}${run.ownership.reason ? ` (${run.ownership.reason})` : ""} · artifacts ${run.counts.artifacts} · verifications ${run.counts.verifications}`)}`);

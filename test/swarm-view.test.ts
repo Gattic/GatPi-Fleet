@@ -110,4 +110,30 @@ assert.match(blockedPage, /blocked swarm_fixture [^\n]*⚠ recovery-pump-failed:
 assert.match(blockedPage, /⚠ blocked: recovery-pump-failed:ENOTDIR/, "the detail names why the run is blocked");
 assert.doesNotMatch(livePage, /⚠ blocked/, "a running run reports no block");
 
+// An editing run changes the parent tree only through /swarm apply with the candidate digest, so
+// a verified candidate that has not been applied is flagged in the list and shown with that command.
+const digest = "c".repeat(64);
+const editingRun = (overrides: Parameters<typeof swarmRunFixture>[0] = {}) =>
+	swarmRunFixture({ state: "succeeded", terminal: true, terminalReason: "declared-scope-settled", mutation: "isolated", candidate: { digest, changedPathCount: 3, verified: true, invalidated: false }, applied: false, ...overrides });
+const editingPage = (run: ReturnType<typeof swarmRunFixture>) => page(context(row({ ...emptyBridge, swarm: swarmFixture({ runs: [run] }) }), now), 200);
+const pendingPage = editingPage(editingRun());
+assert.match(pendingPage, /succeeded swarm_fixture [^\n]*apply pending/, "the run list flags a verified candidate awaiting apply");
+assert.match(pendingPage, new RegExp(`candidate verified · 3 paths · /swarm apply swarm_fixture ${digest}`), "the detail names the exact apply command");
+const appliedPage = editingPage(editingRun({ applied: true }));
+assert.match(appliedPage, new RegExp(`candidate applied · 3 paths · ${digest}`));
+assert.doesNotMatch(appliedPage, /apply pending|\/swarm apply/, "an applied candidate is not offered again");
+const invalidatedPage = editingPage(editingRun({ candidate: { digest, changedPathCount: 1, verified: true, invalidated: true } }));
+assert.match(invalidatedPage, /⚠ candidate invalidated · 1 path ·/);
+assert.doesNotMatch(invalidatedPage, /apply pending|\/swarm apply/, "an invalidated candidate cannot be applied");
+const unverifiedPage = editingPage(editingRun({ state: "running", terminal: false, terminalReason: null, candidate: { digest, changedPathCount: 2, verified: false, invalidated: false } }));
+assert.match(unverifiedPage, /candidate unverified · 2 paths ·/);
+assert.doesNotMatch(unverifiedPage, /apply pending|\/swarm apply/, "an unverified candidate is not offered for apply");
+assert.match(editingPage(editingRun({ state: "running", terminal: false, terminalReason: null, candidate: null })), /candidate: none/);
+// The fixture task mentions a "release candidate", so only the candidate view itself is matched.
+const candidateView = /candidate (?:verified|unverified|applied|invalidated)|candidate: none|apply pending/;
+assert.doesNotMatch(livePage, candidateView, "a read-only run has no candidate");
+const unreportedCandidate = editingRun();
+delete unreportedCandidate.candidate;
+assert.doesNotMatch(editingPage(unreportedCandidate), candidateView, "a publisher that does not report the candidate shows no guess");
+
 console.log("swarm view tests passed");
