@@ -185,6 +185,16 @@ export interface SwarmUnverifiedView {
 	reason: string;
 }
 
+/** An editing run's integrated candidate; `/swarm apply <runId> <digest>` writes it to the parent tree. */
+export interface SwarmCandidateView {
+	digest: string;
+	changedPathCount: number;
+	/** An independent member verified this exact candidate. */
+	verified: boolean;
+	/** A later correction superseded it; a fresh candidate and verification are required. */
+	invalidated: boolean;
+}
+
 /** Bounded summary of one durable swarm run. */
 export interface SwarmRunSummary {
 	runId: string;
@@ -199,7 +209,12 @@ export interface SwarmRunSummary {
 	blockedReason?: string | null;
 	/** Which declared artifacts the settlement could not verify; empty when it could. */
 	unverified?: SwarmUnverifiedView[];
-	mutation: "read-only" | string;
+	/** `isolated` runs edit in isolated workspaces and change the parent only through `/swarm apply`. */
+	mutation: "isolated" | "read-only";
+	/** An editing run's candidate: null until built, absent when the publisher does not report it. */
+	candidate?: SwarmCandidateView | null;
+	/** Whether the candidate was applied to the parent tree; absent when the publisher does not report it. */
+	applied?: boolean;
 	createdAt: string;
 	settledAt?: string | null;
 	deadlineAt?: string | null;

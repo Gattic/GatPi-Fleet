@@ -12,7 +12,7 @@ import { type ApprovalRequestData, emptyUsage, LineDecoder, MAX_PROMPTS, MAX_SUG
 import { RecoveryJournal } from "../src/manager/recovery.ts";
 import { roadmapFixture } from "../scripts/roadmap-fixture.ts";
 import { swarmFixture, swarmRunFixture, swarmServiceFixture } from "../scripts/swarm-fixture.ts";
-import type { SwarmUnverifiedView } from "../src/protocol/index.ts";
+import type { SwarmCandidateView, SwarmUnverifiedView } from "../src/protocol/index.ts";
 import { TREE_LEAF, treeEntries, treeNodes } from "../scripts/tree-fixture.ts";
 import { posixTest } from "./platform.ts";
 
@@ -396,6 +396,19 @@ test("bridge carries bounded swarm snapshots, ignores malformed frames and clear
 	assert.equal((await snapshot()).swarm?.runs[0].blockedReason?.length, 120, "the block reason is bounded at the bridge");
 	bus.get("swarm:changed")!(swarmFixture({ service: undefined, runs: [{ ...swarmRunFixture(), blockedReason: 7 as unknown as string }] }));
 	assert.equal((await snapshot()).swarm?.runs[0].blockedReason, null, "a malformed block reason is dropped");
+	assert.equal(carried?.runs[0].candidate, undefined, "a publisher that reports no candidate carries none");
+	const digest = "c".repeat(64);
+	const reported = { digest, changedPathCount: 3, verified: true, invalidated: false, patchFile: "/private/changes.patch" } as unknown as SwarmCandidateView;
+	bus.get("swarm:changed")!(swarmFixture({ service: undefined, runs: [{ ...swarmRunFixture(), mutation: "isolated", candidate: reported, applied: false }] }));
+	const editing = (await snapshot()).swarm?.runs[0];
+	assert.deepEqual(editing?.candidate, { digest, changedPathCount: 3, verified: true, invalidated: false }, "a well-formed candidate crosses the bridge with only its view fields");
+	assert.equal(editing?.applied, false, "an editing run reports whether its candidate was applied");
+	bus.get("swarm:changed")!(swarmFixture({ service: undefined, runs: [{ ...swarmRunFixture(), mutation: "isolated", candidate: { ...reported, digest: "sha256:short" }, applied: "yes" as unknown as boolean }] }));
+	const malformedCandidate = (await snapshot()).swarm?.runs[0];
+	assert.equal(malformedCandidate?.candidate, undefined, "a candidate digest /swarm apply would refuse is dropped to not reported");
+	assert.equal(malformedCandidate?.applied, undefined, "a malformed apply state is dropped to not reported");
+	bus.get("swarm:changed")!(swarmFixture({ service: undefined, runs: [{ ...swarmRunFixture(), mutation: "isolated", candidate: null, applied: false }] }));
+	assert.equal((await snapshot()).swarm?.runs[0].candidate, null, "an editing run without a candidate yet reports null");
 	bus.get("swarm:changed")!({ schemaVersion: 1, runs: [{ runId: "bad" }] });
 	assert.equal((await snapshot()).swarm?.runs.length, 1, "a malformed frame cannot erase the last known projection");
 	bus.get("swarm:changed")!(null);

@@ -50,6 +50,7 @@ import {
 	SWARM_SERVICE_EVENT,
 	SWARM_SNAPSHOT_VERSION,
 	type SwarmAttemptView,
+	type SwarmCandidateView,
 	type SwarmCommandReceipt,
 	type SwarmServiceDescriptor,
 	type SwarmSnapshot,
@@ -267,6 +268,8 @@ function boundSwarmSnapshot(data: unknown, service: SwarmServiceDescriptor | und
 		...run,
 		blockedReason: typeof run.blockedReason === "string" ? run.blockedReason.slice(0, 120) : null,
 		unverified: boundSwarmUnverified(run.unverified),
+		candidate: boundSwarmCandidate(run.candidate),
+		applied: typeof run.applied === "boolean" ? run.applied : undefined,
 		attempts: Array.isArray(run.attempts) ? run.attempts.map(boundSwarmAttemptInputs) : [],
 	}));
 	return {
@@ -285,6 +288,19 @@ function boundSwarmUnverified(value: unknown): SwarmUnverifiedView[] {
 		.slice(0, SWARM_UNVERIFIED_LIMIT)
 		.filter((entry): entry is SwarmUnverifiedView => Boolean(entry && typeof entry === "object" && typeof (entry as SwarmUnverifiedView).taskId === "string" && typeof (entry as SwarmUnverifiedView).reason === "string"))
 		.map((entry) => ({ taskId: entry.taskId.slice(0, 80), reason: entry.reason.slice(0, 80) }));
+}
+
+const SWARM_CANDIDATE_DIGEST = /^[a-f0-9]{64}$/;
+/**
+ * An editing run's candidate. The operator copies its digest into `/swarm apply`, so a malformed
+ * candidate is dropped to "not reported" rather than shown with a digest apply would refuse.
+ */
+function boundSwarmCandidate(value: unknown): SwarmCandidateView | null | undefined {
+	if (value === null) return null;
+	const candidate = value as SwarmCandidateView | undefined;
+	if (!candidate || typeof candidate !== "object" || typeof candidate.digest !== "string" || !SWARM_CANDIDATE_DIGEST.test(candidate.digest)) return undefined;
+	if (!Number.isSafeInteger(candidate.changedPathCount) || candidate.changedPathCount < 0) return undefined;
+	return { digest: candidate.digest, changedPathCount: candidate.changedPathCount, verified: candidate.verified === true, invalidated: candidate.invalidated === true };
 }
 
 const SWARM_INPUT_LIMIT = 16;
