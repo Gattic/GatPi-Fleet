@@ -96,7 +96,7 @@ troubleshooting. This README remains the reference for current commands and beha
 - **Control without switching tabs**: prompt (steer or follow-up while working, or take the
   suggested next prompt), slash commands (skills, prompt templates, extension commands and the
   built-ins pi-dash can run remotely), abort, compact, switch model or thinking level, close,
-  close-and-restart, restart (same saved conversation), reload, new conversation, new session, resume, rename, live read-only peek, full attach, and common
+  close-and-restart, restart (same saved conversation), reload, new conversation, new session, new project (a folder pi has not run in, or a new one), resume, rename, live read-only peek, full attach, and common
   Git project shortcuts. `m` lists the selected session's commands in one menu.
 
 ## Screenshots
@@ -233,7 +233,7 @@ Run `pi-dash` in a plain terminal tab (not inside screen). Sessions are discover
 | detail view | `↑↓` tool run; `⏎` or `→` puts the keys in its output (`PgUp` `PgDn` scroll, `⏎` again opens it full screen, `Esc` or `←` returns); `f` follows the newest run; `G` swaps the CPU, memory and API trend rows for 30-minute charts |
 | `v` | peek: live read-only mirror of the session's screen (catches dialogs that only show in pi) |
 | `a` | attach with `screen -rx`; the session stays visible in its original terminal too. `Ctrl-a d` returns |
-| `n` | new session: pick a recent project or type a directory path |
+| `n` | new session: pick a recent project or type a directory path. **New project…**, first in the list, is for a folder pi has not run in yet or for a new one: it lists the folders of your home directory (hidden ones last) under `Open pi here`, `New folder…` (asks for a name, makes the folder and starts pi in it) and `..`. `⏎` on a folder enters it, typing filters the folders, and a typed path (`/…` or `~/…`) goes straight there. A folder that cannot be listed, or a name that cannot be a folder's, is said in the list, which stays open; a launch the host refuses (the name exists, no permission) is reported in the footer like any other |
 | `r` | resume the selected interrupted session (asks first), otherwise pick a session of its project |
 | `e` | find interrupted sessions across projects and connected hosts; resume or dismiss a suggestion |
 | `c` / `C` | close / close and start a fresh session in the same project and slot |
@@ -388,7 +388,8 @@ sessions are already shown.
 
 Remote sessions are listed as `name@host`. Everything in the table above works on them: commands
 and asks go to their bridge, `v` peeks and `a` attaches over ssh (`ssh -t HOST screen -rx`), `g`
-runs git on the host, and `n` first asks where the new session should run. The `HOSTS` rows show
+runs git on the host, and `n` first asks where the new session should run; **New project…** then
+lists that host's folders and makes the new one there. The `HOSTS` rows show
 one cell per machine: its link (`●` online, `…` connecting, `✖` offline and for how long) and a
 gauge each for memory (`mem`) and, where it has one, GPU use (`gpu`) and GPU memory (`vram`). How
 full is green, amber from 60 % and red from 85 %; how busy is blue. CPU has a gauge too where four
@@ -405,7 +406,8 @@ when its relay greets (relay v11), so hosts installed before that need `pi-dash-
 pi-dash reconnects on its own, backing off up to a minute. While a host is unreachable its bridged
 sessions show `… reconnecting`. The jobs page reads each host's job and subagent records through
 its relay, and the memories page reads and changes a remote project's memories there (relay v10),
-with its assistant turns' text from that host's session logs (relay v13), so hosts installed before
+with its assistant turns' text from that host's session logs (relay v13), and a new project's folder
+is chosen and made through it (relay v14), so hosts installed before
 it need `pi-dash-host add HOST` once; that does not touch their running pi sessions.
 
 A host's relay runs as you on that host, like its bridges. pi-dash still treats what it sends as
@@ -414,8 +416,8 @@ something malformed, does not greet within 30 s, or stops answering (30 s; 150 s
 link and is reconnected, without affecting the other hosts.
 
 The mobile gateway (`pi-dash-server`) reads the same `hosts.json` when it starts and opens its own
-links to the hosts, so the phone shows and drives their sessions too and offers their projects for
-new sessions. Its service therefore needs the same non-interactive ssh as pi-dash (keys, or an ssh
+links to the hosts, so the phone shows and drives their sessions too and offers their projects and
+folders for new sessions. Its service therefore needs the same non-interactive ssh as pi-dash (keys, or an ssh
 agent its environment can reach); restart it after changing the host list.
 
 Usage counts every host. Each relay indexes its own host's pi session files (a few milliseconds at

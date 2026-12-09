@@ -243,6 +243,19 @@ class GatewayRepository(private val scope: CoroutineScope, private val vault: Se
         require(target.id == mutable.value.selected) { "Selection changed; review the action again" }
         return submit("/api/v1/sessions/${target.id}/commands", JSONObject().put("revision", target.revision).put("command", command), "${command.getString("kind")} · ${target.label}")
     }
+    /** The folders of [path] on [host] (null: the gateway's machine), to choose where a new project starts. Reads only. */
+    suspend fun directory(host: String?, path: String): Directory =
+        Directory.parse(read("/api/v1/directories", JSONObject().put("host", host ?: JSONObject.NULL).put("path", path)))
+    /**
+     * Starts pi in [directory], or with [folder] in a new folder of that name which its host makes there. Resolves to
+     * how it ended, or to null when the host has not said within [RECEIPT_MS].
+     */
+    suspend fun launch(directory: Directory, folder: String?): Outcome? {
+        val target = JSONObject().put("host", directory.host ?: JSONObject.NULL).put("path", directory.path)
+        folder?.let { target.put("folder", it) }
+        val pending = submit("/api/v1/sessions", JSONObject().put("directory", target), "New project · ${folder ?: directory.label}")
+        return withTimeoutOrNull(RECEIPT_MS) { outcome.first { it?.id == pending.id } }
+    }
     suspend fun launch(project: Project, history: History?) {
         val body = JSONObject().put("projectId", project.id)
         history?.let { body.put("sessionRef", it.id) }

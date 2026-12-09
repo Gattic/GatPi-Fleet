@@ -18,7 +18,7 @@ Errors use HTTP status plus `{ "error": "description" }`.
 
 | Method/path | Response |
 |---|---|
-| `GET /api/v1/info` | `version`, `epoch`, host `label`, `capabilities` (`sessions`, `commands`, `launch`, `usage`, `git`, `context`, `memories`, `memory-changes`, `g1-display`, `tree`, `suggestion-model`, `swarm-control`) |
+| `GET /api/v1/info` | `version`, `epoch`, host `label`, `capabilities` (`sessions`, `commands`, `launch`, `usage`, `git`, `context`, `memories`, `memory-changes`, `g1-display`, `tree`, `suggestion-model`, `swarm-control`, `new-project`) |
 | `GET /api/v1/sessions` | `sessions` overview array (epoch is supplied by info/the stream) |
 | `GET /api/v1/sessions/:id` | Selected detail object |
 | `GET /api/v1/sessions/:id/git` | Git menu: `epoch`, `revision`, `location`, `head`, nullable `branch`/`upstream`/`pushRemote`, `ahead`/`behind`, `tree`, working-session `warning`, editable `commitPrompt`, and `actions` (`kind`, `label`, nullable `blocked`/`description`) |
@@ -27,7 +27,8 @@ Errors use HTTP status plus `{ "error": "description" }`.
 | `GET /api/v1/sessions/:id/tree/:filter` | The session's entries as pi's /tree lists them under `filter` (below) |
 | `GET /api/v1/sessions/:id/tree/entries/:entryId` | One entry's text: `text`, `clipped` |
 | `GET /api/v1/sessions/:id/suggestion-model` | `model`: the `provider/modelId` the session's prompt suggestions use, or null (below) |
-| `GET /api/v1/projects` | `projects`: opaque `id`, `host` (remote host name, or null for the gateway's machine), `label`, `path`; per host (the gateway's machine, then `hosts.json` order) open projects first, then most recently active. `unreachable`: `host`, `error` for each remote host that did not answer |
+| `GET /api/v1/projects` | `projects`: opaque `id`, `host` (remote host name, or null for the gateway's machine), `label`, `path`; per host (the gateway's machine, then `hosts.json` order) open projects first, then most recently active. `unreachable`: `host`, `error` for each remote host that did not answer. `hosts`: the name of every remote host in `hosts.json` order, also one that has no project yet or did not answer |
+| `POST /api/v1/directories` | The folders of one directory on a host, to choose where a new project starts (below). A question with a body, answered with `200`; it reads only |
 | `GET /api/v1/projects/:id/sessions` | `sessions`: opaque `id`, title, lastActive, blocked reason or null |
 | `POST /api/v1/projects/:id/memories` | A page of the project's memories: what a text and filters find, or what a pi session would recall for a prompt (below). A question with a body, answered with `200`; it reads only |
 | `GET /api/v1/usage` | The dashboard's usage view as data (below) |
@@ -433,8 +434,45 @@ project's host: `{requestId, epoch, projectId}`. Include `sessionRef` from that
 project's history to resume. Projects are the same choices as the dashboard's `n`
 picker on each host: every directory with pi session history plus the directories
 of open sessions. A remote launch whose answer is lost has an unknown outcome. Current
-ownership checks and shared exclusive resume reservations apply; arbitrary
-paths/launch arguments are not accepted.
+ownership checks and shared exclusive resume reservations apply; launch arguments
+are not accepted, and a session file is only ever one of a listed project's history.
+
+A new project is the same request with a directory in place of a project:
+`{requestId, epoch, directory: {host, path, folder?}}`, like **New project…** in the
+dashboard's `n` picker. `host` is a remote host's name (one of `hosts` in
+`GET /api/v1/projects`) or null for the gateway's machine; `path` is a directory there,
+absolute or under that host's home (`~`, `~/…`), up to 4,096 characters. Without `folder`
+pi starts in `path`, which pi need not have run in before. With `folder` (1–255
+characters, trimmed) the host first makes a folder of that name in `path` and pi starts in
+it: one name, so `/`, `\`, `.`, `..` and control characters are refused, the parents are
+never made, and a name that exists is refused (`… already exists; open it instead`)
+rather than taken over. A launch that fails after the folder was made removes the folder
+again. The host that runs the session checks the path, makes the folder and starts pi;
+what it refuses is the receipt's `error` (`… does not exist`, `… is not a directory`,
+`… is not an absolute path`, `Could not create …: permission denied`), and a host this
+gateway does not list is `Host is not configured here; refresh`. One request names a
+listed project or a directory, never both (`400`). The audit records the action as
+`new-project` or `new-folder` with an opaque reference to the host and path, not the path.
+
+`POST /api/v1/directories` lists where a new project can start: `{host, path}` as above,
+answered with `{host, path, parent, directories, truncated}`. `path` is the directory
+itself, absolute and with symbolic links resolved, and `parent` the directory it is in
+(null at a root). `directories` are its folders, links to folders included, as `name`
+and `path`: the path is the host's own and is sent back as it is, to list that folder
+or to start pi in it, so a client never joins paths itself. They are in the dashboard's
+order: by name without regard to case, numbers by value, hidden ones (`.…`) last. At
+most 1,000 are named; `truncated` says that there are more. Only folders are named:
+no file is listed, read or downloaded, and a folder whose name has control characters is
+left out. A directory that is missing, not a directory, unreadable or not absolute is
+`409` with the reason (prefixed `host: ` for a remote host, also when that host does not
+answer), an unlisted host `404`, a malformed question `400`. It is rate-limited with the
+other questions (120 a minute per device) and leaves no receipt. The `info` capability is
+`new-project`; [`api/fixtures/directories.json`](../api/fixtures/directories.json) holds
+two answers, generated through the real projection and decoded by Android JVM tests.
+
+Listing folders and starting pi anywhere the gateway's user may enter or create a folder
+is new authority for a paired device over what `projectId` allowed, though no more than a
+prompt already has: a session runs tools as that user. Treat pairing accordingly.
 
 `POST /api/v1/sessions/:id/git` runs a confirmed git action on that session's host:
 `{requestId, epoch, revision, action}`. Use the **git menu's** revision (not the session

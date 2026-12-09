@@ -104,12 +104,17 @@ data class Project(val id: String, val host: String?, val label: String, val pat
     val location: String get() = host?.let { "$it:$path" } ?: path
 }
 data class Unreachable(val host: String, val error: String)
-/** New/resume choices: the projects of every host that answered, and the hosts that did not. */
-data class Projects(val projects: List<Project>, val unreachable: List<Unreachable>) {
+/**
+ * New/resume choices: the projects of every host that answered, and the hosts that did not. [hosts] names every remote
+ * host of the gateway, also one without a project yet: a new project can start on any of them.
+ */
+data class Projects(val projects: List<Project>, val unreachable: List<Unreachable>, val hosts: List<String> = emptyList()) {
     companion object {
         fun parse(j: JSONObject) = Projects(
             j.getJSONArray("projects").objects().map { Project(it.getString("id"), it.text("host"), it.getString("label"), it.getString("path")) },
             j.getJSONArray("unreachable").objects().map { Unreachable(it.getString("host"), it.getString("error")) },
+            // A gateway that predates new projects names no hosts.
+            j.optJSONArray("hosts")?.let { a -> (0 until a.length()).map(a::getString) } ?: emptyList(),
         )
     }
 }

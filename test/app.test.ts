@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Component, OverlayOptions, TUI, TuiMouseEvent } from "@earendil-works/pi-tui";
@@ -1412,11 +1412,125 @@ test("a remote session's resume, new sessions and Git run on its host", async ()
 	await eventually(() => assert.match(ui.dialog() ?? "", /New session on box03 in/));
 	assert.deepEqual(requests[2], ["projects", { live: ["/home/user/proj"] }], "the host's open projects only");
 	ui.press(..."~/new", "\r");
-	await eventually(() => assert.deepEqual(requests[3], ["launch", { cwd: "~/new", label: "new", sessionFile: undefined }]));
+	await eventually(() => assert.deepEqual(requests[3], ["launch", { cwd: "~/new", label: "new" }]));
 
 	ui.press("g");
 	await eventually(() => assert.deepEqual(requests[4], ["git", { method: "getSummary", args: ["/home/user/proj"] }]));
 	assert.deepEqual(local.calls, [], "nothing ran in this machine's repositories");
+});
+
+test("n offers a new project: pi opens in a folder it has not run in, or in a new folder made for it", (t) => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-dash-new-project-")));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const home = join(root, "home");
+	for (const name of ["code/alpha", "code/beta", ".config"]) mkdirSync(join(home, name), { recursive: true });
+	writeFileSync(join(home, "notes.txt"), "");
+	const known = join(root, "known");
+	const sessionDir = join(root, "sessions", sessionDirName(known));
+	mkdirSync(known);
+	mkdirSync(sessionDir, { recursive: true });
+	writeFileSync(join(sessionDir, "a.jsonl"), `${JSON.stringify({ type: "session", version: 3, id: "a", timestamp: new Date().toISOString(), cwd: known })}\n`);
+	// Only the stub is on PATH, so nothing here can start a real screen and pi. It records the directory pi would start in.
+	const bin = join(root, "bin"); mkdirSync(bin);
+	const record = join(root, "started");
+	writeFileSync(join(bin, "screen"), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "Screen version 4.09.01 (GNU)"; exit 0; fi\nprintf "%s\\n" "\${11}" >> '${record}'\n`, { mode: 0o700 });
+	const previous = { PATH: process.env.PATH, HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
+	Object.assign(process.env, { PATH: bin, HOME: home, XDG_CONFIG_HOME: join(root, "config") });
+	t.after(() => {
+		for (const [name, value] of Object.entries(previous)) {
+			if (value === undefined) delete process.env[name];
+			else process.env[name] = value;
+		}
+	});
+	const ui = harness(join(root, "sessions"));
+	const footer = () => strip(ui.app.render(120).at(-1) ?? "");
+	const started = () => readFileSync(record, "utf8").trim().split("\n");
+
+	// The option is listed first; the cursor stays on the project used last, so n ⏎ starts there as it always did.
+	ui.press("n");
+	assert.match(ui.dialog() ?? "", /New session in…[\s\S]*\n│ +New project… +any folder, or a new one *│\n│ +→ .*known +1 session/);
+	ui.press("\r");
+	assert.deepEqual(started(), [known]);
+	// Typing finds projects only: the option is a way out of the list, not one of its matches.
+	ui.press("n", ..."new");
+	assert.doesNotMatch(ui.dialog() ?? "", /New project…/);
+	ui.press("\x1b");
+
+	// The home directory: what can be done here, then its folders with the hidden ones last, and no file.
+	ui.press("n", "\x1b[A", "\r");
+	assert.match(ui.dialog() ?? "", /New project in ~ [\s\S]*→ Open pi here +~ [\s\S]*New folder… +create it and open pi[\s\S]*\.\. +.*pi-dash-new-project-\w+ [\s\S]*code\/[\s\S]*\.config\//);
+	assert.doesNotMatch(ui.dialog() ?? "", /notes\.txt/);
+	// A folder is entered, and pi opens in the one chosen.
+	ui.press(..."code", "\r");
+	assert.match(ui.dialog() ?? "", /New project in ~\/code [\s\S]*alpha\/[\s\S]*beta\//);
+	ui.press(..."alp", "\r", "\r");
+	assert.equal(ui.dialog(), undefined);
+	assert.match(footer(), /started pi-alpha-\w+ in a detached screen \(~\/code\/alpha\)/);
+	assert.deepEqual(started(), [known, join(home, "code", "alpha")]);
+
+	// A new folder is made where its session starts. Esc in its name returns to the folder.
+	ui.press("n", "\x1b[A", "\r", ..."code", "\r", "\x1b[B", "\r");
+	assert.match(ui.dialog() ?? "", /New folder in ~\/code [\s\S]*create and open/);
+	ui.press("\x1b");
+	assert.match(ui.dialog() ?? "", /New project in ~\/code /);
+	ui.press("\x1b[B", "\r", ..." gamma ", "\r");
+	assert.match(footer(), /started pi-gamma-\w+ in a detached screen \(~\/code\/gamma\)/);
+	assert.deepEqual(started(), [known, join(home, "code", "alpha"), join(home, "code", "gamma")]);
+	assert.ok(statSync(join(home, "code", "gamma")).isDirectory());
+
+	// What cannot be done is said where it was asked, and the folder stays open.
+	ui.press("n", "\x1b[A", "\r", "\x1b[B", "\r", ..."code/delta", "\r");
+	assert.match(ui.dialog() ?? "", /New project in ~ [\s\S]*✖ A folder name cannot contain \/ or \\/);
+	ui.press(...join(root, "absent"), "\r");
+	assert.match(ui.dialog() ?? "", /New project in ~ [\s\S]*✖ .*absent does not exist/);
+	// A typed path goes straight there, and .. to the folder above.
+	ui.press(..."~/code/beta", "\r");
+	assert.match(ui.dialog() ?? "", /New project in ~\/code\/beta /);
+	ui.press("\x1b[B", "\x1b[B", "\r");
+	assert.match(ui.dialog() ?? "", /New project in ~\/code [\s\S]*gamma\//);
+	// The name of a folder that exists is not taken over.
+	ui.press("\x1b[B", "\r", ..."alpha", "\r");
+	assert.match(footer(), /launch failed: .*code\/alpha already exists; open it instead/);
+	assert.equal(started().length, 3);
+});
+
+test("a new project on a remote host is chosen among that host's folders and made there", async () => {
+	const requests: [RelayOp, unknown][] = [];
+	const listings: Record<string, RelayOps["directories"]["result"]> = {
+		"~": { path: "/home/user", parent: "/home", directories: ["code"], truncated: false },
+		"/home/user/code": { path: "/home/user/code", parent: "/home/user", directories: ["alpha"], truncated: false },
+	};
+	const remote = {
+		name: "box03",
+		status: { kind: "online", since: Date.now(), hostname: "eeprocsvr2" },
+		cpu: new Series(1),
+		gpu: new Series(1),
+		request: async (op: RelayOp, params: { path: string }) => {
+			requests.push([op, params]);
+			if (op === "projects") return [{ cwd: "/home/user/proj", lastActive: Date.now(), sessions: 1 }];
+			if (op === "launch") return "pi-fresh-1234abcd";
+			if (!listings[params.path]) throw new Error(`${params.path} does not exist`);
+			return listings[params.path];
+		},
+	} as unknown as RemoteHost;
+	const ui = harness("/nonexistent", undefined, undefined, new Map([["box03", remote]]));
+	ui.press("n", "\x1b[B", "\r");
+	await eventually(() => assert.match(ui.dialog() ?? "", /New session on box03 in/));
+	ui.press("\x1b[A", "\r");
+	await eventually(() => assert.match(ui.dialog() ?? "", /New project in box03:\/home\/user [\s\S]*Open pi here +box03:\/home\/user [\s\S]*\.\. +box03:\/home[\s\S]*code\//));
+	ui.press(..."/srv/none", "\r");
+	await eventually(() => assert.match(ui.dialog() ?? "", /New project in box03:\/home\/user [\s\S]*✖ \/srv\/none does not exist/));
+	ui.press(..."code", "\r");
+	await eventually(() => assert.match(ui.dialog() ?? "", /New project in box03:\/home\/user\/code /));
+	ui.press("\x1b[B", "\r", ..."fresh", "\r");
+	await eventually(() => assert.match(strip(ui.app.render(120).at(-1) ?? ""), /started pi-fresh-1234abcd in a detached screen \(box03:\/home\/user\/code\/fresh\)/));
+	assert.deepEqual(requests, [
+		["projects", { live: [] }],
+		["directories", { path: "~" }],
+		["directories", { path: "/srv/none" }],
+		["directories", { path: "/home/user/code" }],
+		["launch", { cwd: "/home/user/code/fresh", label: "fresh", create: true }],
+	]);
 });
 
 test("? lists every page's keys and the legends, and scrolls when the terminal is short", () => {

@@ -1,10 +1,10 @@
 // pi-dash-relay and RemoteHost end to end, with the relay as a local child process in place of ssh.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sessionDirName } from "../src/manager/actions/sessions.ts";
 import { dismissalName } from "../src/manager/dismissals.ts";
@@ -231,6 +231,17 @@ test("a remote host's bridges, samples, listings and commands go through the rel
 	await assert.rejects(remote.request("git", { method: "status", args: [root] }), /not a git repository/, "git runs on the relay's host");
 	await assert.rejects(remote.request("git", { method: "constructor" as GitMethod, args: [] }), /unknown git operation/);
 	await assert.rejects(remote.request("launch", { cwd: join(root, "missing"), label: "x" }), /ENOENT/);
+	// A new project: the host's folders are listed to choose one, and a new one is made where its session starts.
+	const here = realpathSync(root);
+	const listing = await remote.request("directories", { path: root });
+	assert.deepEqual([listing.path, listing.parent, listing.truncated], [here, dirname(here), false]);
+	assert.ok(listing.directories.includes("project") && !listing.directories.includes("fresh"));
+	await assert.rejects(remote.request("directories", { path: "project" }), /project is not an absolute path/);
+	await assert.rejects(remote.request("directories", { path: join(root, "missing") }), /missing does not exist/);
+	assert.match(await remote.request("launch", { cwd: join(root, "fresh"), label: "fresh", create: true }), /^pi-fresh-/);
+	assert.ok((await remote.request("directories", { path: root })).directories.includes("fresh"));
+	await assert.rejects(remote.request("launch", { cwd: join(root, "fresh"), label: "fresh", create: true }), /fresh already exists; open it instead/);
+	await assert.rejects(remote.request("launch", { cwd: "fresh", label: "fresh" }), /fresh is not an absolute path/);
 	await assert.rejects(remote.request("peek", { pid: "../../escape" as unknown as number, sty: "x" }), /invalid pid/, "a peek names only its own capture file");
 
 	bridgeSocket!.destroy();

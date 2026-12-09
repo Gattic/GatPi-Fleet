@@ -1,8 +1,8 @@
 // All manager-created sessions use the same cross-process launch reservation.
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { closeSync, linkSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { closeSync, linkSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { socketDir } from "../../protocol/index.ts";
 import { rowCwd, type SessionRow } from "../model/store.ts";
 import { processIdentity, sessionFileKey } from "../recovery.ts";
@@ -40,7 +40,13 @@ export function resumeBlocked(rows: readonly SessionRow[], cwd: string, file: st
 	return undefined;
 }
 
-export interface LaunchOptions { cwd: string; label: string; sessionFile?: string }
+export interface LaunchOptions {
+	cwd: string;
+	label: string;
+	sessionFile?: string;
+	/** Make `cwd` first: a new folder in a directory that exists. */
+	create?: boolean;
+}
 
 export function launchReservation(file: string, runtimeDir: string): string {
 	return join(runtimeDir, "launches", `${createHash("sha256").update(realpathSync(file)).digest("hex")}.json`);
@@ -158,9 +164,30 @@ function recordOwner(path: string, screen: string): void {
 	catch { /* The conservative claim still blocks a second writer. */ }
 }
 
-/** Reservation remains until its screen exits, or its Windows tab's session host, including if this controller dies. */
+/** Starts pi in `options.cwd`. With `create` the folder is made for it, and a launch that fails leaves none behind. */
 export function launchSession(options: LaunchOptions, rows: readonly SessionRow[], runtimeDir = socketDir()): string {
+	if (!options.create) return startSession(options, rows, runtimeDir);
+	try { mkdirSync(options.cwd); }
+	catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code === "EEXIST") throw new Error(`${options.cwd} already exists; open it instead`);
+		if (code === "ENOENT") throw new Error(`${dirname(options.cwd)} does not exist`);
+		throw new Error(`Could not create ${options.cwd}: ${code === "EACCES" || code === "EPERM" ? "permission denied" : (error as Error).message}`);
+	}
+	try { return startSession(options, rows, runtimeDir); }
+	catch (error) {
+		// Nothing runs in it; rmdir takes only a folder that is still empty.
+		try { rmdirSync(options.cwd); }
+		catch { /* The launch's own failure is what the operator needs to read. */ }
+		throw error;
+	}
+}
+
+/** Reservation remains until its screen exits, or its Windows tab's session host, including if this controller dies. */
+function startSession(options: LaunchOptions, rows: readonly SessionRow[], runtimeDir: string): string {
 	const cwd = realpathSync(options.cwd);
+	// Detached, pi would end at once in what is not a directory, with nothing to say so.
+	if (!statSync(cwd).isDirectory()) throw new Error(`${options.cwd} is not a directory`);
 	const file = options.sessionFile ? realpathSync(options.sessionFile) : undefined;
 	if (file) {
 		const reason = resumeBlocked(rows, cwd, file);

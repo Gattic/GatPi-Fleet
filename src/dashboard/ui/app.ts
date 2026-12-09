@@ -7,7 +7,8 @@ import { type Component, Key, matchesKey, type OverlayHandle, type OverlayOption
 import { type Command, THINKING_LEVELS, type DeliverAs } from "../../protocol/index.ts";
 import { COMMIT_REVIEW_PROMPT, gitDirtySummary, gitHeadLabel, type GitBranch, type GitOperationResult, type GitService, type GitSummary, isGitSummaryClean } from "../../manager/actions/git.ts";
 import { attachSession } from "../actions/screen.ts";
-import { launchSession, resumeBlocked } from "../../manager/actions/launch.ts";
+import { type DirectoryListing, folderName, listDirectories } from "../../manager/actions/directories.ts";
+import { type LaunchOptions, launchSession, resumeBlocked } from "../../manager/actions/launch.ts";
 import { readHardcopy, requestHardcopy } from "../../manager/actions/peek.ts";
 import { listProjects, listSessions, type Project, type SessionSummary } from "../../manager/actions/sessions.ts";
 import type { GpuMonitor } from "../../manager/collectors/gpu.ts";
@@ -187,7 +188,7 @@ export class App implements Component {
 			const row = this.services.store.rows.get(key);
 			if (row && row.exitedAt === undefined) continue;
 			this.recycles.delete(key);
-			this.launch(recycle.host, recycle.cwd, recycle.label, undefined, row);
+			this.launch(recycle.host, { cwd: recycle.cwd, label: recycle.label }, row);
 		}
 		for (const [key, id] of this.awaitingAnswer) {
 			const row = this.services.store.rows.get(key);
@@ -1005,18 +1006,18 @@ export class App implements Component {
 	}
 
 	/** Starts pi on `host` (this machine when undefined). */
-	private launch(host: string | undefined, cwd: string, label: string, sessionFile?: string, replaces?: SessionRow): void {
+	private launch(host: string | undefined, options: LaunchOptions, replaces?: SessionRow): void {
 		const started = (name: string) => {
 			this.services.store.expectLaunch(name, replaces?.slot, replaces?.key, host);
-			this.notify(`started ${name} in a detached screen (${this.projectPath(host, cwd)})`);
+			this.notify(`started ${name} in a detached screen (${this.projectPath(host, options.cwd)})`);
 		};
 		const failed = (error: Error) => this.notify(`launch failed: ${error.message}`, true);
 		if (host !== undefined) {
-			this.request(host, "launch", { cwd, label, sessionFile }).then(started, failed);
+			this.request(host, "launch", options).then(started, failed);
 			return;
 		}
 		try {
-			started(launchSession({ cwd, label, sessionFile }, hostRows(this.services.store.ordered(), undefined), this.services.runtimeDir));
+			started(launchSession(options, hostRows(this.services.store.ordered(), undefined), this.services.runtimeDir));
 		} catch (error) {
 			failed(error as Error);
 		}
@@ -1063,17 +1064,90 @@ export class App implements Component {
 			label: host === undefined ? shortPath(project.cwd) : project.cwd,
 			description: `${project.sessions} session${project.sessions === 1 ? "" : "s"} · ${live.includes(project.cwd) ? "open now" : `${fmtDuration(now - project.lastActive)} ago`}`,
 		}));
+		const newProject: SelectItem = { value: "", label: "New project…", description: "any folder, or a new one" };
 		this.show(
 			new Picker({
 				title: host === undefined ? "New session in…" : `New session on ${host} in…`,
 				items,
+				// Seen first, with the cursor where it always was: on the project used last.
+				actions: [newProject],
+				cursor: items.length ? 1 : 0,
 				extraItem: (filter) => (host === undefined ? localDirectoryItem(filter, items) : remoteDirectoryItem(host, filter, items)),
 				onSelect: (item) => {
+					if (item === newProject) return this.browseFolders(host, "~");
 					this.closeOverlay();
-					this.launch(host, item.value, host === undefined ? basename(item.value) : hostPath.basename(item.value));
+					this.launch(host, { cwd: item.value, label: host === undefined ? basename(item.value) : hostPath.basename(item.value) });
 				},
 				onCancel: () => this.closeOverlay(),
 			}),
+		);
+	}
+
+	/**
+	 * Lists the folders of `path` on `host` to start a project in one. A folder that cannot be listed leaves the
+	 * listing it was chosen in (`from`) open with the reason; the first one closes the picker it was asked from.
+	 */
+	private browseFolders(host: string | undefined, path: string, from?: DirectoryListing): void {
+		// An answer arriving late must not replace whatever the user opened meanwhile.
+		const before = this.overlay;
+		const listed = (listing: DirectoryListing) => {
+			if (this.overlay === before) this.showFolders(host, listing);
+		};
+		const failed = (error: Error) => {
+			if (this.overlay === before && from) return this.showFolders(host, from, error.message);
+			if (this.overlay === before) this.closeOverlay();
+			this.notify(`${host === undefined ? "" : `${host}: `}${error.message}`, true);
+		};
+		if (host !== undefined) return void this.request(host, "directories", { path }).then(listed, failed);
+		let listing: DirectoryListing;
+		try {
+			listing = listDirectories(path);
+		} catch (error) {
+			return failed(error as Error);
+		}
+		listed(listing);
+	}
+
+	/** One folder of `host`: open pi in it, make a new folder in it, or go to another. `problem` says why the last step failed. */
+	private showFolders(host: string | undefined, listing: DirectoryListing, problem?: string): void {
+		const paths = host === undefined ? { basename, join } : hostPath;
+		const here = this.projectPath(host, listing.path);
+		const open: SelectItem = { value: "open", label: "Open pi here", description: here };
+		const create: SelectItem = { value: "create", label: "New folder…", description: "create it and open pi" };
+		const up: SelectItem | undefined = listing.parent === null ? undefined : { value: "up", label: "..", description: this.projectPath(host, listing.parent) };
+		const note = problem ? theme.error(`✖ ${problem}`) : listing.truncated ? theme.dim(`the first ${listing.directories.length} folders; type a path to go to another`) : undefined;
+		this.show(
+			new Picker({
+				title: `New project in ${here}`,
+				items: listing.directories.map((name) => ({ value: paths.join(listing.path, name), label: `${name}/` })),
+				actions: up ? [open, create, up] : [open, create],
+				note,
+				extraItem: (filter) => (typedPath(host, filter) ? { value: filter, label: `go to ${filter}`, description: host === undefined ? "directory" : `directory on ${host}` } : undefined),
+				onSelect: (item) => {
+					if (item === open) {
+						this.closeOverlay();
+						this.launch(host, { cwd: listing.path, label: paths.basename(listing.path) });
+					} else if (item === create) this.newFolder(host, listing);
+					else this.browseFolders(host, item === up ? listing.parent! : item.value, listing);
+				},
+				onCancel: () => this.closeOverlay(),
+			}),
+		);
+	}
+
+	/** Asks for the name of a new folder in `listing`'s directory and starts pi in it; Esc returns to the listing. */
+	private newFolder(host: string | undefined, listing: DirectoryListing): void {
+		this.show(
+			new TextPrompt(`New folder in ${this.projectPath(host, listing.path)}`, "", "create and open", (name) => {
+				let folder: string;
+				try {
+					folder = folderName(name);
+				} catch (error) {
+					return this.showFolders(host, listing, (error as Error).message);
+				}
+				this.closeOverlay();
+				this.launch(host, { cwd: (host === undefined ? join : hostPath.join)(listing.path, folder), label: folder, create: true });
+			}, () => this.showFolders(host, listing)),
 		);
 	}
 
@@ -1173,7 +1247,7 @@ export class App implements Component {
 					this.closeOverlay();
 					const blocked = resumeBlocked(hostRows(this.services.store.ordered(), row.host), cwd, item.value);
 					if (blocked) return this.notify(blocked, true);
-					this.launch(row.host, cwd, row.host === undefined ? basename(cwd) : hostPath.basename(cwd), item.value, row.exitedAt !== undefined ? row : undefined);
+					this.launch(row.host, { cwd, label: row.host === undefined ? basename(cwd) : hostPath.basename(cwd), sessionFile: item.value }, row.exitedAt !== undefined ? row : undefined);
 				},
 				onCancel: () => this.closeOverlay(),
 			}),
@@ -1345,6 +1419,11 @@ function localDirectoryItem(filter: string, items: readonly SelectItem[]): Selec
 	} catch {
 		return undefined;
 	}
+}
+
+/** Whether typed text names a directory of `host` outright: an absolute path, or one under its home (`~`). */
+function typedPath(host: string | undefined, text: string): boolean {
+	return /^~([/\\]|$)/.test(text) || (host === undefined ? isAbsolute(text) : hostPath.isAbsolute(text));
 }
 
 /** A typed directory on a remote host; the host checks it when the session starts (`~` is its home). */

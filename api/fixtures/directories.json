@@ -1,0 +1,38 @@
+{
+  "folder": {
+    "host": "box00",
+    "path": "/home/user/code",
+    "parent": "/home/user",
+    "directories": [
+      {
+        "name": "alpha",
+        "path": "/home/user/code/alpha"
+      },
+      {
+        "name": "Project Two",
+        "path": "/home/user/code/Project Two"
+      },
+      {
+        "name": ".cache",
+        "path": "/home/user/code/.cache"
+      }
+    ],
+    "truncated": false
+  },
+  "root": {
+    "host": null,
+    "path": "/",
+    "parent": null,
+    "directories": [
+      {
+        "name": "home",
+        "path": "/home"
+      },
+      {
+        "name": "srv",
+        "path": "/srv"
+      }
+    ],
+    "truncated": true
+  }
+}

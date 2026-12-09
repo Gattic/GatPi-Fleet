@@ -16,7 +16,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.pidash.android.DashViewModel
 import dev.pidash.android.Project
 import dev.pidash.android.Projects
+import dev.pidash.android.Screen
 import dev.pidash.android.Unreachable
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -79,6 +82,22 @@ class ProjectsScreenTest {
         compose.onNodeWithText(first.path).assertIsDisplayed()
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(remote.path))
         compose.onNodeWithText(remote.path).assertIsDisplayed()
+    }
+
+    @Test fun newProjectOpensItsPageAndBackReturnsToTheList() {
+        val vm = vm()
+        vm.projects.value = Projects(listOf(first), emptyList())
+        vm.screen.value = Screen.Projects
+        var enabled = true
+        compose.setContent { MaterialTheme { ProjectsScreen(vm, enabled = enabled) } }
+        compose.onNodeWithText("New project").assertIsDisplayed().performClick()
+        // The page asks for the home directory of the gateway's machine first.
+        assertEquals(Screen.NewProject, vm.screen.value)
+        assertEquals(null to null, vm.newProject.value?.let { it.host to it.directory })
+        compose.runOnUiThread { vm.back() }
+        assertEquals(Screen.Projects, vm.screen.value)
+        assertNull(vm.newProject.value)
+        compose.onNodeWithText(first.path).assertIsDisplayed()
     }
 
     @Test fun remoteHostsProjectsComeUnderTheirHostAndSilentHostsAreNamed() {

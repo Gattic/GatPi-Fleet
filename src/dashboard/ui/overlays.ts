@@ -494,6 +494,12 @@ export interface PickerOptions {
 	title: string;
 	items: SelectItem[];
 	maxVisible?: number;
+	/** Listed first while nothing is typed: ways out of the list, which typing must not find in place of one of `items`. */
+	actions?: SelectItem[];
+	/** The row the cursor starts on while nothing is typed; the first otherwise. */
+	cursor?: number;
+	/** A line above the list, already styled: why the list is what it is. */
+	note?: string;
 	/** Extra item derived from the typed filter (e.g. "open <path>"). */
 	extraItem?: (filter: string) => SelectItem | undefined;
 	onSelect: (item: SelectItem) => void;
@@ -532,11 +538,12 @@ export class Picker extends Container implements Focusable {
 	private buildList(filter: string): SelectList {
 		const matches = filter ? fuzzyFilter(this.options.items, filter, (item) => `${item.label} ${item.description ?? ""}`) : this.options.items;
 		const extra = this.options.extraItem?.(filter);
-		const items = extra ? [extra, ...matches] : matches;
+		const items = [...(filter ? [] : (this.options.actions ?? [])), ...(extra ? [extra] : []), ...matches];
 		this.count = items.length;
 		const list = new SelectList(items, this.options.maxVisible ?? 12, this.listTheme, { minPrimaryColumnWidth: 24, maxPrimaryColumnWidth: 48, truncatePrimary: ({ text, maxWidth }) => truncateToWidth(text, maxWidth, ELLIPSIS) });
 		list.onSelect = (item) => this.options.onSelect(item);
 		list.onCancel = () => this.options.onCancel();
+		if (!filter && this.options.cursor) list.setSelectedIndex(this.options.cursor);
 		return list;
 	}
 
@@ -555,7 +562,8 @@ export class Picker extends Container implements Focusable {
 		const inner = frameInner(width);
 		this.width = inner;
 		const list = this.count ? this.list.render(inner) : [theme.dim(this.input.getValue() ? "  no matches" : "  nothing to choose from")];
-		return frame(this.options.title, [...this.input.render(inner), theme.faint("─".repeat(inner)), ...list], width, keyHints([["↑↓", "select"], ["⏎", "choose"], ["Esc", "cancel"]]));
+		const note = this.options.note ? [this.options.note] : [];
+		return frame(this.options.title, [...this.input.render(inner), theme.faint("─".repeat(inner)), ...note, ...list], width, keyHints([["↑↓", "select"], ["⏎", "choose"], ["Esc", "cancel"]]));
 	}
 }
 
@@ -785,7 +793,7 @@ const HELP: [string, [string, string][]][] = [
 	[
 		"MANAGE",
 		[
-			["n", "new session in a project (on this machine or a remote host)"],
+			["n", "new session in a project, or a new project in any folder or a new one"],
 			["r", "resume interrupted session / pick from the selected project"],
 			["e", "find interrupted sessions across projects; resume or dismiss"],
 			["c / C", "close session / close and start a new one"],

@@ -48,7 +48,18 @@ export const CommandSchema = Type.Union([
 	object({ kind: Type.Literal("restart") }), object({ kind: Type.Literal("dismiss") }),
 ]);
 export const CommandRequestSchema = object({ requestId: RequestId, epoch: RequestId, revision: Reference, command: CommandSchema });
-export const LaunchRequestSchema = object({ requestId: RequestId, epoch: RequestId, projectId: Reference, sessionRef: Type.Optional(Reference) });
+/** A directory of a host as a client names it: absolute, or under the host's home (`~`). `host` is a remote host's name, or null for the gateway's machine. */
+const Directory = { host: Type.Union([text(255), Type.Null()]), path: text(4096) };
+/** Which folders a directory of a host has, to choose where a new project starts. It reads, so it carries no request id or epoch. */
+export const DirectoriesRequestSchema = object(Directory);
+export type DirectoriesRequest = Static<typeof DirectoriesRequestSchema>;
+export const directoriesRequest = Schema.Compile(DirectoriesRequestSchema);
+export const LaunchRequestSchema = Type.Union([
+	// A listed project, or with `sessionRef` a session of its history.
+	object({ requestId: RequestId, epoch: RequestId, projectId: Reference, sessionRef: Type.Optional(Reference) }),
+	// A new project: a directory pi need not have run in, or with `folder` a new one made in it.
+	object({ requestId: RequestId, epoch: RequestId, directory: object({ ...Directory, folder: Type.Optional(text(255)) }) }),
+]);
 export const GitRequestSchema = object({ requestId: RequestId, epoch: RequestId, revision: Reference, action: Type.Union([
 	object({ kind: Type.Literal("pull") }), object({ kind: Type.Literal("push") }),
 	object({ kind: Type.Literal("switch"), branch: text(300) }),
