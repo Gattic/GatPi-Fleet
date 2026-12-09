@@ -4,11 +4,12 @@ After=network.target
 
 [Service]
 Type=simple
-# Replace both paths with the absolute Node binary and checkout on this host.
-ExecStart=/usr/bin/node %h/dev/GatPi-Fleet/src/server/main.ts serve
-Environment=PATH=/usr/local/bin:/usr/bin:/bin
-# With nvm, override PATH so GNU screen can launch the intended pi and node.
-Environment=PI_CODING_AGENT_DIR=%h/.pi/agent
+# `pi-dash-server install-service` writes this unit and fills in the three values: the Node binary
+# and launcher it was run with, and the PATH of that shell, so GNU screen can launch the intended
+# pi and node (with nvm they are not on the default PATH).
+ExecStart=@EXEC_START@
+Environment=@PATH@
+Environment=@AGENT_DIR@
 Restart=on-failure
 RestartSec=5
 UMask=0077

@@ -1,6 +1,7 @@
 #!/usr/bin/env -S node --max-semi-space-size=4
 // Runs the dashboard from dist/, the sources with their types already stripped (scripts/build.ts),
-// built here first when it is missing or a source is newer. Importing it in this process keeps one
+// built here first when it is missing or a source is newer. The npm package has no sources and no
+// build script: its dist/ is run as it was shipped. Importing it in this process keeps one
 // Node process: stripping the types as they load would leave a compiler in the dashboard for good,
 // and starting a second process would cost more than the semi-space setting saves.
 //
@@ -39,7 +40,7 @@ function newerThan(dir, since) {
 
 const built = existsSync(stamp) ? statSync(stamp).mtimeMs : 0;
 const buildScript = join(root, "scripts", "build.ts");
-const stale = built === 0 || !existsSync(buildScript) || statSync(buildScript).mtimeMs > built || newerThan(join(root, "src"), built);
+const stale = existsSync(buildScript) && (built === 0 || statSync(buildScript).mtimeMs > built || newerThan(join(root, "src"), built));
 
 if (stale) {
 	const build = spawnSync(process.execPath, [buildScript], { stdio: "inherit" });
