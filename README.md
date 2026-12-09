@@ -161,6 +161,17 @@ State lives in the usual places: `~/.local/state`-style paths on Linux, and
 
 ## Install
 
+On a new machine, without root, the [`@gattic/gatpi`](https://www.npmjs.com/package/@gattic/gatpi) npm
+package installs pi, the GatPi harness, pi-dash and the tools they call in one step. It needs only
+Node ≥ 22.19:
+
+```sh
+npx @gattic/gatpi init
+```
+
+The rest of this section installs pi-dash from a checkout, for development or beside a pi you
+already have.
+
 Linux or macOS:
 
 ```sh
