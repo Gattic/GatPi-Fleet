@@ -329,6 +329,21 @@ test("new session is acknowledged as a typed command and dispatches the command-
 	assert.deepEqual(sent, [{ text: "/pi-dash-new", options: { deliverAs: "followUp", expandPromptTemplates: true } }], "a refused new session never dispatches");
 });
 
+test("a second pi-dash install loaded into the same session registers nothing, so the bridge's commands keep their names", (t) => {
+	const { bus, commands, handlers } = startBridge(t);
+	// The same session's event bus, as pi gives it to every extension it loads: the bridge already there answers on it.
+	const second = { commands: [] as string[], handlers: [] as string[], subscriptions: [] as string[] };
+	piDashBridge({
+		registerCommand: (name: string) => second.commands.push(name),
+		on: (name: string) => second.handlers.push(name),
+		events: { on: (name: string) => second.subscriptions.push(name), emit: (name: string, data: unknown) => bus.get(name)?.(data) },
+	} as unknown as ExtensionAPI);
+	assert.deepEqual(second, { commands: [], handlers: [], subscriptions: [] }, "no commands, and no session_start to open a second socket on");
+	// pi renames a command two extensions register (`pi-dash-new:1`, `pi-dash-new:2`); the bridge dispatches these by name.
+	assert.deepEqual([...commands.keys()].sort(), ["pi-dash-new", "pi-dash-reload", "pi-dash-tree"]);
+	assert.ok(handlers.has("session_start"), "the first bridge is the session's");
+});
+
 test("bridge tracks file/name, retains reload recovery until replacement, and clears intentional session exits", async (t) => {
 	const { handlers, snapshot, root, session, ctx } = startBridge(t);
 	const journal = new RecoveryJournal(root, () => undefined); // inspect the records as if the owner died
