@@ -1,7 +1,7 @@
 // /proc + cgroup sampler: CPU, memory and GPU memory per pi session, split
 // into the pi process itself (direct) and everything it caused (indirect).
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, readlinkSync } from "node:fs";
+import { readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { WINDOWS } from "../../platform/index.ts";
 import { detectBackground, type BackgroundInfo } from "./background.ts";
@@ -147,6 +147,8 @@ export class ProcSampler {
 		// /proc needs no resources of its own.
 	}
 	private readonly procRoot: string;
+	/** The user whose sessions pi-dash shows; /proc lists every user's processes. */
+	private readonly uid: number;
 	private readonly appSlice: string;
 	private readonly hz = getconf("CLK_TCK", 100);
 	private readonly pageSize = getconf("PAGESIZE", 4096);
@@ -162,10 +164,10 @@ export class ProcSampler {
 	/** null: not background work. */
 	private readonly backgroundCache = new Map<string, BackgroundInfo | null>();
 
-	constructor(options: { procRoot?: string; appSlice?: string } = {}) {
+	constructor(options: { procRoot?: string; appSlice?: string; uid?: number } = {}) {
 		this.procRoot = options.procRoot ?? "/proc";
-		const uid = process.getuid?.() ?? 0;
-		this.appSlice = options.appSlice ?? `/sys/fs/cgroup/user.slice/user-${uid}.slice/user@${uid}.service/app.slice`;
+		this.uid = options.uid ?? process.getuid?.() ?? 0;
+		this.appSlice = options.appSlice ?? `/sys/fs/cgroup/user.slice/user-${this.uid}.slice/user@${this.uid}.service/app.slice`;
 	}
 
 	sample(targets: readonly SampleTarget[], gpu: GpuSample | undefined): Sample {
@@ -454,6 +456,9 @@ export class ProcSampler {
 		const result: PiProcess[] = [];
 		for (const stat of procs.values()) {
 			if (stat.comm !== "pi" || stat.ttyNr === 0) continue;
+			// Another account's pi keeps its bridge and session files in its own home and runtime
+			// directory, so it can only ever be listed as an unmanageable `pi <pid>` row.
+			if (!this.isOwn(stat.pid)) continue;
 			let ancestor = procs.get(stat.ppid);
 			let nested = false;
 			while (ancestor && ancestor.pid > 1) {
@@ -472,6 +477,15 @@ export class ProcSampler {
 			result.push({ pid: stat.pid, startedAt: this.startedAt(stat), cwd, sty: env.sty, window: env.window });
 		}
 		return result;
+	}
+
+	/** Whether `pid` runs as this sampler's user; /proc/<pid> is owned by the process's user. */
+	private isOwn(pid: number): boolean {
+		try {
+			return statSync(join(this.procRoot, String(pid))).uid === this.uid;
+		} catch {
+			return false;
+		}
 	}
 
 	private readHost(): HostSample {
