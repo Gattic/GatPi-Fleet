@@ -40,6 +40,22 @@ test("parseStat handles command names with spaces and parentheses", () => {
 	assert.ok(parseStat(readFileSync("/proc/self/stat", "utf8"), 4096));
 });
 
+test("only this user's pi processes are reported", (t) => {
+	// /proc lists every user's processes. Another account's pi has its bridge and session files
+	// in its own home and runtime directory, so listing it would only ever be an unmanageable row.
+	const root = mkdtempSync(join(tmpdir(), "pi-dash-proc-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	mkdirSync(join(root, "4242"));
+	// state ppid pgrp session tty_nr tpgid flags minflt cminflt majflt cmajflt utime stime cutime cstime priority nice threads itrealvalue starttime vsize rss
+	const fields = ["S", "1", "100", "100", "34817", "0", "0", "0", "0", "0", "0", "50", "25", "7", "3", "20", "0", "1", "0", "12345", "1000", "10"];
+	writeFileSync(join(root, "4242", "stat"), `4242 (pi) ${fields.join(" ")}`);
+	writeFileSync(join(root, "stat"), "btime 1700000000\n");
+	writeFileSync(join(root, "uptime"), "100.00 200.00\n");
+	const uid = process.getuid?.() ?? 0;
+	assert.deepEqual(new ProcSampler({ procRoot: root }).sample([], undefined).piProcesses.map((process) => process.pid), [4242]);
+	assert.deepEqual(new ProcSampler({ procRoot: root, uid: uid + 1 }).sample([], undefined).piProcesses, []);
+});
+
 test("busy descendants, short-lived children and PI_SESSION_ID orphans count as indirect", async () => {
 	// root: an idle stand-in for pi that starts a busy child and repeatedly runs short CPU bursts.
 	// The trailing comments mark each loop's command line, which is its consumer label.
