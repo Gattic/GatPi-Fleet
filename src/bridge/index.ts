@@ -411,7 +411,21 @@ function initialState(pi: ExtensionAPI, ctx: ExtensionContext, published: Pick<S
 // Unique per process, so an answer that outlives its session cannot land in the next one.
 let askSeq = 0;
 
+/** Asked on pi's event bus by a bridge that is loading; a bridge the session already has answers it. */
+const BRIDGE_LOADED_EVENT = "pi-dash:bridge-loaded";
+
 export default function piDashBridge(pi: ExtensionAPI): void {
+	// A machine can have pi-dash registered with its pi twice: its own checkout (`pi install`) and the copy that
+	// another machine's `pi-dash-host add` installed. pi loads both, and gives a command that two extensions
+	// register other names (`pi-dash-new:1`, `pi-dash-new:2`): neither bridge could then run its own, and pi sent
+	// `/pi-dash-new` to the model as a prompt. The first bridge pi loads is the session's; another registers
+	// nothing. pi drops the answer below with the rest of this instance when the session reloads or is replaced.
+	const asked = { loaded: false };
+	pi.events.emit(BRIDGE_LOADED_EVENT, asked);
+	if (asked.loaded) return;
+	pi.events.on(BRIDGE_LOADED_EVENT, (question) => {
+		(question as typeof asked).loaded = true;
+	});
 	let ctx: ExtensionContext | undefined;
 	let state: SessionState | undefined;
 	/** The last request's leading system message: exact prompt and tool declarations. */

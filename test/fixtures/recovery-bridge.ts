@@ -10,7 +10,7 @@ writeFileSync(sessionFile, `${JSON.stringify({ type: "session", id: "recover-me"
 const handlers = new Map<string, (event: unknown, ctx?: ExtensionContext) => void>();
 const pi = {
 	on: (name: string, handler: (event: unknown, ctx?: ExtensionContext) => void) => handlers.set(name, handler),
-	events: { on: () => {} },
+	events: { on: () => {}, emit: () => {} },
 	registerCommand: () => {},
 	getSessionName: () => "Crash fixture",
 	getCommands: () => [],

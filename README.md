@@ -384,7 +384,9 @@ edit it by hand). Run `add` again after updating pi-dash here: an older or newer
 this pi-dash v2`): when the host's is the newer one, this dashboard or gateway was started before the
 update, so restart it; running `add` from the same old checkout would only downgrade the host. pi sessions
 already running on a host show `? no bridge` until `/reload`; `add` refuses this machine itself, whose
-sessions are already shown.
+sessions are already shown. A host that also has its own pi-dash checkout registered (`pi install`) then
+has pi-dash in its pi settings twice. A session there loads one bridge, the first of the two in
+`settings.json`, and it serves that host's own pi-dash as well as this one.
 
 Remote sessions are listed as `name@host`. Everything in the table above works on them: commands
 and asks go to their bridge, `v` peeks and `a` attaches over ssh (`ssh -t HOST screen -rx`), `g`
