@@ -593,8 +593,11 @@ every test machine, `doctor` loads all 53 harness extensions in a real Pi RPC se
 extension error, loads the pi-dash bridge and finds 153 of 153 Agent Skills, and M4 runs the Fleet
 commands from the package.
 
-None of these is merged or pushed. `release.json` pins the three branch heads, so a fast-forward
-merge keeps the pins valid; a merge commit would need them updated. The packaging repository sits
+On the owner's approval of 2026-12-10, the three source branches are pushed to their repositories
+under the names above, and this record to GatPi-Fleet's `main`; none is merged into `main`.
+`release.json` pins the three branch heads. A release needs each pinned commit to be an ancestor
+of that repository's `origin/main`, so merging a branch, by fast-forward or by a merge commit,
+keeps its pin valid; a rebase would need the pin updated. The packaging repository sits
 at `GatPi-Fleet/.worktrees/GatPi-Package`, ignored by GatPi-Fleet, until `Gattic/GatPi-Package`
 exists.
 
@@ -657,8 +660,8 @@ root, is refused, and stops; `init` still succeeds. The README says both.
 
 Each of these waits for the owner:
 
-1. Merge and push the M1 branches to `origin/main` of GatPi-Harness and GatPi-Fleet (and the README
-   of GatPi), then set `release.json` to the merged commits if they are not fast-forwards.
+1. Merge the pushed branches into `main` of GatPi-Harness, GatPi-Fleet and GatPi, without
+   rebasing them, and push `main`.
 2. Create `Gattic/GatPi-Package` and push `feat/plan-9-package` as its `main`; create the npm org
    `gattic`; add the `NPM_TOKEN` and `GATPI_INSTANCE_LIST` secrets.
 3. Approve the `AGENTS.md` template text (`templates/AGENTS.md`, D7).
