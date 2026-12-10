@@ -585,8 +585,8 @@ ahead of `origin/main` have since been pushed.
 |---|---|---|---|
 | GatPi | `docs/plan-9-package` | `027dcd5`: the README points new machines at the package | README only; no check affected |
 | GatPi-Harness | `feat/plan-9-packageable` | `15c9e4b` H1 to H6, `82cadca` install docs; rebased on `main` `8b8404f` | `npm run check`: all 377 test files pass |
-| GatPi-Fleet | `feat/plan-9-packageable` | `69e1541` F1 to F4, `7f2a4b9` install docs | `tsc`; 412 of 412 unit tests; 55 e2e tests (before the docs commit) |
-| GatPi-Package (D2, local only) | `feat/plan-9-package` | 10 commits on `b66532c`, ending `f59a64a`: the installer, the assembler and gate, the tests, README and CI | `npm test` 17 of 17; `npm run test:package` 7 of 7 |
+| GatPi-Fleet | `feat/plan-9-packageable` | `3d28be0` F1 to F4, `28e213d` install docs; rebased on `main` `9665a40` and this record | `tsc`; 412 of 412 unit tests; 55 of 55 e2e tests |
+| GatPi-Package (D2, local only) | `feat/plan-9-package` | 11 commits on `b66532c`: the installer, the assembler and gate, the tests, README and CI | `npm test` 17 of 17; `npm run test:package` 7 of 7 |
 
 The full harness and Fleet suites ran on the checkouts. On the assembled tree, as installed on
 every test machine, `doctor` loads all 53 harness extensions in a real Pi RPC session with no
@@ -613,10 +613,12 @@ the branch does not touch launch code.
 ### 8.3 Acceptance (§6)
 
 Each run installs one development build and updates to a second (`0.1.0-dev.X` to `0.1.1-dev.X`),
-assembled with `--dev` from the commits in §8.2. The containers and the gate ran on the final
-build, `279a729dafd4`. The fleet, the x86_64 VMs and the reproducibility check ran on
-`9810cee583a8`, which differs from it only in the two fixes found by the arm64 runs (§8.2: the
-wording of a failed tool check, and Semgrep compiled at install) and the README. A release build
+assembled with `--dev` from the commits in §8.2. On the final build, `95b71885d17a`: the gate,
+the fleet, and the Debian 12 bare and Fedora 43 usual containers. On `279a729dafd4`, which lacks
+only Fleet's rebase onto two new `main` commits (slash commands, Android): all six containers.
+On `9810cee583a8`, which also lacks the two fixes the arm64 runs found (§8.2: the wording of a
+failed tool check, and Semgrep compiled at install) and a README edit: the x86_64 VMs and the
+reproducibility check. A release build
 is assembled from the same commits on `origin/main`.
 
 | Outcome | Check | Result | Evidence |
