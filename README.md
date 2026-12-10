@@ -583,6 +583,8 @@ Quota probes never change cooldowns or model selection. An expired OAuth login i
 locked refresh, not a dashboard implementation, so usage keeps working while no session is using that provider.
 Google Antigravity quotas are disabled: their Code Assist reading disagrees with the IDE, so neither
 `google-antigravity` nor `google-antigravity-acp` is polled or listed.
+The Google AI Ultra plan (`google-ai-ultra`) has no usage endpoint yet, so its allowance is not shown;
+when it runs out, multi-login's cooldown for that login appears instead.
 Models without a price count in tokens.
 LLM calls that extensions make outside the session transcript are not counted. That includes asks (`i`): each answer shows its own tokens, cache
 share and cost, but they are not added to the session's totals.
