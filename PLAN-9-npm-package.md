@@ -667,14 +667,101 @@ root, is refused, and stops; `init` still succeeds. The README says both.
 
 ### 8.4 Where this stops
 
-Each of these waited, or waits, for the owner:
+Each of these waited, or waits, for the owner (see §9 for the exact commands):
 
 1. Done on 2026-12-10: the branches are merged into each `main`.
-2. Create `Gattic/GatPi-Package` and push `feat/plan-9-package` as its `main`; create the npm org
-   `gattic`; add the `NPM_TOKEN` and `GATPI_INSTANCE_LIST` secrets.
+2. Create `Gattic/GatPi-Package` and push `feat/plan-9-package` (`861d376`) as its `main`; create
+   the npm org `gattic`; add the `NPM_TOKEN` and `GATPI_INSTANCE_LIST` secrets.
 3. Done on 2026-12-10: the `AGENTS.md` template text is approved (D7).
 4. Tag `v0.1.0`: CI assembles, gates and publishes under `next`. Then rerun M3 and M4 against
    `npx @gattic/gatpi@next init`.
 5. Move `latest`.
 
 The cells marked NOT TESTED above stay open until someone runs them.
+
+## 9. Publish checkpoints
+
+Every step below is an explicit owner action (external side effects, credentials, or irreversible
+registry state). Run the git commands from a `GatPi-Fleet` checkout that contains the local
+packaging repository at `.worktrees/GatPi-Package` (branch `feat/plan-9-package`, commit
+`861d376ff31687307aac9861934cada751325140`).
+
+### 1. Create `Gattic/GatPi-Package` and push `861d376`
+
+Create an empty public repository `Gattic/GatPi-Package` on GitHub (do not initialize it with a
+README or license; the local repository already carries `LICENSE`, `NOTICE`, `README.md` and 13
+commits on `b66532c`).
+
+Verify the exact commit and add `origin`:
+
+```sh
+cd .worktrees/GatPi-Package
+git rev-parse --verify feat/plan-9-package
+# expected: 861d376ff31687307aac9861934cada751325140
+git remote add origin git@github.com:Gattic/GatPi-Package.git
+```
+
+Push `861d376` as `main` (and fast-forward local `main` to match):
+
+```sh
+git push -u origin 861d376ff31687307aac9861934cada751325140:refs/heads/main
+git checkout main && git merge --ff-only 861d376ff31687307aac9861934cada751325140
+```
+
+Or, if you want to review the branch on GitHub before merging it into `main`:
+
+```sh
+git push -u origin 861d376ff31687307aac9861934cada751325140:refs/heads/feat/plan-9-package
+```
+
+Confirm remote matches local:
+
+```sh
+git ls-remote origin refs/heads/main refs/heads/feat/plan-9-package
+```
+
+### 2. Create the `gattic` npm org and configure CI secrets
+
+1. Create the `gattic` organization on npmjs.com (securing the `@gattic` scope and enabling
+   provenance attestations).
+2. Create an npm granular publish token with write access to `@gattic`.
+3. In `Gattic/GatPi-Package` → **Settings → Environments**, create the `npm` environment
+   (`.github/workflows/release.yml` targets `environment: npm`; optionally require manual reviewer
+   approval on it).
+4. Add two secrets to the `npm` environment (or repository secrets) — never commit either value:
+   - `NPM_TOKEN`: the npm publish token for the `@gattic` scope.
+   - `GATPI_INSTANCE_LIST`: private newline-separated list of our own machine, account and
+     deployment names that `scripts/check-tarball.mjs --release --instances ...` must refuse
+     anywhere in the tarball.
+
+### 3. Tag `v0.1.0` to publish under `next`
+
+Once `861d376` is on `origin/main` and the secrets are in place, tag `v0.1.0` and push the tag.
+`.github/workflows/release.yml` verifies the tag matches `release.json` (`0.1.0`), clones the three
+repositories, runs `npm test`, `npm run assemble` (release mode, validating the `origin/main` pins
+and `files.snapshot.txt`), runs `npm run check:tarball -- --release --instances ...`, and publishes
+with `--provenance --access public --tag next`:
+
+```sh
+cd .worktrees/GatPi-Package
+git tag -a v0.1.0 861d376ff31687307aac9861934cada751325140 -m "v0.1.0"
+git push origin refs/tags/v0.1.0
+```
+
+After the workflow succeeds:
+- Inspect the published metadata and provenance (`npm view @gattic/gatpi@next`).
+- Rerun the M3 container/VM checks and M4 fleet check against the registry copy
+  (`npx @gattic/gatpi@next init`).
+
+### 4. Move `latest`
+
+Only after `@gattic/gatpi@next` passes the registry checks and you approve making it the default:
+
+```sh
+npm dist-tag add @gattic/gatpi@0.1.0 latest
+npm dist-tag ls @gattic/gatpi
+```
+
+Rollback: point `latest` at a known-good version (`npm dist-tag add @gattic/gatpi@<version> latest`)
+and deprecate the bad version (`npm deprecate @gattic/gatpi@0.1.0 "<reason>"`). A published version
+number is never reused.
