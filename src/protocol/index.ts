@@ -395,7 +395,7 @@ export interface SlashCommand {
 }
 
 /** How many slash commands a session publishes, most useful first. */
-export const MAX_SLASH_COMMANDS = 500;
+export const MAX_SLASH_COMMANDS = 1000;
 
 /** Characters in a published command description or argument hint. */
 export const SLASH_COMMAND_TEXT_LIMIT = 200;

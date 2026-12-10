@@ -276,7 +276,7 @@ bounded to 1,000.
 in the session's published order (built-ins pi-dash can run first, then Pi's extension
 commands, prompt templates and skills), with `name` carrying no leading slash and
 `source` one of `builtin`, `extension`, `prompt` or `skill`. Names and text are
-control-stripped and capped at 200 characters; at most 500 are sent. A prompt may run
+control-stripped and capped at 200 characters; at most 1,000 are sent. A prompt may run
 any listed command; an unknown name, or a built-in that needs desktop pi's interactive
 UI, fails with an explicit reason instead of reaching the model.
 Each tool run carries `name`, a 100-character `detail`
