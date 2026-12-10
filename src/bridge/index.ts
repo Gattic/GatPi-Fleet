@@ -292,8 +292,9 @@ function boundSwarmUnverified(value: unknown): SwarmUnverifiedView[] {
 
 const SWARM_CANDIDATE_DIGEST = /^[a-f0-9]{64}$/;
 /**
- * An editing run's candidate. The operator copies its digest into `/swarm apply`, so a malformed
- * candidate is dropped to "not reported" rather than shown with a digest apply would refuse.
+ * An editing run's candidate. Its digest names the exact candidate the run verified and applied,
+ * so a malformed candidate is dropped to "not reported" rather than shown with a digest that
+ * matches no candidate the Harness holds.
  */
 function boundSwarmCandidate(value: unknown): SwarmCandidateView | null | undefined {
 	if (value === null) return null;

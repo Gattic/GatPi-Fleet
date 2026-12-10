@@ -62,29 +62,22 @@ function runLine(run: SwarmRunView, selected: boolean, width: number): string {
 	const evidence = noEvidence ? ` ${theme.waiting("⚠ no evidence")}` : "";
 	// A blocked run admits no work until an operator acts, so the cause is shown in the list.
 	const blocked = run.blockedReason ? ` ${theme.waiting(`⚠ ${run.blockedReason}`)}` : "";
-	const apply = applyPending(run) ? ` ${theme.waiting("apply pending")}` : "";
-	return `${marker} ${fit(`${state} ${run.runId} ${theme.text(run.title)} ${theme.dim(counts)}${evidence}${blocked}${apply}`, width - 2)}`;
-}
-
-/** A succeeded editing run whose verified candidate has not reached the parent tree yet. */
-function applyPending(run: SwarmRunView): boolean {
-	const candidate = run.candidate;
-	return run.mutation === "isolated" && run.state === "succeeded" && run.applied === false && Boolean(candidate?.verified && !candidate.invalidated);
+	return `${marker} ${fit(`${state} ${run.runId} ${theme.text(run.title)} ${theme.dim(counts)}${evidence}${blocked}`, width - 2)}`;
 }
 
 /**
- * Where an editing run's change stands. The parent tree changes only through `/swarm apply` with
- * the candidate digest, so a candidate ready to apply is shown with that exact command. A publisher
- * that does not report the candidate shows nothing rather than a guess.
+ * Where an editing run's change stands. The run itself applies a verified candidate to the parent
+ * tree and keeps it only once its tests passed there, so there is nothing for the operator to
+ * apply; the line says which candidate the run holds and whether it reached the parent. A
+ * publisher that does not report the candidate shows nothing rather than a guess.
  */
 function candidateLine(run: SwarmRunView, width: number): string | undefined {
 	const candidate = run.candidate;
 	if (run.mutation !== "isolated" || candidate === undefined) return undefined;
 	if (!candidate) return fit(`  ${theme.dim("candidate: none")}`, width);
 	const paths = `${candidate.changedPathCount} path${candidate.changedPathCount === 1 ? "" : "s"}`;
-	if (run.applied) return fit(`  ${theme.dim(`candidate applied · ${paths} · ${candidate.digest}`)}`, width);
+	if (run.applied) return fit(`  ${theme.dim(`candidate applied and tested · ${paths} · ${candidate.digest}`)}`, width);
 	if (candidate.invalidated) return fit(`  ${theme.waiting(`⚠ candidate invalidated · ${paths} · ${candidate.digest}`)}`, width);
-	if (applyPending(run)) return fit(`  ${theme.working(`candidate verified · ${paths} · /swarm apply ${run.runId} ${candidate.digest}`)}`, width);
 	return fit(`  ${theme.dim(`candidate ${candidate.verified ? "verified" : "unverified"} · ${paths} · ${candidate.digest}`)}`, width);
 }
 

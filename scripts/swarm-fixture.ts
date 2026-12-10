@@ -7,8 +7,8 @@ export function swarmServiceFixture(): SwarmServiceDescriptor {
 		service: "swarm",
 		enabled: true,
 		autoRouter: "off",
-		capabilities: { create: "operator-command", drive: true, post: true, assign: true, plan: true, pause: "operator-confirmed", resume: "operator-confirmed", cancel: "operator-confirmed", message: "operator-command", control: "operator-confirmed", controlVersion: "1", receipts: true, reconcile: true, export: true, mutationApply: "operator-command", remotePlacement: false },
-		note: "Swarm control is operator-only, confirmation-bound and receipt-backed; runs edit in isolated workspaces by default, applying a candidate remains an explicit operator command and remote placement is out of scope.",
+		capabilities: { create: "operator-command", drive: true, post: true, assign: true, plan: true, pause: "operator-confirmed", resume: "operator-confirmed", cancel: "operator-confirmed", message: "operator-command", control: "operator-confirmed", controlVersion: "1", receipts: true, reconcile: true, export: true, mutationApply: "after-verification", remotePlacement: false },
+		note: "Swarm control is operator-only, confirmation-bound and receipt-backed; runs edit in isolated workspaces by default, an editing run applies its verified candidate to the parent tree and tests it there, rolling it back when the tests fail, and remote placement is out of scope.",
 	};
 }
 

@@ -420,7 +420,7 @@ test("bridge carries bounded swarm snapshots, ignores malformed frames and clear
 	assert.equal(editing?.applied, false, "an editing run reports whether its candidate was applied");
 	bus.get("swarm:changed")!(swarmFixture({ service: undefined, runs: [{ ...swarmRunFixture(), mutation: "isolated", candidate: { ...reported, digest: "sha256:short" }, applied: "yes" as unknown as boolean }] }));
 	const malformedCandidate = (await snapshot()).swarm?.runs[0];
-	assert.equal(malformedCandidate?.candidate, undefined, "a candidate digest /swarm apply would refuse is dropped to not reported");
+	assert.equal(malformedCandidate?.candidate, undefined, "a candidate digest that names no Harness candidate is dropped to not reported");
 	assert.equal(malformedCandidate?.applied, undefined, "a malformed apply state is dropped to not reported");
 	bus.get("swarm:changed")!(swarmFixture({ service: undefined, runs: [{ ...swarmRunFixture(), mutation: "isolated", candidate: null, applied: false }] }));
 	assert.equal((await snapshot()).swarm?.runs[0].candidate, null, "an editing run without a candidate yet reports null");
