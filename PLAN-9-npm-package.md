@@ -4,8 +4,9 @@ Status: **built and tested on development builds; stopped at the owner's checkpo
 M0 to M5 are done and §6 is recorded in §8.3: every x86_64 cell passes; arm64 passes for the builds
 but fails its time limits under emulation and is not tested on hardware; a person installing from
 the README alone, macOS and the release-mode gate are NOT TESTED; provenance is BLOCKED until the
-first publish. M6 is not started: it needs the GitHub repository, the npm org, the M1 changes on
-each `origin/main` and the first publish, each an approval checkpoint below.
+first publish. The M1 changes are merged into each `main` and the owner approved the `AGENTS.md`
+text. M6 is not started: it needs the GitHub repository, the npm org and the first publish, each
+an approval checkpoint below.
 The owner settled D1, D3, D5, D7 and D9 on 2026-12-09 and asked for the plan to be implemented in
 full; D2, D4, D6 and D8 were not answered and stand as recommended until the owner says otherwise
 (§2). Written on 2026-12-09 against GatPi `146f0d877`, GatPi-Harness `f2f027a` (local
@@ -74,7 +75,7 @@ the owner did not answer it and the recommendation is used until they say otherw
 | D4 | Hermes | Opt-in (`init --with hermes`). The harness lists it as optional, it needs its own credentials (`hermes setup`), and its installer is an unpinned script fetched from a third party's main branch and piped to bash | Standing |
 | D5 | The request queue (`src/pi-queue`, `extensions/pi-queue`) | Left out of the package. It is our DeepSeek queue and serves our Redis broker. The owner offered an MIT license for it; that is not needed while it does not ship | Owner |
 | D6 | Default role models | Inherit the session's model. `config/harness-defaults.env` pins ten roles to `DeepSeek-V4.1-Flash-1017`, our local deployment | Standing |
-| D7 | A default `AGENTS.md` | Ship a generic one as a template, installed only when the user has none. Ours lives only in `~/.pi/agent/AGENTS.md`, in no repository, so the owner approves the text before it is published (M6) | Owner |
+| D7 | A default `AGENTS.md` | Ship a generic one as a template, installed only when the user has none. Ours lives only in `~/.pi/agent/AGENTS.md`, in no repository, so the owner approves the text before it is published (M6). The text of `templates/AGENTS.md` was approved as written on 2026-12-10 | Owner |
 | D8 | Where skills are installed | `~/.agents/skills` only (`install-agent-skills.mjs --agents-only`). `~/.claude/skills` belongs to another product; `init --claude-skills` opts in | Standing |
 | D9 | Jev's default mode | Ask during `init`, default no. Turning it on sends the redacted prompt (up to 2,000 characters) to a third party, and the harness treats every request as retained. Our own shell sets `PI_JEV_TURN_INTENT=on`; the harness default is `off` | Owner |
 
@@ -593,8 +594,12 @@ every test machine, `doctor` loads all 53 harness extensions in a real Pi RPC se
 extension error, loads the pi-dash bridge and finds 153 of 153 Agent Skills, and M4 runs the Fleet
 commands from the package.
 
-On the owner's approval of 2026-12-10, the three source branches are pushed to their repositories
-under the names above, and this record to GatPi-Fleet's `main`; none is merged into `main`.
+On the owner's approval of 2026-12-10, the three source branches were pushed to their repositories
+under the names above, then merged into each `main` with a merge commit, without rebasing. By
+then each `main` had moved on (GatPi and GatPi-Harness gained the Google AI Ultra provider, GatPi
+as Pi 1.9.0); each merge was checked with that repository's own checks before it was pushed. The
+pins in `release.json` are still the branch heads, so a release from them carries Pi 1.8.0 and
+none of those later changes. Moving a pin to a later commit means assembling and running §6 again.
 `release.json` pins the three branch heads. A release needs each pinned commit to be an ancestor
 of that repository's `origin/main`, so merging a branch, by fast-forward or by a merge commit,
 keeps its pin valid; a rebase would need the pin updated. The packaging repository sits
@@ -658,13 +663,12 @@ root, is refused, and stops; `init` still succeeds. The README says both.
 
 ### 8.4 Where this stops
 
-Each of these waits for the owner:
+Each of these waited, or waits, for the owner:
 
-1. Merge the pushed branches into `main` of GatPi-Harness, GatPi-Fleet and GatPi, without
-   rebasing them, and push `main`.
+1. Done on 2026-12-10: the branches are merged into each `main`.
 2. Create `Gattic/GatPi-Package` and push `feat/plan-9-package` as its `main`; create the npm org
    `gattic`; add the `NPM_TOKEN` and `GATPI_INSTANCE_LIST` secrets.
-3. Approve the `AGENTS.md` template text (`templates/AGENTS.md`, D7).
+3. Done on 2026-12-10: the `AGENTS.md` template text is approved (D7).
 4. Tag `v0.1.0`: CI assembles, gates and publishes under `next`. Then rerun M3 and M4 against
    `npx @gattic/gatpi@next init`.
 5. Move `latest`.
