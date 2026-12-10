@@ -588,7 +588,7 @@ ahead of `origin/main` have since been pushed.
 | GatPi | `docs/plan-9-package` | `027dcd5`: the README points new machines at the package | README only; no check affected |
 | GatPi-Harness | `feat/plan-9-packageable` | `15c9e4b` H1 to H6, `82cadca` install docs; rebased on `main` `8b8404f` | `npm run check`: all 377 test files pass |
 | GatPi-Fleet | `feat/plan-9-packageable` | `cb2f15c` F1 to F4, `a2eacb7` install docs; rebased on `origin/main` `9665a40` | `tsc`; 412 of 412 unit tests; 55 of 55 e2e tests |
-| GatPi-Package (D2, local only) | `feat/plan-9-package` | 13 commits on `b66532c`, ending `861d376`: the installer, the assembler and gate, the tests, README and CI | `npm test` 17 of 17; `npm run test:package` 7 of 7 |
+| GatPi-Package (D2, local only) | `feat/plan-9-package` | 14 commits on `b66532c`, ending `89472f6`: the installer, the assembler and gate, the tests, README and CI | `npm test` 17 of 17; `npm run test:package` 7 of 7 |
 
 The full harness and Fleet suites ran on the checkouts. On the assembled tree, as installed on
 every test machine, `doctor` loads all 53 harness extensions in a real Pi RPC session with no
@@ -619,9 +619,10 @@ port and is recognised by a hostname of its own run); on emulated arm64, Semgrep
 past `doctor`'s 60 s limit and the report read "expected 1.188.0, got: 1.188.0" (the report now
 names a timeout or exit status, and Semgrep's modules are compiled at install, as pip would,
 instead of on its first start); `google-ai-ultra-oauth.json` was added to the credential filenames
-refused by the publish gate (`4698570`); and the release-mode gate test was fixed to mark a copy of
+refused by the publish gate (`4698570`); the release-mode gate test was fixed to mark a copy of
 `release.json` as a development build so it proves the refusal against release tarballs too
-(`861d376`).
+(`861d376`); and `scripts/check-tarball.mjs` was fixed to omit the `"no instance list given"` note
+when `--instances` has entries (`89472f6`).
 Found and not changed: Fleet's `test/launch.test.ts` "a detached launch whose project disappears"
 failed once on cleanup (`ENOTEMPTY`) under heavy load and passed eight of eight times alone;
 the branch does not touch launch code.
@@ -630,9 +631,11 @@ the branch does not touch launch code.
 
 Rerun on the release build `@gattic/gatpi@0.1.0` (updating to `0.1.1-dev.ad25b2266ff5`), assembled
 in release mode from the new `main` pins (`GatPi` `340bb003cf81`, `GatPi-Harness` `7da950312638`,
-`GatPi-Fleet` `cc96474defa3`) and `GatPi-Package` `861d376` (27.7 MB, 16,833 files). Under `strace`,
-the built Pi makes zero unprompted `AF_INET` connections in 20 s both without and with a stand-in
-`google-ai-ultra-oauth.json`.
+`GatPi-Fleet` `cc96474defa3`) and `GatPi-Package` `861d376` (27.7 MB, 16,833 files; follow-up
+commit `89472f6` changes only `scripts/check-tarball.mjs` and `test/package/gate.test.mjs`, neither
+of which ships in the tarball, and passes `npm test` 17/17 and `npm run test:package` 7/7). Under
+`strace`, the built Pi makes zero unprompted `AF_INET` connections in 20 s both without and with a
+stand-in `google-ai-ultra-oauth.json`.
 
 | Outcome | Check | Result | Evidence |
 |---|---|---|---|
@@ -670,7 +673,7 @@ root, is refused, and stops; `init` still succeeds. The README says both.
 Each of these waited, or waits, for the owner (see §9 for the exact commands):
 
 1. Done on 2026-12-10: the branches are merged into each `main`.
-2. Create `Gattic/GatPi-Package` and push `feat/plan-9-package` (`861d376`) as its `main`; create
+2. Create `Gattic/GatPi-Package` and push `feat/plan-9-package` (`89472f6`) as its `main`; create
    the npm org `gattic`; add the `NPM_TOKEN` and `GATPI_INSTANCE_LIST` secrets.
 3. Done on 2026-12-10: the `AGENTS.md` template text is approved (D7).
 4. Tag `v0.1.0`: CI assembles, gates and publishes under `next`. Then rerun M3 and M4 against
@@ -684,12 +687,12 @@ The cells marked NOT TESTED above stay open until someone runs them.
 Every step below is an explicit owner action (external side effects, credentials, or irreversible
 registry state). Run the git commands from a `GatPi-Fleet` checkout that contains the local
 packaging repository at `.worktrees/GatPi-Package` (branch `feat/plan-9-package`, commit
-`861d376ff31687307aac9861934cada751325140`).
+`89472f6e020fdb50b7c9b014bdd0378c42669d30`).
 
-### 1. Create `Gattic/GatPi-Package` and push `861d376`
+### 1. Create `Gattic/GatPi-Package` and push `89472f6`
 
 Create an empty public repository `Gattic/GatPi-Package` on GitHub (do not initialize it with a
-README or license; the local repository already carries `LICENSE`, `NOTICE`, `README.md` and 13
+README or license; the local repository already carries `LICENSE`, `NOTICE`, `README.md` and 14
 commits on `b66532c`).
 
 Verify the exact commit and add `origin`:
@@ -697,27 +700,27 @@ Verify the exact commit and add `origin`:
 ```sh
 cd .worktrees/GatPi-Package
 git rev-parse --verify feat/plan-9-package
-# expected: 861d376ff31687307aac9861934cada751325140
+# expected: 89472f6e020fdb50b7c9b014bdd0378c42669d30
 git remote add origin git@github.com:Gattic/GatPi-Package.git
 ```
 
-Push `861d376` as `main`, then fast-forward local `main` and set its upstream tracking branch
+Push `89472f6` as `main`, then fast-forward local `main` and set its upstream tracking branch
 (pushing a raw SHA does not set upstream tracking with `-u`, so `-u` is omitted):
 
 ```sh
-git push origin 861d376:refs/heads/main
-git checkout main && git merge --ff-only 861d376
+git push origin 89472f6:refs/heads/main
+git checkout main && git merge --ff-only 89472f6
 git branch --set-upstream-to=origin/main main
 ```
 
 Or, if you want to review the branch on GitHub before merging it into `main`:
 
 ```sh
-git push origin 861d376:refs/heads/feat/plan-9-package
+git push origin 89472f6:refs/heads/feat/plan-9-package
 ```
 
 (If any commits are added during PR review before merging into `main`, tag the resulting `main`
-commit in step 3 rather than `861d376`.)
+commit in step 3 rather than `89472f6`.)
 
 Confirm remote matches local:
 
@@ -750,7 +753,7 @@ git ls-remote origin refs/heads/main refs/heads/feat/plan-9-package
 
 ### 3. Tag `v0.1.0` to publish under `next`
 
-Once `861d376` is on `origin/main` and the secrets are in place, tag `v0.1.0` and push the tag.
+Once `89472f6` is on `origin/main` and the secrets are in place, tag `v0.1.0` and push the tag.
 `.github/workflows/release.yml` verifies the tag matches `release.json` (`0.1.0`), clones the three
 repositories, runs `npm test`, `npm run assemble` (release mode, validating the `origin/main` pins
 and `files.snapshot.txt`), runs `npm run check:tarball -- --release --instances ...`, and publishes
@@ -758,7 +761,7 @@ with `--provenance --access public --tag next`:
 
 ```sh
 cd .worktrees/GatPi-Package
-git tag -a v0.1.0 861d376ff31687307aac9861934cada751325140 -m "v0.1.0"
+git tag -a v0.1.0 89472f6e020fdb50b7c9b014bdd0378c42669d30 -m "v0.1.0"
 git push origin refs/tags/v0.1.0
 ```
 
@@ -789,10 +792,10 @@ number is never reused.
 ### 5. Pre-publish review gaps and watch-items (2026-12-10)
 
 Recorded from reviewing §9 against `.github/workflows/release.yml`, `scripts/assemble.mjs` and
-`scripts/check-tarball.mjs` at `861d376`:
+`scripts/check-tarball.mjs` at `89472f6`:
 
 1. **`git push` with raw SHA (fixed above):** `-u` does not set upstream tracking when pushing a
-   raw SHA; §9.1 now uses `git push origin 861d376:refs/heads/main` and sets upstream explicitly on
+   raw SHA; §9.1 now uses `git push origin 89472f6:refs/heads/main` and sets upstream explicitly on
    local `main`.
 2. **First-publish npm token scope & 2FA (recorded in §9.2):** `NPM_TOKEN` must be scoped to
    `@gattic` / All packages with Bypass 2FA (automation) enabled; a per-package token cannot be
@@ -801,15 +804,15 @@ Recorded from reviewing §9 against `.github/workflows/release.yml`, `scripts/as
    install` (into `~/.local/bin`) without explicitly appending `$HOME/.local/bin` to
    `$GITHUB_PATH`. Standard GitHub-hosted `ubuntu-24.04` runners include `~/.local/bin` on `PATH`,
    and `--release` fails loudly if `semgrep` is not found; verify in the first CI log.
-4. **`GATPI_INSTANCE_LIST` matching & cosmetic log note:** `check-tarball.mjs` matches every entry
-   case-insensitively across all text files including `node_modules/`, so dry-run locally before
-   tagging. In `scripts/check-tarball.mjs`, an `else` branch also prints `"no instance list
-   given..."` even when `--instances` is passed; this is cosmetic only (all listed terms are still
-   checked and counted in the `PASS` summary).
+4. **`GATPI_INSTANCE_LIST` matching & cosmetic log note (note fixed in `89472f6`):**
+   `check-tarball.mjs` matches every entry case-insensitively across all text files including
+   `node_modules/`, so dry-run locally before tagging. The cosmetic quirk where
+   `scripts/check-tarball.mjs` printed `"no instance list given..."` even when `--instances` was
+   non-empty is fixed in `89472f6` and covered by `test/package/gate.test.mjs`.
 5. **Tagging after PR review & `origin/main` ancestry:** `release.yml` verifies `origin/main`
    ancestry for the three component pins, not for the tagged `GatPi-Package` commit itself. If
    commits are added in a PR before merging to `main`, tag the merged `main` commit instead of
-   `861d376`.
+   `89472f6`.
 6. **Registry rerun interface & local auth:** `test/container/run.mjs` and `test/fleet/run.mjs`
    accept two local `.tgz` paths rather than a registry dist-tag (see §9.3), and §9.4 requires
    `npm login` locally before `npm dist-tag add`.
