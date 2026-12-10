@@ -85,17 +85,19 @@ Internet. There is deliberately no plaintext HTTP mode or cloud relay.
 
 ### Optional systemd user service
 
-Copy [the example unit](../config/pi-dash-server.service) to
-`~/.config/systemd/user/pi-dash-server.service`. Edit `ExecStart` and `PATH` for your
-checkout, Node and pi (`command -v node` / `command -v pi` in your normal terminal).
-For nvm, use that Node binary's absolute path, not an unrelated `/usr/bin/node`.
-The default configuration is `~/.config/pi-dash-server/config.json`. Then:
+In the terminal where `node`, `pi` and `screen` are the ones you use, after `init`:
 
 ```sh
-systemctl --user daemon-reload
-systemctl --user enable --now pi-dash-server
+pi-dash-server install-service
 systemctl --user status pi-dash-server
 ```
+
+This writes `~/.config/systemd/user/pi-dash-server.service` from
+[the template](../config/pi-dash-server.service), enables the service and starts it. The unit
+names the Node binary and the `pi-dash-server` this command was run with, and takes that
+terminal's `PATH`, so with nvm it runs the same Node and finds the same pi. A unit that is
+already there and differs is kept; `--replace` overwrites it. `--dir` or `--config` given here
+are passed to the service. The command says whether lingering is on for your account.
 
 The service uses the same user's XDG runtime directory and pi agent directory.
 With remote hosts it also needs ssh that does not prompt: keys without a passphrase,

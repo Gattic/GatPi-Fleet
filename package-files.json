@@ -1,0 +1,16 @@
+{
+  "build": ["node", "scripts/build.ts"],
+  "files": [
+    "LICENSE",
+    "bin",
+    "config",
+    "dist",
+    "docs/THIRD-PARTY-NOTICES.md",
+    "scripts/session-host.mjs"
+  ],
+  "packageJson": {
+    "pi": {
+      "extensions": ["./dist/bridge/index.js"]
+    }
+  }
+}

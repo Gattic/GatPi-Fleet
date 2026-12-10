@@ -10,12 +10,13 @@ import { ManagerRuntime } from "../manager/runtime.ts";
 import { DeviceStore } from "./auth.ts";
 import { checkConfig, httpsOrigin, loadConfig, type ServerConfig } from "./config.ts";
 import { Gateway } from "./gateway.ts";
+import { installService } from "./service.ts";
 
 async function main(): Promise<void> {
 	process.umask(0o077);
 	const { values, positionals } = parseArgs({ allowPositionals: true, options: {
 		config: { type: "string" }, dir: { type: "string" }, url: { type: "string", multiple: true }, listen: { type: "string", multiple: true },
-		name: { type: "string" }, id: { type: "string" }, help: { type: "boolean" },
+		name: { type: "string" }, id: { type: "string" }, replace: { type: "boolean" }, help: { type: "boolean" },
 	} });
 	const dir = resolve(values.dir ?? join(homedir(), ".config", "pi-dash-server"));
 	const configPath = resolve(values.config ?? join(dir, "config.json"));
@@ -32,6 +33,8 @@ list                       List paired device IDs (no tokens)
 revoke --id DEVICE_ID       Existing streams close within five seconds
 serve                      Run using the configured HTTPS listener; includes the remote
                            hosts in ${hostsPath()} (pi-dash-host add HOST)
+install-service            Write the systemd user unit for this install, enable it and start
+                           it. --replace overwrites a unit that differs
 
 All commands accept --config PATH or --dir DIRECTORY.
 Default directory: ~/.config/pi-dash-server
@@ -54,6 +57,14 @@ certificate; verify its fingerprint on the phone. No host/provider secrets enter
 		execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:3072", "-sha256", "-nodes", "-days", "365", "-keyout", config.key, "-out", config.cert, "-subj", "/CN=pi-dash", "-addext", `subjectAltName=${hosts.map((host) => `${isIP(host) ? "IP" : "DNS"}:${host}`).join(",")}`, "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign", "-addext", "extendedKeyUsage=serverAuth"], { stdio: "ignore" });
 		writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n", { mode: 0o600, flag: "wx" });
 		console.log(`Created ${configPath}\nCertificate SHA-256: ${new X509Certificate(readFileSync(config.cert)).fingerprint256}\nRun pair --name PHONE, then serve. Restrict the listener with your firewall.`);
+		return;
+	}
+	if (action === "install-service") {
+		if (!existsSync(configPath)) throw new Error(`No gateway configuration at ${configPath}; run init first`);
+		// The service starts what this command was started as, with this shell's PATH, so it finds the same node, pi and screen.
+		const args = [...(values.config ? ["--config", configPath] : []), ...(values.dir ? ["--dir", dir] : [])];
+		const unit = { node: process.execPath, server: resolve(process.argv[1]), args, path: process.env.PATH ?? "", agentDir: process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent") };
+		for (const note of installService({ values: unit, replace: values.replace ?? false })) console.log(note);
 		return;
 	}
 	if (action === "list" && !existsSync(configPath)) {

@@ -1,2 +1,4 @@
 #!/usr/bin/env node
-import "../src/hosts/main.ts";
+import { entry } from "./entry.mjs";
+
+await import(entry("hosts/main"));

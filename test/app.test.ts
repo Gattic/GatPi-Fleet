@@ -1595,7 +1595,8 @@ test("y opens the memories of the selected session's project, with dialogs to fi
 	assert.match(page(), /^ FIND +token *$/m);
 	ui.press("/", "\x1b");
 	assert.deepEqual(listed(), ["Pairing tokens"], "Esc leaves the text as it was");
-	ui.press("/", "\x0b", "\r");
+	// Ctrl+U and Ctrl+K empty the field wherever its cursor starts: pi-tui put it before the text up to 1.5 and puts it after since.
+	ui.press("/", "\x15", "\x0b", "\r");
 	assert.equal(listed().length, 3, "an empty text lists every memory");
 
 	ui.press("f");
@@ -1663,7 +1664,7 @@ test("A, E and D add, rewrite and remove a memory through the project's sessions
 	assert.match(form(), /Add a memory · proj[\s\S]*KIND +episodic +semantic +procedural +strategic[\s\S]*TITLE[\s\S]*TEXT[\s\S]*TAGS[\s\S]*FOUNDED +verified +corroborated +inferred +speculative +stale[\s\S]*CONFIDENCE +› 0\.90[\s\S]*Tab next field {2}⏎ next field {2}Ctrl\+S save {2}Esc cancel/);
 	ui.press("\x13");
 	await eventually(() => assert.match(form(), /✖ Give the memory a title/), 2000);
-	ui.press(..."Release rule", "\t", ..."Tag only from main.", "\r", ..."Push the tag last.", "\t", ..."workflow, release", "\t", "\x1b[C", "\t", "\x0b", ..."0.75");
+	ui.press(..."Release rule", "\t", ..."Tag only from main.", "\r", ..."Push the tag last.", "\t", ..."workflow, release", "\t", "\x1b[C", "\t", "\x15", "\x0b", ..."0.75");
 	assert.match(form(), /TITLE +› Release rule[\s\S]*Tag only from main\.[\s\S]*Push the tag last\.[\s\S]*TAGS +› workflow, release[\s\S]*CONFIDENCE +› 0\.75/);
 	ui.press("\x1b[Z", "\x1b[Z", "\x1b[Z", "\x1b[Z", "\x1b[Z", "\x1b[C", "\x1b[C");
 	assert.match(form(), /←→ choose/, "back on the kind, which the arrows change");

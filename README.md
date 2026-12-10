@@ -161,6 +161,17 @@ State lives in the usual places: `~/.local/state`-style paths on Linux, and
 
 ## Install
 
+On a new machine, without root, the [`@gattic/gatpi`](https://www.npmjs.com/package/@gattic/gatpi) npm
+package installs pi, the GatPi harness, pi-dash and the tools they call in one step. It needs only
+Node ≥ 22.19:
+
+```sh
+npx @gattic/gatpi init
+```
+
+The rest of this section installs pi-dash from a checkout, for development or beside a pi you
+already have.
+
 Linux or macOS:
 
 ```sh
@@ -370,10 +381,20 @@ pi-dash also shows and drives the pi sessions of other machines. It reaches them
 host needs nothing that listens on the network, and adding a machine is one command run here:
 
 ```sh
-pi-dash-host add box00 box01 boxhome    # install or update, then list them
+pi-dash-host add box00 box01 boxhome    # install, then list them
+pi-dash-host update                     # bring every listed host to this version
 pi-dash-host list                       # which hosts answer, and which machine each is
 pi-dash-host remove box01              # stop listing it (its install stays)
 ```
+
+`update` reaches every host before it changes any, installs each, then reads each one back over
+a new connection. A host that fails does not stop the others, and the command names it.
+
+When pi-dash was installed as part of the `@gattic/gatpi` npm package, a host is not sent a copy:
+`add` and `update` have the host install that package, at this machine's version, from the npm
+registry (`npx @gattic/gatpi@VERSION init --yes`). That gives the host pi, the harness and
+pi-dash without sudo, and it needs only Node >= 22.19. The rest of this section describes a
+checkout.
 
 A host is an ssh destination, usually a `~/.ssh/config` alias. `add` copies this checkout's
 `package.json`, `bin`, `config` and `src` (the files git tracks or would track; ignored files such
