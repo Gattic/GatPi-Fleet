@@ -701,18 +701,23 @@ git rev-parse --verify feat/plan-9-package
 git remote add origin git@github.com:Gattic/GatPi-Package.git
 ```
 
-Push `861d376` as `main` (and fast-forward local `main` to match):
+Push `861d376` as `main`, then fast-forward local `main` and set its upstream tracking branch
+(pushing a raw SHA does not set upstream tracking with `-u`, so `-u` is omitted):
 
 ```sh
-git push -u origin 861d376ff31687307aac9861934cada751325140:refs/heads/main
-git checkout main && git merge --ff-only 861d376ff31687307aac9861934cada751325140
+git push origin 861d376:refs/heads/main
+git checkout main && git merge --ff-only 861d376
+git branch --set-upstream-to=origin/main main
 ```
 
 Or, if you want to review the branch on GitHub before merging it into `main`:
 
 ```sh
-git push -u origin 861d376ff31687307aac9861934cada751325140:refs/heads/feat/plan-9-package
+git push origin 861d376:refs/heads/feat/plan-9-package
 ```
+
+(If any commits are added during PR review before merging into `main`, tag the resulting `main`
+commit in step 3 rather than `861d376`.)
 
 Confirm remote matches local:
 
@@ -724,15 +729,24 @@ git ls-remote origin refs/heads/main refs/heads/feat/plan-9-package
 
 1. Create the `gattic` organization on npmjs.com (securing the `@gattic` scope and enabling
    provenance attestations).
-2. Create an npm granular publish token with write access to `@gattic`.
+2. Create an npm granular access token with **Read & Write** access scoped to the **`@gattic` org /
+   All packages** (not a single package, since `@gattic/gatpi` does not exist yet on npm) and
+   **Bypass 2FA (automation)** enabled, or `npm publish` in CI will fail with `EOTP`.
 3. In `Gattic/GatPi-Package` → **Settings → Environments**, create the `npm` environment
    (`.github/workflows/release.yml` targets `environment: npm`; optionally require manual reviewer
    approval on it).
 4. Add two secrets to the `npm` environment (or repository secrets) — never commit either value:
-   - `NPM_TOKEN`: the npm publish token for the `@gattic` scope.
+   - `NPM_TOKEN`: the npm granular publish token for the `@gattic` scope.
    - `GATPI_INSTANCE_LIST`: private newline-separated list of our own machine, account and
      deployment names that `scripts/check-tarball.mjs --release --instances ...` must refuse
-     anywhere in the tarball.
+     anywhere in the tarball. Matching is case-insensitive substring matching (`indexOf`) across
+     all ~16,807 text files including bundled `node_modules/`, so keep entries specific (no short
+     generic words) and dry-run locally before tagging:
+
+     ```sh
+     cd .worktrees/GatPi-Package
+     npm run check:tarball -- build/gattic-gatpi-0.1.0.tgz --release --instances /path/to/private-instances.txt
+     ```
 
 ### 3. Tag `v0.1.0` to publish under `next`
 
@@ -749,15 +763,21 @@ git push origin refs/tags/v0.1.0
 ```
 
 After the workflow succeeds:
-- Inspect the published metadata and provenance (`npm view @gattic/gatpi@next`).
-- Rerun the M3 container/VM checks and M4 fleet check against the registry copy
-  (`npx @gattic/gatpi@next init`).
+- Check the `Gate` step log to confirm `Semgrep 1.188.0 ran its secrets rules` (not skipped).
+- Inspect the published metadata, dist-tags and provenance (`npm view @gattic/gatpi@next` and
+  `npm dist-tag ls @gattic/gatpi`).
+- Rerun the M3 container/VM checks and M4 fleet check against the registry copy: either run
+  `npx --yes @gattic/gatpi@next init --yes && gatpi doctor` (and `pi-dash-host add`) directly in a
+  fresh container/VM, or fetch the published tarball (`npm pack @gattic/gatpi@next`) to pass into
+  `test/container/run.mjs` / `test/fleet/run.mjs` alongside a second build.
 
 ### 4. Move `latest`
 
-Only after `@gattic/gatpi@next` passes the registry checks and you approve making it the default:
+Only after `@gattic/gatpi@next` passes the registry checks and you approve making it the default
+(requires a local `npm login` session with publish rights on `@gattic`, plus 2FA/OTP if enabled):
 
 ```sh
+npm login
 npm dist-tag add @gattic/gatpi@0.1.0 latest
 npm dist-tag ls @gattic/gatpi
 ```
@@ -765,3 +785,36 @@ npm dist-tag ls @gattic/gatpi
 Rollback: point `latest` at a known-good version (`npm dist-tag add @gattic/gatpi@<version> latest`)
 and deprecate the bad version (`npm deprecate @gattic/gatpi@0.1.0 "<reason>"`). A published version
 number is never reused.
+
+### 5. Pre-publish review gaps and watch-items (2026-12-10)
+
+Recorded from reviewing §9 against `.github/workflows/release.yml`, `scripts/assemble.mjs` and
+`scripts/check-tarball.mjs` at `861d376`:
+
+1. **`git push` with raw SHA (fixed above):** `-u` does not set upstream tracking when pushing a
+   raw SHA; §9.1 now uses `git push origin 861d376:refs/heads/main` and sets upstream explicitly on
+   local `main`.
+2. **First-publish npm token scope & 2FA (recorded in §9.2):** `NPM_TOKEN` must be scoped to
+   `@gattic` / All packages with Bypass 2FA (automation) enabled; a per-package token cannot be
+   created before the first publish, and a non-bypass token fails in CI with `EOTP`.
+3. **Semgrep `PATH` in `release.yml`:** `release.yml` installs `semgrep==1.188.0` via `pipx
+   install` (into `~/.local/bin`) without explicitly appending `$HOME/.local/bin` to
+   `$GITHUB_PATH`. Standard GitHub-hosted `ubuntu-24.04` runners include `~/.local/bin` on `PATH`,
+   and `--release` fails loudly if `semgrep` is not found; verify in the first CI log.
+4. **`GATPI_INSTANCE_LIST` matching & cosmetic log note:** `check-tarball.mjs` matches every entry
+   case-insensitively across all text files including `node_modules/`, so dry-run locally before
+   tagging. In `scripts/check-tarball.mjs`, an `else` branch also prints `"no instance list
+   given..."` even when `--instances` is passed; this is cosmetic only (all listed terms are still
+   checked and counted in the `PASS` summary).
+5. **Tagging after PR review & `origin/main` ancestry:** `release.yml` verifies `origin/main`
+   ancestry for the three component pins, not for the tagged `GatPi-Package` commit itself. If
+   commits are added in a PR before merging to `main`, tag the merged `main` commit instead of
+   `861d376`.
+6. **Registry rerun interface & local auth:** `test/container/run.mjs` and `test/fleet/run.mjs`
+   accept two local `.tgz` paths rather than a registry dist-tag (see §9.3), and §9.4 requires
+   `npm login` locally before `npm dist-tag add`.
+7. **First-publish `latest` dist-tag behavior on npm:** on a brand-new package with no existing
+   versions, npmjs.org has historically auto-assigned `latest` alongside `next` even when
+   `npm publish --tag next` is used. Check `npm dist-tag ls @gattic/gatpi` immediately after the
+   `v0.1.0` workflow completes (`next` → `latest` staging is guaranteed cleanly on subsequent
+   releases once `latest` already exists).
