@@ -1,13 +1,14 @@
 # Plan 9: one npm package that sets up GatPi, GatPi-Harness and GatPi-Fleet on a new machine
 
-Status: **built and tested in release mode (`@gattic/gatpi@0.1.0`); stopped at the owner's checkpoints (§8.4)**.
-M0 to M5 are done and §6 is recorded in §8.3: every x86_64 cell passes on the release build
-assembled from the merged `main` pins (`GatPi` `340bb003`, `GatPi-Harness` `7da9503`, `GatPi-Fleet`
-`cc96474`); arm64 passes for the builds but fails its time limits under emulation and is not tested
-on hardware; a person installing from the README alone, macOS and the release-mode gate with the
-private instance list are NOT TESTED; provenance is BLOCKED until the first publish. The M1 changes
-are merged into each `main` and the owner approved the `AGENTS.md` text. M6 is not started: it needs
-the GitHub repository, the npm org and the first publish, each an approval checkpoint below.
+Status: **published (`@gattic/gatpi@0.1.0`, `latest` and `next`); M0 to M6 complete (§8.4)**.
+M0 to M6 are done and §6 is recorded in §8.3: `@gattic/gatpi@0.1.0` was assembled and published
+from `Gattic/Gattic-GatPi-Package` (`v0.1.0`, `9a1482a26ce0`, run `48661336196`) with SLSA v1
+provenance, pinning `GatPi` `340bb003`, `GatPi-Harness` `7da9503`, and `GatPi-Fleet` `cc96474`.
+Every x86_64 check, the release-mode gate with `GATPI_INSTANCE_LIST`, provenance/signature
+verification, cross-OS reproducibility (CI `ubuntu-24.04` vs local Fedora 44), and live registry
+install/fleet reruns pass; arm64 passes for the builds but fails its time limits under emulation
+and is not tested on hardware; a person installing from the README alone and macOS remain NOT
+TESTED.
 The owner settled D1, D3, D5, D7 and D9 on 2026-12-09 and asked for the plan to be implemented in
 full; D2, D4, D6 and D8 were not answered and stand as recommended until the owner says otherwise
 (§2). Written on 2026-12-09 against GatPi `146f0d877`, GatPi-Harness `f2f027a` (local
@@ -588,7 +589,7 @@ ahead of `origin/main` have since been pushed.
 | GatPi | `docs/plan-9-package` | `027dcd5`: the README points new machines at the package | README only; no check affected |
 | GatPi-Harness | `feat/plan-9-packageable` | `15c9e4b` H1 to H6, `82cadca` install docs; rebased on `main` `8b8404f` | `npm run check`: all 377 test files pass |
 | GatPi-Fleet | `feat/plan-9-packageable` | `cb2f15c` F1 to F4, `a2eacb7` install docs; rebased on `origin/main` `9665a40` | `tsc`; 412 of 412 unit tests; 55 of 55 e2e tests |
-| GatPi-Package (D2, local only) | `feat/plan-9-package` | 14 commits on `b66532c`, ending `89472f6`: the installer, the assembler and gate, the tests, README and CI | `npm test` 17 of 17; `npm run test:package` 7 of 7 |
+| `Gattic/Gattic-GatPi-Package` (D2) | `main` / tag `v0.1.0` | 15 commits on `b66532c`, ending `9a1482a`: the installer, the assembler and gate, the tests, README and CI | `npm test` 17 of 17 (local & CI); `npm run test:package` 7 of 7; CI release run `48661336196` PASS |
 
 The full harness and Fleet suites ran on the checkouts. On the assembled tree, as installed on
 every test machine, `doctor` loads all 53 harness extensions in a real Pi RPC session with no
@@ -607,9 +608,9 @@ merged `main` commits:
 
 A release build (`node scripts/assemble.mjs`, no `--dev`) requires each pinned commit to be an
 ancestor of that repository's `origin/main`; all three validate, and later commits on `main` (such
-as `GatPi-Harness` `f515d86` or this documentation update on `GatPi-Fleet`) keep the pins valid.
-The packaging repository sits at `GatPi-Fleet/.worktrees/GatPi-Package`, ignored by GatPi-Fleet,
-until `Gattic/GatPi-Package` exists on GitHub.
+as `GatPi-Harness` `f515d86` or documentation updates on `GatPi-Fleet`) keep the pins valid. The
+packaging repository was published on GitHub as `Gattic/Gattic-GatPi-Package` (`main` and tag
+`v0.1.0` at `9a1482a26ce03556a6b94fd1afd98f2315af4d96`).
 
 Found on the way and fixed: uninstall left settings it had added (it now records them); the
 publish gate searched no notices (it now fails on a bundled package the notices omit); the
@@ -621,73 +622,83 @@ names a timeout or exit status, and Semgrep's modules are compiled at install, a
 instead of on its first start); `google-ai-ultra-oauth.json` was added to the credential filenames
 refused by the publish gate (`4698570`); the release-mode gate test was fixed to mark a copy of
 `release.json` as a development build so it proves the refusal against release tarballs too
-(`861d376`); and `scripts/check-tarball.mjs` was fixed to omit the `"no instance list given"` note
-when `--instances` has entries (`89472f6`).
+(`861d376`); `scripts/check-tarball.mjs` was fixed to omit the `"no instance list given"` note
+when `--instances` has entries (`89472f6`); and before tagging `v0.1.0`, `release.json` was
+updated to `https://github.com/Gattic/Gattic-GatPi-Package.git` (so npm provenance matches the
+repository), and `.github/workflows/release.yml` was fixed to publish `./build/gattic-gatpi-*.tgz`
+(without `./`, `npm publish` treated `build/...` as a GitHub repo shorthand) and append
+`$HOME/.local/bin` to `$GITHUB_PATH` after installing Semgrep (`9a1482a`).
 Found and not changed: Fleet's `test/launch.test.ts` "a detached launch whose project disappears"
 failed once on cleanup (`ENOTEMPTY`) under heavy load and passed eight of eight times alone;
 the branch does not touch launch code.
 
 ### 8.3 Acceptance (§6)
 
-Rerun on the release build `@gattic/gatpi@0.1.0` (updating to `0.1.1-dev.ad25b2266ff5`), assembled
-in release mode from the new `main` pins (`GatPi` `340bb003cf81`, `GatPi-Harness` `7da950312638`,
-`GatPi-Fleet` `cc96474defa3`) and `GatPi-Package` `861d376` (27.7 MB, 16,833 files; follow-up
-commit `89472f6` changes only `scripts/check-tarball.mjs` and `test/package/gate.test.mjs`, neither
-of which ships in the tarball, and passes `npm test` 17/17 and `npm run test:package` 7/7). Under
-`strace`, the built Pi makes zero unprompted `AF_INET` connections in 20 s both without and with a
-stand-in `google-ai-ultra-oauth.json`.
+Tested on the release build `@gattic/gatpi@0.1.0` (updating to `0.1.1-dev.ad25b2266ff5`), assembled
+in release mode from the merged `main` pins (`GatPi` `340bb003cf81`, `GatPi-Harness` `7da950312638`,
+`GatPi-Fleet` `cc96474defa3`), and re-verified against the published npm registry copy built by
+GitHub Actions run `48661336196` from `Gattic/Gattic-GatPi-Package` `v0.1.0` (`9a1482a26ce0`,
+`27.7 MB`, `16,833` files, `sha256 ffa352079910935643b10f7cb6a5853ecce09525ce2d0271bc7fa99d133e486e`,
+`shasum 685b906449720c00f7ffa3c80228e56b03d2165b`). Under `strace`, the built Pi makes zero
+unprompted `AF_INET` connections in 20 s both without and with a stand-in
+`google-ai-ultra-oauth.json`.
 
 | Outcome | Check | Result | Evidence |
 |---|---|---|---|
-| O1 | Containers: Debian 12, Ubuntu 24.04, Fedora 43, usual and bare, x86_64 | PASS | 6 of 6 machines on `0.1.0`, 51 checks each: `init` exits 0, `doctor` passes every required check (`pi 1.8.0 (340bb003c)`, 53 extensions `(7da950312)`), a second `init` changes nothing, update, rollback, uninstall. Rootless containers; the user has no `sudo` binary |
+| O1 | Containers: Debian 12, Ubuntu 24.04, Fedora 43, usual and bare, x86_64 | PASS | 6 of 6 machines on local `0.1.0`, 51 checks each; plus 3 of 3 (`debian12-bare`, `ubuntu2404-usual`, `fedora43-bare`, 51 checks each) on the downloaded registry tarball, plus live `npx --yes @gattic/gatpi@next init --yes` straight from `registry.npmjs.org` on bare Debian 12 (0 required doctor failures, `pi 1.8.0 (340bb003c)`, 53 extensions `(7da950312)`, 153 skills, clean uninstall). Rootless containers; no `sudo` binary |
 | O1 | The same distributions on their own cloud images, x86_64 | PASS | 3 of 3 VMs (KVM) on `0.1.0`, the container scenario plus S5's checks, as a user with no administrator rights: Ubuntu 24.04 and Debian 12 63 of 63, Fedora 43 62 of 62 |
 | O1 | The same, arm64, emulated | FAIL | Time limits under TCG emulation, not a missing or broken build. On `0.1.0`, Ubuntu 24.04 arm64 passed 60 of 64 (`pi 1.8.0 (340bb003c)`, `semgrep 1.188.0`, update/rollback under a running session, uninstall, containment, lingering and the gateway service all ran and passed; the 4 failures were `init`'s second doctor timing out 8 of 53 extensions at 90 s — all 53 passed right after — and `/semgrep-doctor`'s 3 s version check limit). Debian 12 and Fedora 43 arm64 were not rerun on `0.1.0` after confirming the builds on the earlier development build (Debian 59 of 64; Fedora second `init` passed all required checks) |
 | O1 | A person who has not read this plan installs from the README alone | NOT TESTED | Needs that person |
 | O1 | arm64 hardware | NOT TESTED | None here. It is the remaining check for D3's arm64: the container scenario on one arm64 machine |
 | O1 | macOS (Pi and the harness, D3) | NOT TESTED | No Mac here. The tool pins have darwin builds; pixi's system tools are Linux only, so a Mac uses its own git and ssh |
-| O2 | Stand-ins for sudo, su, doas and pkexec record no call; search of what ships | PASS | Every container and fleet machine; the VMs' user has no administrator rights at all; the unit test "nothing the installer ships asks for root" |
-| O2 | A bare machine ends with every required tool | PASS | `doctor` on the bare images: git, screen, ssh, openssl from the private environment |
-| O3 | The gate; planted key, name, trace, state files and an unnamed package each fail it | PASS | `check-tarball.mjs` PASS on `0.1.0` (3,777 of our files scanned, 0 findings); `npm run test:package` 7 of 7 (including `google-ai-ultra-oauth.json`) |
-| O3 | The file list against its snapshot | PASS | 16,833 files (957 reviewed snapshot entries); unchanged by the new `main` pins |
-| O3 | The home directory after `init` | PASS | No `auth.json`, sessions, `hosts.json`, gateway, queue or Hermes directory, no stored setting, no Pi device id |
-| O3 | The gate in release mode, with our instance list | NOT TESTED | Without `--instances`/`GATPI_INSTANCE_LIST`, `--release` fails only on the missing list; release CI runs it with the private instance list (M6) |
+| O2 | Stand-ins for sudo, su, doas and pkexec record no call; search of what ships | PASS | Every container, live registry install and fleet machine; the VMs' user has no administrator rights at all; the unit test "nothing the installer ships asks for root" |
+| O2 | A bare machine ends with every required tool | PASS | `doctor` on the bare images (including live registry install): git, screen, ssh, openssl from the private environment |
+| O3 | The gate; planted key, name, trace, state files and an unnamed package each fail it | PASS | `check-tarball.mjs` PASS on local and downloaded registry `0.1.0` (3,777 of our files scanned, 0 findings); `npm run test:package` 7 of 7 (including `google-ai-ultra-oauth.json`) |
+| O3 | The file list against its snapshot | PASS | 16,833 files (957 reviewed snapshot entries); matched in both local and CI release builds |
+| O3 | The home directory after `init` | PASS | No `auth.json`, sessions, `hosts.json`, gateway, queue or Hermes directory, no stored setting, no Pi device id (verified on both local and live registry installs) |
+| O3 | The gate in release mode, with our instance list | PASS | GitHub Actions run `48661336196` (job `149562741968`): `Semgrep 1.188.0` + private `GATPI_INSTANCE_LIST` in `--release` mode passed with 0 findings |
 | O4 | Tools against `tools.lock.json`; `/codegraph-doctor` and `/semgrep-doctor` with no login | PASS | Every container: rg, fd, CodeGraph and Semgrep resolve to this install's pinned copies; both harness doctors, run through Pi with no login, find them, and Semgrep reports the pinned 1.188.0, ready to scan |
 | O4 | `doctor --live` with a test Jev key and with none | PASS | A local stand-in for TypeSafe: with no key nothing is sent; with a key and no `--live` nothing is sent; with `--live` exactly one request, with the key |
 | O5 | Fresh machines are distinct, and none is ours | PASS | Fleet: h1's gateway certificate differs from the controller's, and neither is this machine's. No machine has a Pi device id before a login (Pi makes one at the first OAuth login); the gate refuses a tarball holding the assembling machine's device id |
-| O6 | M4: three machines from a local registry | PASS | 35 of 35 on `0.1.0`: `pi-dash-host add h1 h2` (h2 bare, Node only under `~/.nvm`) brings both online at `0.1.0`; `gatpi update` and `pi-dash-host update` leave all three on `0.1.1-dev.ad25b2266ff5`; an unreachable host fails the update; no host has a login or any trace of the controller's |
+| O6 | M4: three machines from a local registry | PASS | 35 of 35 on both local and downloaded registry `0.1.0`: `pi-dash-host add h1 h2` (h2 bare, Node only under `~/.nvm`) brings both online at `0.1.0`; `gatpi update` and `pi-dash-host update` leave all three on `0.1.1-dev.ad25b2266ff5`; an unreachable host fails the update; no host has a login or any trace of the controller's |
 | O6 | The gateway as a user service | PASS | S5 |
 | O7 | An update whose checks fail | PASS | Every container: an update to a build whose `pi` cannot start exits non-zero, says the version in use stays, and `current` is unchanged |
 | O7 | `rollback`; `uninstall`; a pi session open across an update and a rollback | PASS | Every container: a session started before the update and before the rollback still answers, runs a harness command and lists its commands, with no extension error; rollback returns to `0.1.0`; uninstall removes the install and launchers and keeps sessions, settings and stored keys |
 | O8 | `doctor --json` complete, with a tool removed, with no key, with another `pi` ahead on `PATH` | PASS | Every container: each is reported with its next action; a removed tool fails `doctor` and `init` repairs it |
-| O9 | Assemble again; compare every file | PASS | `scripts/reproduce.mjs` in release mode on `0.1.0`: two assemblies agree on all 16,841 entries (`sha256 4632b14f…`) |
+| O9 | Assemble again; compare every file | PASS | `scripts/reproduce.mjs` in release mode agrees across all 16,841 entries locally, and the published GitHub Actions `ubuntu-24.04` tarball matches the local Fedora 44 release tarball **byte-for-byte** (`sha256 ffa35207…`, 0 diff across 16,833 files) |
 | O9 | Notices list every bundled package | PASS | The gate checks all 122 package manifests against `THIRD-PARTY-NOTICES.md` |
-| O9 | Provenance on the registry entry | BLOCKED | Nothing is published (M6 checkpoint) |
+| O9 | Provenance on the registry entry | PASS | Registry attestation endpoint returns `publish/v0.1` + `slsa.dev/provenance/v1` bound to `Gattic/Gattic-GatPi-Package/.github/workflows/release.yml` @ `refs/tags/v0.1.0`, commit `9a1482a26ce0`, run `48661336196`; `npm audit signatures` verified 123 registry signatures and 38 attestations |
 
 Outside §6: `init --with hermes` installs Hermes v0.21.5 at the pinned commit as an ordinary user
 when a C++ compiler is present; the one step that asked for root was refused and skipped, and
 Hermes's browser tools lack their system libraries. Without a compiler Hermes's installer asks for
 root, is refused, and stops; `init` still succeeds. The README says both.
 
-### 8.4 Where this stops
+### 8.4 Publish closeout (M6)
 
-Each of these waited, or waits, for the owner (see §9 for the exact commands):
+All five owner checkpoints are complete as of 2026-12-10:
 
-1. Done on 2026-12-10: the branches are merged into each `main`.
-2. Create `Gattic/GatPi-Package` and push `feat/plan-9-package` (`89472f6`) as its `main`; create
-   the npm org `gattic`; add the `NPM_TOKEN` and `GATPI_INSTANCE_LIST` secrets.
-3. Done on 2026-12-10: the `AGENTS.md` template text is approved (D7).
-4. Tag `v0.1.0`: CI assembles, gates and publishes under `next`. Then rerun M3 and M4 against
-   `npx @gattic/gatpi@next init`.
-5. Move `latest`.
+1. Done: the source branches were merged into each `main` (`GatPi` `340bb003cf81`, `GatPi-Harness`
+   `7da950312638`, `GatPi-Fleet` `cc96474defa3`) and pinned in `release.json`.
+2. Done: `Gattic/Gattic-GatPi-Package` created and `main` pushed at `9a1482a26ce0`; npm org
+   `gattic` created; `NPM_TOKEN` (granular, Bypass 2FA) and `GATPI_INSTANCE_LIST` configured as
+   environment secrets in the `npm` GitHub Actions environment.
+3. Done: `templates/AGENTS.md` approved (D7).
+4. Done: tag `v0.1.0` (`9a1482a26ce0`) triggered CI run `48661336196` (all steps green); npm
+   staged publishing cleared at `2026-12-10T22:30:55Z`; live registry install, provenance,
+   cross-OS reproducibility, M3 container and M4 fleet checks all passed.
+5. Done: npm assigned `latest: 0.1.0` and `next: 0.1.0` when `0.1.0` cleared staged publishing,
+   and the owner approved leaving `latest` at `0.1.0`.
 
-The cells marked NOT TESTED above stay open until someone runs them.
+The cells marked NOT TESTED above (README-only stranger install, arm64 hardware, macOS) remain
+open as recorded.
 
-## 9. Publish checkpoints
+## 9. Publish checkpoints (historical record for `v0.1.0` & future releases)
 
-Every step below is an explicit owner action (external side effects, credentials, or irreversible
-registry state). Run the git commands from a `GatPi-Fleet` checkout that contains the local
-packaging repository at `.worktrees/GatPi-Package` (branch `feat/plan-9-package`, commit
-`89472f6e020fdb50b7c9b014bdd0378c42669d30`).
+All steps below were completed for `v0.1.0` on 2026-12-10 using `Gattic/Gattic-GatPi-Package` at
+commit `9a1482a26ce03556a6b94fd1afd98f2315af4d96` (CI run `48661336196`). Kept as the runbook for
+subsequent releases (bump `release.json` pins and version, update `files.snapshot.txt` if needed,
+push `main`, tag `vX.Y.Z`, verify `@next`, then move `latest`).
 
 ### 1. Create `Gattic/GatPi-Package` and push `89472f6`
 
@@ -800,24 +811,25 @@ Recorded from reviewing §9 against `.github/workflows/release.yml`, `scripts/as
 2. **First-publish npm token scope & 2FA (recorded in §9.2):** `NPM_TOKEN` must be scoped to
    `@gattic` / All packages with Bypass 2FA (automation) enabled; a per-package token cannot be
    created before the first publish, and a non-bypass token fails in CI with `EOTP`.
-3. **Semgrep `PATH` in `release.yml`:** `release.yml` installs `semgrep==1.188.0` via `pipx
-   install` (into `~/.local/bin`) without explicitly appending `$HOME/.local/bin` to
-   `$GITHUB_PATH`. Standard GitHub-hosted `ubuntu-24.04` runners include `~/.local/bin` on `PATH`,
-   and `--release` fails loudly if `semgrep` is not found; verify in the first CI log.
+3. **Semgrep `PATH` in `release.yml` (fixed in `9a1482a`):** `release.yml` now appends
+   `$HOME/.local/bin` to `$GITHUB_PATH` after `pipx install semgrep==1.188.0`; verified in CI run
+   `48661336196`.
 4. **`GATPI_INSTANCE_LIST` matching & cosmetic log note (note fixed in `89472f6`):**
    `check-tarball.mjs` matches every entry case-insensitively across all text files including
    `node_modules/`, so dry-run locally before tagging. The cosmetic quirk where
    `scripts/check-tarball.mjs` printed `"no instance list given..."` even when `--instances` was
    non-empty is fixed in `89472f6` and covered by `test/package/gate.test.mjs`.
 5. **Tagging after PR review & `origin/main` ancestry:** `release.yml` verifies `origin/main`
-   ancestry for the three component pins, not for the tagged `GatPi-Package` commit itself. If
-   commits are added in a PR before merging to `main`, tag the merged `main` commit instead of
-   `89472f6`.
+   ancestry for the three component pins, not for the tagged packaging commit itself. If commits
+   are added in a PR before merging to `main`, tag the merged `main` commit.
 6. **Registry rerun interface & local auth:** `test/container/run.mjs` and `test/fleet/run.mjs`
    accept two local `.tgz` paths rather than a registry dist-tag (see §9.3), and §9.4 requires
    `npm login` locally before `npm dist-tag add`.
-7. **First-publish `latest` dist-tag behavior on npm:** on a brand-new package with no existing
-   versions, npmjs.org has historically auto-assigned `latest` alongside `next` even when
-   `npm publish --tag next` is used. Check `npm dist-tag ls @gattic/gatpi` immediately after the
-   `v0.1.0` workflow completes (`next` → `latest` staging is guaranteed cleanly on subsequent
-   releases once `latest` already exists).
+7. **First-publish `latest` dist-tag behavior on npm (confirmed on `v0.1.0`):** on a brand-new
+   package, npm created holding stub `0.0.0-stage` during staged-publishing review and then
+   automatically assigned both `latest: 0.1.0` and `next: 0.1.0` when `0.1.0` cleared review at
+   `2026-12-10T22:30:55Z`. Subsequent releases will stage under `next` without moving `latest`
+   until promoted by hand.
+8. **`npm publish` local tarball prefix (fixed in `9a1482a`):** `npm publish build/...` without a
+   leading `./` is parsed by npm as a GitHub repo shorthand; `release.yml` now uses
+   `./build/gattic-gatpi-*.tgz`.
