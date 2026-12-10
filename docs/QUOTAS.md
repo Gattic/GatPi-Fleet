@@ -18,6 +18,9 @@ returned windows; a missing five-hour window is not added.
 Google Antigravity quotas are disabled: its Code Assist login resolves to a free-tier project whose
 reading (100% left) disagrees with the IDE, and the Pi login exposes no quota at all. Neither
 `google-antigravity` nor `google-antigravity-acp` is polled or listed.
+The Google AI Ultra plan (`google-ai-ultra`) has no usage endpoint yet (Google says a meter is
+coming), so its monthly allowance is not polled or shown. When the allowance runs out, multi-login's
+cooldown for that login appears instead.
 Android receives the same sanitized readings through the gateway and advances countdowns from
 host time using elapsed time, not the phone's potentially different wall clock. The report and
 its monotonic receipt-time anchor are retained together across Activity recreation, so rotation
