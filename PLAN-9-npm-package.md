@@ -1,12 +1,13 @@
 # Plan 9: one npm package that sets up GatPi, GatPi-Harness and GatPi-Fleet on a new machine
 
-Status: **built and tested on development builds; stopped at the owner's checkpoints (§8.4)**.
-M0 to M5 are done and §6 is recorded in §8.3: every x86_64 cell passes; arm64 passes for the builds
-but fails its time limits under emulation and is not tested on hardware; a person installing from
-the README alone, macOS and the release-mode gate are NOT TESTED; provenance is BLOCKED until the
-first publish. The M1 changes are merged into each `main` and the owner approved the `AGENTS.md`
-text. M6 is not started: it needs the GitHub repository, the npm org and the first publish, each
-an approval checkpoint below.
+Status: **built and tested in release mode (`@gattic/gatpi@0.1.0`); stopped at the owner's checkpoints (§8.4)**.
+M0 to M5 are done and §6 is recorded in §8.3: every x86_64 cell passes on the release build
+assembled from the merged `main` pins (`GatPi` `340bb003`, `GatPi-Harness` `7da9503`, `GatPi-Fleet`
+`cc96474`); arm64 passes for the builds but fails its time limits under emulation and is not tested
+on hardware; a person installing from the README alone, macOS and the release-mode gate with the
+private instance list are NOT TESTED; provenance is BLOCKED until the first publish. The M1 changes
+are merged into each `main` and the owner approved the `AGENTS.md` text. M6 is not started: it needs
+the GitHub repository, the npm org and the first publish, each an approval checkpoint below.
 The owner settled D1, D3, D5, D7 and D9 on 2026-12-09 and asked for the plan to be implemented in
 full; D2, D4, D6 and D8 were not answered and stand as recommended until the owner says otherwise
 (§2). Written on 2026-12-09 against GatPi `146f0d877`, GatPi-Harness `f2f027a` (local
@@ -587,7 +588,7 @@ ahead of `origin/main` have since been pushed.
 | GatPi | `docs/plan-9-package` | `027dcd5`: the README points new machines at the package | README only; no check affected |
 | GatPi-Harness | `feat/plan-9-packageable` | `15c9e4b` H1 to H6, `82cadca` install docs; rebased on `main` `8b8404f` | `npm run check`: all 377 test files pass |
 | GatPi-Fleet | `feat/plan-9-packageable` | `cb2f15c` F1 to F4, `a2eacb7` install docs; rebased on `origin/main` `9665a40` | `tsc`; 412 of 412 unit tests; 55 of 55 e2e tests |
-| GatPi-Package (D2, local only) | `feat/plan-9-package` | 11 commits on `b66532c`: the installer, the assembler and gate, the tests, README and CI | `npm test` 17 of 17; `npm run test:package` 7 of 7 |
+| GatPi-Package (D2, local only) | `feat/plan-9-package` | 13 commits on `b66532c`, ending `861d376`: the installer, the assembler and gate, the tests, README and CI | `npm test` 17 of 17; `npm run test:package` 7 of 7 |
 
 The full harness and Fleet suites ran on the checkouts. On the assembled tree, as installed on
 every test machine, `doctor` loads all 53 harness extensions in a real Pi RPC session with no
@@ -595,16 +596,20 @@ extension error, loads the pi-dash bridge and finds 153 of 153 Agent Skills, and
 commands from the package.
 
 On the owner's approval of 2026-12-10, the three source branches were pushed to their repositories
-under the names above, then merged into each `main` with a merge commit, without rebasing. By
-then each `main` had moved on (GatPi and GatPi-Harness gained the Google AI Ultra provider, GatPi
-as Pi 1.9.0); each merge was checked with that repository's own checks before it was pushed. The
-pins in `release.json` are still the branch heads, so a release from them carries Pi 1.8.0 and
-none of those later changes. Moving a pin to a later commit means assembling and running §6 again.
-`release.json` pins the three branch heads. A release needs each pinned commit to be an ancestor
-of that repository's `origin/main`, so merging a branch, by fast-forward or by a merge commit,
-keeps its pin valid; a rebase would need the pin updated. The packaging repository sits
-at `GatPi-Fleet/.worktrees/GatPi-Package`, ignored by GatPi-Fleet, until `Gattic/GatPi-Package`
-exists.
+under the names above, then merged into each `main` with merge commits (`GatPi` `340bb003cf81`,
+`GatPi-Harness` `7da950312638`, `GatPi-Fleet` `cc96474defa3`), each passing its own checks before
+push. At the owner's direction, `release.json` was then updated (`4698570`) to pin those three
+merged `main` commits:
+- `GatPi` `340bb003cf81` (includes the Google AI Ultra provider ported from upstream Pi 1.9.0 with
+  a machine-supplied OAuth client; package manifests remain `1.8.0`),
+- `GatPi-Harness` `7da950312638`,
+- `GatPi-Fleet` `cc96474defa3`.
+
+A release build (`node scripts/assemble.mjs`, no `--dev`) requires each pinned commit to be an
+ancestor of that repository's `origin/main`; all three validate, and later commits on `main` (such
+as `GatPi-Harness` `f515d86` or this documentation update on `GatPi-Fleet`) keep the pins valid.
+The packaging repository sits at `GatPi-Fleet/.worktrees/GatPi-Package`, ignored by GatPi-Fleet,
+until `Gattic/GatPi-Package` exists on GitHub.
 
 Found on the way and fixed: uninstall left settings it had added (it now records them); the
 publish gate searched no notices (it now fails on a bundled package the notices omit); the
@@ -613,46 +618,45 @@ runs on one host shared a forwarded port and drove the same machine (each machin
 port and is recognised by a hostname of its own run); on emulated arm64, Semgrep's first start ran
 past `doctor`'s 60 s limit and the report read "expected 1.188.0, got: 1.188.0" (the report now
 names a timeout or exit status, and Semgrep's modules are compiled at install, as pip would,
-instead of on its first start).
+instead of on its first start); `google-ai-ultra-oauth.json` was added to the credential filenames
+refused by the publish gate (`4698570`); and the release-mode gate test was fixed to mark a copy of
+`release.json` as a development build so it proves the refusal against release tarballs too
+(`861d376`).
 Found and not changed: Fleet's `test/launch.test.ts` "a detached launch whose project disappears"
 failed once on cleanup (`ENOTEMPTY`) under heavy load and passed eight of eight times alone;
 the branch does not touch launch code.
 
 ### 8.3 Acceptance (§6)
 
-Each run installs one development build and updates to a second (`0.1.0-dev.X` to `0.1.1-dev.X`),
-assembled with `--dev` from the commits in §8.2. On `95b71885d17a`, file for file the final
-build `2882a3ba0d05` except for its version and commit fields: the gate, the fleet, and the
-Debian 12 bare and Fedora 43 usual containers. On `279a729dafd4`, which lacks
-only Fleet's rebase onto two new `main` commits (slash commands, Android): all six containers.
-On `9810cee583a8`, which also lacks the two fixes the arm64 runs found (§8.2: the wording of a
-failed tool check, and Semgrep compiled at install) and a README edit: the x86_64 VMs and the
-reproducibility check. A release build
-is assembled from the same commits on `origin/main`.
+Rerun on the release build `@gattic/gatpi@0.1.0` (updating to `0.1.1-dev.ad25b2266ff5`), assembled
+in release mode from the new `main` pins (`GatPi` `340bb003cf81`, `GatPi-Harness` `7da950312638`,
+`GatPi-Fleet` `cc96474defa3`) and `GatPi-Package` `861d376` (27.7 MB, 16,833 files). Under `strace`,
+the built Pi makes zero unprompted `AF_INET` connections in 20 s both without and with a stand-in
+`google-ai-ultra-oauth.json`.
 
 | Outcome | Check | Result | Evidence |
 |---|---|---|---|
-| O1 | Containers: Debian 12, Ubuntu 24.04, Fedora 43, usual and bare, x86_64 | PASS | 6 of 6 machines, 51 checks each: `init` exits 0, `doctor` passes every required check, `pi` is the fork's version, a second `init` changes nothing, update, rollback, uninstall. Rootless containers; the user has no `sudo` binary |
-| O1 | The same distributions on their own cloud images, x86_64 | PASS | 3 of 3 VMs (KVM), the container scenario plus S5's checks, as a user with no administrator rights: Ubuntu 24.04 and Debian 12 63 of 63, Fedora 43 62 of 62 |
-| O1 | The same, arm64, emulated | FAIL | Time limits under emulation, not a missing or broken build. Debian 12 arm64: 59 of 64; install, failing update, update, rollback, uninstall and the gateway service pass. The five failures are time limits: the harness's own Semgrep doctor allows `--version` 3 s, and the test's TypeSafe stand-in ended itself after 120 s (fixed since). Ubuntu 24.04 and Fedora 43 arm64: the first `init` stopped when `doctor` ran past its limits (above), so the scenario's later steps had nothing to run on; on the same machines a second `init` passed every required check and the gateway, lingering and containment results match x86_64 |
+| O1 | Containers: Debian 12, Ubuntu 24.04, Fedora 43, usual and bare, x86_64 | PASS | 6 of 6 machines on `0.1.0`, 51 checks each: `init` exits 0, `doctor` passes every required check (`pi 1.8.0 (340bb003c)`, 53 extensions `(7da950312)`), a second `init` changes nothing, update, rollback, uninstall. Rootless containers; the user has no `sudo` binary |
+| O1 | The same distributions on their own cloud images, x86_64 | PASS | 3 of 3 VMs (KVM) on `0.1.0`, the container scenario plus S5's checks, as a user with no administrator rights: Ubuntu 24.04 and Debian 12 63 of 63, Fedora 43 62 of 62 |
+| O1 | The same, arm64, emulated | FAIL | Time limits under TCG emulation, not a missing or broken build. On `0.1.0`, Ubuntu 24.04 arm64 passed 60 of 64 (`pi 1.8.0 (340bb003c)`, `semgrep 1.188.0`, update/rollback under a running session, uninstall, containment, lingering and the gateway service all ran and passed; the 4 failures were `init`'s second doctor timing out 8 of 53 extensions at 90 s — all 53 passed right after — and `/semgrep-doctor`'s 3 s version check limit). Debian 12 and Fedora 43 arm64 were not rerun on `0.1.0` after confirming the builds on the earlier development build (Debian 59 of 64; Fedora second `init` passed all required checks) |
 | O1 | A person who has not read this plan installs from the README alone | NOT TESTED | Needs that person |
 | O1 | arm64 hardware | NOT TESTED | None here. It is the remaining check for D3's arm64: the container scenario on one arm64 machine |
 | O1 | macOS (Pi and the harness, D3) | NOT TESTED | No Mac here. The tool pins have darwin builds; pixi's system tools are Linux only, so a Mac uses its own git and ssh |
 | O2 | Stand-ins for sudo, su, doas and pkexec record no call; search of what ships | PASS | Every container and fleet machine; the VMs' user has no administrator rights at all; the unit test "nothing the installer ships asks for root" |
 | O2 | A bare machine ends with every required tool | PASS | `doctor` on the bare images: git, screen, ssh, openssl from the private environment |
-| O3 | The gate; planted key, name, trace, state files and an unnamed package each fail it | PASS | `npm run test:package` 7 of 7 |
-| O3 | The file list against its snapshot | PASS | 16,806 entries; unchanged by the harness rebase |
+| O3 | The gate; planted key, name, trace, state files and an unnamed package each fail it | PASS | `check-tarball.mjs` PASS on `0.1.0` (3,777 of our files scanned, 0 findings); `npm run test:package` 7 of 7 (including `google-ai-ultra-oauth.json`) |
+| O3 | The file list against its snapshot | PASS | 16,833 files (957 reviewed snapshot entries); unchanged by the new `main` pins |
 | O3 | The home directory after `init` | PASS | No `auth.json`, sessions, `hosts.json`, gateway, queue or Hermes directory, no stored setting, no Pi device id |
-| O3 | The gate in release mode, with our instance list | NOT TESTED | Needs commits on `origin/main` and the private instance list; release CI runs it (M6) |
+| O3 | The gate in release mode, with our instance list | NOT TESTED | Without `--instances`/`GATPI_INSTANCE_LIST`, `--release` fails only on the missing list; release CI runs it with the private instance list (M6) |
 | O4 | Tools against `tools.lock.json`; `/codegraph-doctor` and `/semgrep-doctor` with no login | PASS | Every container: rg, fd, CodeGraph and Semgrep resolve to this install's pinned copies; both harness doctors, run through Pi with no login, find them, and Semgrep reports the pinned 1.188.0, ready to scan |
 | O4 | `doctor --live` with a test Jev key and with none | PASS | A local stand-in for TypeSafe: with no key nothing is sent; with a key and no `--live` nothing is sent; with `--live` exactly one request, with the key |
 | O5 | Fresh machines are distinct, and none is ours | PASS | Fleet: h1's gateway certificate differs from the controller's, and neither is this machine's. No machine has a Pi device id before a login (Pi makes one at the first OAuth login); the gate refuses a tarball holding the assembling machine's device id |
-| O6 | M4: three machines from a local registry | PASS | 35 of 35: `pi-dash-host add h1 h2` (h2 bare, Node only under `~/.nvm`) brings both online at the controller's version; `gatpi update` and `pi-dash-host update` leave all three on the second version; an unreachable host fails the update; no host has a login or any trace of the controller's |
+| O6 | M4: three machines from a local registry | PASS | 35 of 35 on `0.1.0`: `pi-dash-host add h1 h2` (h2 bare, Node only under `~/.nvm`) brings both online at `0.1.0`; `gatpi update` and `pi-dash-host update` leave all three on `0.1.1-dev.ad25b2266ff5`; an unreachable host fails the update; no host has a login or any trace of the controller's |
 | O6 | The gateway as a user service | PASS | S5 |
 | O7 | An update whose checks fail | PASS | Every container: an update to a build whose `pi` cannot start exits non-zero, says the version in use stays, and `current` is unchanged |
-| O7 | `rollback`; `uninstall`; a pi session open across an update and a rollback | PASS | Every container: a session started before the update and before the rollback still answers, runs a harness command and lists its commands, with no extension error; rollback returns to the first version; uninstall removes the install and launchers and keeps sessions, settings and stored keys |
+| O7 | `rollback`; `uninstall`; a pi session open across an update and a rollback | PASS | Every container: a session started before the update and before the rollback still answers, runs a harness command and lists its commands, with no extension error; rollback returns to `0.1.0`; uninstall removes the install and launchers and keeps sessions, settings and stored keys |
 | O8 | `doctor --json` complete, with a tool removed, with no key, with another `pi` ahead on `PATH` | PASS | Every container: each is reported with its next action; a removed tool fails `doctor` and `init` repairs it |
-| O9 | Assemble again; compare every file | PASS | `scripts/reproduce.mjs`: two assemblies agree on all 16,814 entries. They were made after a README edit, so they differ from the tested build only in `README.md` and the version fields |
+| O9 | Assemble again; compare every file | PASS | `scripts/reproduce.mjs` in release mode on `0.1.0`: two assemblies agree on all 16,841 entries (`sha256 4632b14f…`) |
 | O9 | Notices list every bundled package | PASS | The gate checks all 122 package manifests against `THIRD-PARTY-NOTICES.md` |
 | O9 | Provenance on the registry entry | BLOCKED | Nothing is published (M6 checkpoint) |
 
