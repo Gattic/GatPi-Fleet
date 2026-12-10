@@ -27,8 +27,23 @@ class SlashCommandsTest {
         assertEquals(listOf(commands[3]), slashSuggestions(commands, "/skill:character"))
     }
 
-    @Test fun prefixMatchesComeBeforeContainsMatches() {
-        // "commit" starts with "co" (skill:commit) and "compact" contains it later in its name? No: compact starts with "co".
+    @Test fun similarNamesMatchWhenTheirLettersAppearInOrder() {
+        assertEquals(listOf(commands[3]), slashSuggestions(commands, "/garmentfit"))
+        assertEquals(listOf(commands[3]), slashSuggestions(commands, "/chargarm"))
+        assertEquals(emptyList<SlashCommand>(), slashSuggestions(commands, "/fitgarment"))
+    }
+
+    @Test fun closerMatchesComeFirst() {
+        val media = listOf(
+            SlashCommand("skill:model-editing-api", null, null, "skill"),
+            SlashCommand("skill:generative-media-runtime", null, null, "skill"),
+            SlashCommand("media", null, null, "extension"),
+        )
+        assertEquals(listOf(media[2], media[1], media[0]), slashSuggestions(media, "/media"))
+        assertEquals(listOf(media[1]), slashSuggestions(media, "/genmedia"))
+    }
+
+    @Test fun equallyCloseMatchesKeepThePublishedOrder() {
         assertEquals(listOf(commands[1], commands[4]), slashSuggestions(commands, "/co"))
     }
 

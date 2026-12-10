@@ -490,6 +490,9 @@ The Chat tab's prompt field accepts slash commands: type `/` for the session's
 skills (`/skill:name`), prompt templates, extension commands and the built-ins
 pi-dash can run remotely (`model`, `thinking`, `compact`, `new`, `reload`,
 `name`, `quit`), then tap a suggestion to put it at the start of the draft.
+Suggestions match fuzzily, like desktop pi's command menu: the typed letters must
+appear in the name in order but need not be adjacent, so `/genmedia` finds
+`/skill:generative-media-runtime`, and the closest matches are listed first.
 Commands that need desktop pi's interactive UI, such as `/settings` or `/tree`,
 are refused with a reason rather than sent to the model. Interactive extension
 dialogs and terminal attachment remain
