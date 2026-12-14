@@ -1073,6 +1073,14 @@ export class App implements Component {
 				actions: [newProject],
 				cursor: items.length ? 1 : 0,
 				extraItem: (filter) => (host === undefined ? localDirectoryItem(filter, items) : remoteDirectoryItem(host, filter, items)),
+				// A project's history is the other way into it: resume one of its saved conversations.
+				onOpen: (item) => {
+					const project = projects.find((candidate) => candidate.cwd === item.value);
+					if (!project) return;
+					if (!project.sessions) return this.notify(`No saved conversations in ${this.projectPath(host, project.cwd)}`);
+					this.resumeSession(host, project.cwd);
+				},
+				openLabel: "history",
 				onSelect: (item) => {
 					if (item === newProject) return this.browseFolders(host, "~");
 					this.closeOverlay();
@@ -1204,21 +1212,26 @@ export class App implements Component {
 	private pickSession(row: SessionRow): void {
 		const cwd = rowCwd(row);
 		if (!cwd) return this.notify("Unknown project directory", true);
-		if (row.host === undefined) return this.showSessions(row, cwd, listSessions(this.services.sessionRoot, cwd, this.services.usage));
-		const host = row.host;
+		this.resumeSession(row.host, cwd, row.exitedAt !== undefined ? row : undefined);
+	}
+
+	/** `cwd`'s saved conversations on `host`, to resume one; `replaces` is the exited row it takes over, if any. */
+	private resumeSession(host: string | undefined, cwd: string, replaces?: SessionRow): void {
+		if (host === undefined) return this.showSessions(host, cwd, listSessions(this.services.sessionRoot, cwd, this.services.usage), replaces);
+		// A picker arriving late must not replace whatever the user opened meanwhile.
 		const before = this.overlay;
 		this.request(host, "sessions", { cwd }).then(
 			(sessions) => {
-				if (this.overlay === before) this.showSessions(row, cwd, sessions);
+				if (this.overlay === before) this.showSessions(host, cwd, sessions, replaces);
 			},
 			(error: Error) => this.notify(`${host}: ${error.message}`, true),
 		);
 	}
 
-	private showSessions(row: SessionRow, cwd: string, sessions: readonly SessionSummary[]): void {
+	private showSessions(host: string | undefined, cwd: string, sessions: readonly SessionSummary[], replaces?: SessionRow): void {
 		// Session files are paths on the session's host.
 		const open = new Map<string, SessionRow>();
-		for (const other of hostRows(this.services.store.ordered(), row.host)) {
+		for (const other of hostRows(this.services.store.ordered(), host)) {
 			if (other.exitedAt !== undefined) continue;
 			if (other.bridge?.sessionFile) open.set(other.bridge.sessionFile, other);
 		}
@@ -1233,11 +1246,11 @@ export class App implements Component {
 			};
 		});
 		// Resuming the exited row's own session is the common case: put it first.
-		const own = row.exitedAt !== undefined ? row.bridge?.sessionFile : undefined;
+		const own = replaces?.bridge?.sessionFile;
 		if (own) items.sort((a, b) => Number(b.value === own) - Number(a.value === own));
 		this.show(
 			new Picker({
-				title: `Resume in ${this.projectPath(row.host, cwd)}`,
+				title: `Resume in ${this.projectPath(host, cwd)}`,
 				items,
 				onSelect: (item) => {
 					if (open.has(item.value)) {
@@ -1245,9 +1258,12 @@ export class App implements Component {
 						return;
 					}
 					this.closeOverlay();
-					const blocked = resumeBlocked(hostRows(this.services.store.ordered(), row.host), cwd, item.value);
+					const rows = hostRows(this.services.store.ordered(), host);
+					const blocked = resumeBlocked(rows, cwd, item.value);
 					if (blocked) return this.notify(blocked, true);
-					this.launch(row.host, { cwd, label: row.host === undefined ? basename(cwd) : hostPath.basename(cwd), sessionFile: item.value }, row.exitedAt !== undefined ? row : undefined);
+					// An exited row that was running this conversation gives way to the pi resuming it, here as from `r`.
+					const replaced = replaces ?? rows.find((row) => row.exitedAt !== undefined && row.bridge?.sessionFile === item.value);
+					this.launch(host, { cwd, label: host === undefined ? basename(cwd) : hostPath.basename(cwd), sessionFile: item.value }, replaced);
 				},
 				onCancel: () => this.closeOverlay(),
 			}),

@@ -95,7 +95,7 @@ function gitStub(summary: GitSummary = cleanGitSummary()) {
 
 const LOCAL_MACHINE: MachineInfo = { os: "Fedora Linux 44 (Workstation Edition)", kernel: "Linux 7.3.6-200.fc44.x86_64", arch: "x86_64", cpu: "Intel(R) Core(TM) i7-10510U CPU @ 1.80GHz", bootedAt: Date.now() - 37 * 3_600_000 };
 
-function harness(sessionRoot: string, advisor?: HermesAdvisorClient, git: GitService = gitStub().service, remotes = new Map<string, RemoteHost>()) {
+function harness(sessionRoot: string, advisor?: HermesAdvisorClient, git: GitService = gitStub().service, remotes = new Map<string, RemoteHost>(), runtimeDir = "/nonexistent") {
 	const overlays: Component[] = [];
 	const placed = new Map<Component, OverlayOptions>();
 	const tui = {
@@ -162,7 +162,7 @@ function harness(sessionRoot: string, advisor?: HermesAdvisorClient, git: GitSer
 			interrupted.splice(interrupted.indexOf(entry), 1);
 		},
 		sessionRoot,
-		runtimeDir: "/nonexistent",
+		runtimeDir,
 		quit: () => quits++,
 	});
 	return {
@@ -1492,6 +1492,131 @@ test("n offers a new project: pi opens in a folder it has not run in, or in a ne
 	ui.press("\x1b[B", "\r", ..."alpha", "\r");
 	assert.match(footer(), /launch failed: .*code\/alpha already exists; open it instead/);
 	assert.equal(started().length, 3);
+});
+
+test("n's project list opens a project's history, and → resumes one of its saved conversations", (t) => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-dash-history-")));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const home = join(root, "home");
+	const agent = join(root, "agent");
+	const code = join(home, "code");
+	const alpha = join(code, "alpha");
+	const beta = join(code, "beta");
+	const gamma = join(code, "gamma");
+	const delta = join(code, "delta");
+	for (const path of [alpha, beta, gamma, delta]) mkdirSync(path, { recursive: true });
+	const save = (cwd: string, id: string, name: string, minutesAgo: number) => {
+		const dir = join(agent, "sessions", sessionDirName(cwd));
+		mkdirSync(dir, { recursive: true });
+		const file = join(dir, `${id}.jsonl`);
+		writeFileSync(file, [
+			JSON.stringify({ type: "session", version: 3, id, timestamp: new Date().toISOString(), cwd }),
+			JSON.stringify({ type: "session_info", name }),
+			JSON.stringify({ type: "message", message: { role: "user", content: [{ type: "text", text: `first prompt of ${name}` }] } }),
+		].join("\n") + "\n");
+		const at = (Date.now() - minutesAgo * 60_000) / 1000;
+		utimesSync(file, at, at);
+		return file;
+	};
+	save(alpha, "a1", "alpha planning", 40);
+	const newest = save(alpha, "a2", "alpha review", 5);
+	save(beta, "b1", "beta spike", 90);
+	const notes = save(delta, "d1", "delta notes", 200);
+	// Only the stub is on PATH, so nothing here can start a real screen and pi. It records where pi would start and the session it resumes.
+	const bin = join(root, "bin");
+	mkdirSync(bin);
+	const record = join(root, "started");
+	writeFileSync(join(bin, "screen"), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "Screen version 4.09.01 (GNU)"; exit 0; fi\nif [ "$3" = "-dmS" ]; then printf "%s|%s\\n" "\${11}" "\${14}" >> '${record}'; fi\n`, { mode: 0o700 });
+	const previous = { PATH: process.env.PATH, HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
+	Object.assign(process.env, { PATH: bin, HOME: home, XDG_CONFIG_HOME: join(root, "config") });
+	t.after(() => {
+		for (const [name, value] of Object.entries(previous)) {
+			if (value === undefined) delete process.env[name];
+			else process.env[name] = value;
+		}
+	});
+	const ui = harness(join(agent, "sessions"), undefined, undefined, new Map(), join(root, "run"));
+	const footer = () => strip(ui.app.render(120).at(-1) ?? "");
+	const started = () => readFileSync(record, "utf8").trim().split("\n");
+
+	// The project used last is under the cursor; → opens its history instead of starting a new session in it.
+	ui.press("n");
+	assert.match(ui.dialog() ?? "", /→ history/, "the list says what → does");
+	assert.match(ui.dialog() ?? "", /alpha +2 sessions[\s\S]*beta +1 session/);
+	ui.press("\x1b[C");
+	assert.match(ui.dialog() ?? "", /Resume in ~\/code\/alpha[\s\S]*alpha review[\s\S]*alpha planning/);
+	ui.press("\r");
+	assert.equal(ui.dialog(), undefined);
+	assert.match(footer(), /started pi-alpha-\w+ in a detached screen \(~\/code\/alpha\)/);
+	assert.deepEqual(started(), [`${alpha}|${newest}`], "the newest saved conversation, by its own file");
+
+	// The other project's history, and its saved conversation.
+	ui.press("n", "\x1b[B", "\x1b[C");
+	assert.match(ui.dialog() ?? "", /Resume in ~\/code\/beta[\s\S]*beta spike/);
+	ui.press("\r");
+	assert.match(footer(), /started pi-beta-\w+/);
+	assert.deepEqual(started()[1], `${beta}|${join(agent, "sessions", sessionDirName(beta), "b1.jsonl")}`);
+
+	// Only a project has a history: → on the way out of the list leaves it as it is.
+	ui.press("n", "\x1b[A", "\x1b[C");
+	assert.match(ui.dialog() ?? "", /New session in…[\s\S]*New project…/);
+	assert.doesNotMatch(ui.dialog() ?? "", /Resume in/);
+	ui.press("\x1b");
+
+	// A project pi runs in but has never written a session for says so instead of opening an empty list.
+	ui.store.setState(101, session({ cwd: gamma, name: "gamma" }));
+	ui.press("n");
+	assert.match(ui.dialog() ?? "", /gamma +0 sessions · open now/);
+	ui.press("\x1b[C");
+	assert.match(footer(), /No saved conversations in ~\/code\/gamma/);
+	assert.match(ui.dialog() ?? "", /New session in…/, "the project list stays open");
+	assert.deepEqual(started().length, 2, "nothing was launched");
+	ui.press("\x1b");
+
+	// A conversation whose row already exited gives way to the pi resuming it, in that row's slot.
+	ui.store.setState(301, session({ pid: 301, cwd: delta, name: "delta", sessionFile: notes }));
+	ui.store.bye(301, "quit");
+	ui.store.bye(101, "quit");
+	ui.store.dismiss("101");
+	assert.equal(ui.store.bySlot(2)?.pid, 301);
+	ui.press("n", "\x1b[B", "\x1b[B", "\x1b[C");
+	assert.match(ui.dialog() ?? "", /Resume in ~\/code\/delta[\s\S]*delta notes/);
+	ui.press("\r");
+	assert.match(footer(), /started pi-delta-\w+/);
+	const name = /started (\S+) in a detached screen/.exec(footer())?.[1];
+	assert.ok(name, footer());
+	ui.store.setState(302, session({ pid: 302, cwd: delta, name: "delta", sty: `999.${name}` }));
+	assert.equal(ui.store.bySlot(2)?.pid, 302, "the resumed pi takes the exited row's slot");
+	assert.deepEqual([...ui.store.rows.keys()], ["302"], "the exited row gave way");
+});
+
+test("a remote project's history is read from its host, and resumes there", async () => {
+	const requests: [RelayOp, unknown][] = [];
+	const remote = {
+		name: "box03",
+		status: { kind: "online", since: Date.now(), hostname: "eeprocsvr2" },
+		cpu: new Series(1),
+		gpu: new Series(1),
+		request: async (op: RelayOp, params: unknown) => {
+			requests.push([op, params]);
+			if (op === "projects") return [{ cwd: "/home/user/proj", lastActive: Date.now(), sessions: 2 }];
+			if (op === "sessions") return [{ path: "/home/user/.pi/agent/sessions/p/a.jsonl", sessionId: "a", title: "earlier work", lastActive: Date.now() - 60_000 }];
+			if (op === "launch") return "pi-proj-1234abcd";
+			return undefined;
+		},
+	} as unknown as RemoteHost;
+	const ui = harness("/nonexistent", undefined, undefined, new Map([["box03", remote]]));
+	ui.press("n", "\x1b[B", "\r");
+	await eventually(() => assert.match(ui.dialog() ?? "", /New session on box03 in/));
+	ui.press("\x1b[C");
+	await eventually(() => assert.match(ui.dialog() ?? "", /Resume in box03:\/home\/user\/proj[\s\S]*earlier work/));
+	ui.press("\r");
+	await eventually(() => assert.match(strip(ui.app.render(120).at(-1) ?? ""), /started pi-proj-1234abcd .*box03:\/home\/user\/proj/));
+	assert.deepEqual(requests, [
+		["projects", { live: [] }],
+		["sessions", { cwd: "/home/user/proj" }],
+		["launch", { cwd: "/home/user/proj", label: "proj", sessionFile: "/home/user/.pi/agent/sessions/p/a.jsonl" }],
+	]);
 });
 
 test("a new project on a remote host is chosen among that host's folders and made there", async () => {
