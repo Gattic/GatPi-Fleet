@@ -243,6 +243,35 @@ test("S in the menu restarts the real pi: a new process in the same slot resumes
 	await dialogCloses();
 });
 
+test("n then → resumes the project's saved conversation in a new pi, in the exited row's slot", { timeout: 120_000 }, async () => {
+	const before = session();
+	assert.ok(existsSync(before.sessionFile as string), "the conversation is saved");
+	const slot = await select();
+	await openMenu(/◆ needs you/);
+	press("c");
+	await dialogShows("the close confirmation", new RegExp(`Close ${label}\\?`));
+	press("y");
+	await waitFor("pi to exit", () => !pidAlive(before.pid));
+	await waitFor("the row to show the exit", () => new RegExp(`^[▌ ]${slot} ${label} +◌ exited`, "m").test(screen()));
+
+	// The project list's → is its history: the saved conversation, which nothing has open now.
+	// Typing the project's name finds it among whatever else this machine's dashboard sees.
+	press("n");
+	await dialogShows("the project list with its history key", /New session in…/, new RegExp(`${label} +\\d+ sessions?`), /→ history/);
+	press(label);
+	await dialogShows("the project alone", new RegExp(`→ .*${label} +\\d+ sessions?`));
+	press("Right");
+	await dialogShows("the project's history", new RegExp(`Resume in .*${label}`), /ago/);
+	press("Enter");
+	await footerShows(new RegExp(`started pi-${label}-\\w+ in a detached screen`));
+	const next = await waitFor("the resumed pi", () => [...states.values()].find((state) => state.pid !== before.pid && state.sessionId === before.sessionId), 60_000);
+	pid = next.pid;
+	assert.equal(next.sessionFile, before.sessionFile, "the same saved conversation");
+	assert.equal(next.cwd, before.cwd);
+	assert.equal(next.lastSaid, "echo: keep this", "the conversation is resumed");
+	assert.equal(await select(), slot, "the resumed pi takes the exited row's slot");
+});
+
 test("c in the menu closes the real pi, and q leaves the dashboard", async () => {
 	await openMenu();
 	press("c");
