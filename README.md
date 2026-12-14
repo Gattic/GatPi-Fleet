@@ -16,7 +16,8 @@ troubleshooting. This README remains the reference for current commands and beha
   An activity lane shows the last hour,
   even right after pi-dash starts.
 - **Crash recovery**: interrupted sessions survive dashboard restarts. Press `e` to find them across
-  projects and connected hosts, then confirm a resume of the exact saved conversation.
+  projects and connected hosts, then confirm a resume of the exact saved conversation. Any project's
+  saved conversations are one key away too: `n`, then `→` on the project, then `⏎` on the one to resume.
 - **One screen, seven tabs**: sessions, and the selected session's detail (`⏎`), jobs (`J`), usage (`u`),
   context (`K`), roadmap (`o`) and its project's memories (`y`). The title bar names each tab's key,
   `[` `]` walk them, `1`–`9` select a session on every page, and the tabs can be clicked. The
@@ -96,7 +97,7 @@ troubleshooting. This README remains the reference for current commands and beha
 - **Control without switching tabs**: prompt (steer or follow-up while working, or take the
   suggested next prompt), slash commands (skills, prompt templates, extension commands and the
   built-ins pi-dash can run remotely), abort, compact, switch model or thinking level, close,
-  close-and-restart, restart (same saved conversation), reload, new conversation, new session, new project (a folder pi has not run in, or a new one), resume, rename, live read-only peek, full attach, and common
+  close-and-restart, restart (same saved conversation), reload, new conversation, new session, new project (a folder pi has not run in, or a new one), resume any project's saved conversation (`n` then `→`), rename, live read-only peek, full attach, and common
   Git project shortcuts. `m` lists the selected session's commands in one menu.
 
 ## Screenshots
@@ -244,7 +245,7 @@ Run `pi-dash` in a plain terminal tab (not inside screen). Sessions are discover
 | detail view | `↑↓` tool run; `⏎` or `→` puts the keys in its output (`PgUp` `PgDn` scroll, `⏎` again opens it full screen, `Esc` or `←` returns); `f` follows the newest run; `G` swaps the CPU, memory and API trend rows for 30-minute charts |
 | `v` | peek: live read-only mirror of the session's screen (catches dialogs that only show in pi) |
 | `a` | attach with `screen -rx`; the session stays visible in its original terminal too. `Ctrl-a d` returns |
-| `n` | new session: pick a recent project or type a directory path. **New project…**, first in the list, is for a folder pi has not run in yet or for a new one: it lists the folders of your home directory (hidden ones last) under `Open pi here`, `New folder…` (asks for a name, makes the folder and starts pi in it) and `..`. `⏎` on a folder enters it, typing filters the folders, and a typed path (`/…` or `~/…`) goes straight there. A folder that cannot be listed, or a name that cannot be a folder's, is said in the list, which stays open; a launch the host refuses (the name exists, no permission) is reported in the footer like any other |
+| `n` | new session: pick a recent project or type a directory path. `→` on a project opens its history instead: its saved conversations, newest first, with the one its exited row was running first; `⏎` resumes the one under the cursor, on that project's host, and it takes over the exited row's slot when there was one. A project with no saved conversation says so. **New project…**, first in the list, is for a folder pi has not run in yet or for a new one: it lists the folders of your home directory (hidden ones last) under `Open pi here`, `New folder…` (asks for a name, makes the folder and starts pi in it) and `..`. `⏎` on a folder enters it, typing filters the folders, and a typed path (`/…` or `~/…`) goes straight there. A folder that cannot be listed, or a name that cannot be a folder's, is said in the list, which stays open; a launch the host refuses (the name exists, no permission) is reported in the footer like any other |
 | `r` | resume the selected interrupted session (asks first), otherwise pick a session of its project |
 | `e` | find interrupted sessions across projects and connected hosts; resume or dismiss a suggestion |
 | `c` / `C` | close / close and start a fresh session in the same project and slot |

@@ -502,6 +502,9 @@ export interface PickerOptions {
 	note?: string;
 	/** Extra item derived from the typed filter (e.g. "open <path>"). */
 	extraItem?: (filter: string) => SelectItem | undefined;
+	/** Something else for the highlighted item, opened with `→`; `openLabel` names it in the key hints. */
+	onOpen?: (item: SelectItem) => void;
+	openLabel?: string;
 	onSelect: (item: SelectItem) => void;
 	onCancel: () => void;
 }
@@ -548,6 +551,11 @@ export class Picker extends Container implements Focusable {
 	}
 
 	handleInput(data: string): void {
+		if (this.options.onOpen && matchesKey(data, Key.right)) {
+			const item = this.list.getSelectedItem();
+			if (item) this.options.onOpen(item);
+			return;
+		}
 		if (matchesKey(data, Key.up) || matchesKey(data, Key.down) || matchesKey(data, Key.enter) || matchesKey(data, Key.escape) || matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown)) {
 			this.list.handleInput(data);
 			return;
@@ -563,7 +571,10 @@ export class Picker extends Container implements Focusable {
 		this.width = inner;
 		const list = this.count ? this.list.render(inner) : [theme.dim(this.input.getValue() ? "  no matches" : "  nothing to choose from")];
 		const note = this.options.note ? [this.options.note] : [];
-		return frame(this.options.title, [...this.input.render(inner), theme.faint("─".repeat(inner)), ...note, ...list], width, keyHints([["↑↓", "select"], ["⏎", "choose"], ["Esc", "cancel"]]));
+		const hints: [string, string][] = [["↑↓", "select"], ["⏎", "choose"]];
+		if (this.options.onOpen) hints.push(["→", this.options.openLabel ?? "open"]);
+		hints.push(["Esc", "cancel"]);
+		return frame(this.options.title, [...this.input.render(inner), theme.faint("─".repeat(inner)), ...note, ...list], width, keyHints(hints));
 	}
 }
 
@@ -793,7 +804,7 @@ const HELP: [string, [string, string][]][] = [
 	[
 		"MANAGE",
 		[
-			["n", "new session in a project, or a new project in any folder or a new one"],
+			["n", "new session in a project (→ its history: resume a saved conversation), or a new project in any folder or a new one"],
 			["r", "resume interrupted session / pick from the selected project"],
 			["e", "find interrupted sessions across projects; resume or dismiss"],
 			["c / C", "close session / close and start a new one"],
