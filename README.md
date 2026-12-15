@@ -640,6 +640,27 @@ call any network or API, and cleans up after itself. `npm run` puts `node_module
 PATH, so `npm run test:e2e` runs the dev dependency's pi; `node --test 'test/e2e/*.test.ts'` runs
 the pi you have installed.
 
+**Cross-repository delegation smoke.** From the Fleet checkout, pass the path to the local
+GatPi-Harness checkout you want to test. For example, with the two task worktrees side by side:
+
+```sh
+node scripts/delegation-smoke.ts ../delegation-lifecycle-harness
+```
+
+Use Linux, Node.js 22.19 or newer, Git, a POSIX shell and a Harness-compatible `pi` on PATH
+(tested with Pi 1.10.0). Install dependencies in both checkouts first. To select another local
+Pi executable, set `PI_SUBAGENT_RPC_COMMAND` to its absolute path. The script runs Harness's
+`tests/swarm-e2e-real-rpc.test.js` with real RPC children and a scripted provider on loopback;
+no provider credentials, deployed dashboard, `screen` or `tmux` are needed.
+
+Look for two `PASS` lines (interrupted verifier recovery and normal completion), the Harness
+suite's success line and exit code 0. Fleet reads the actual child records while they run, then
+checks process closure, matching receipts, patch and candidate verification evidence, and the
+verifier's test command. Only Fleet's read time advances for the +72-hour live check and the
+24-hour expiry checks. A skipped fixture, missing observation or failed assertion exits nonzero.
+The script removes its private temporary home, agent state, fixture repositories and worktrees
+on success or failure and prints the removed path. A run takes about 30 seconds locally.
+
 `test/e2e/quota-renewal.test.ts` runs the real TUI in tmux against synthetic credentials: an expired
 OAuth login is renewed through pi, shutdown waits for a renewal in flight (`q` and SIGTERM), and a
 failing renewal is spaced and sanitized. It is Linux only and needs `tmux` and unprivileged user and
