@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { workRecords } from "../src/manager/jobs/records.ts";
+import { createWorkReader, workRecords } from "../src/manager/jobs/records.ts";
 
 const HOUR = 3_600_000;
 const RECOVERY = "recover an interrupted verifier in a new session";
@@ -79,15 +79,17 @@ function checkProject(repo: string, scenario: string, seen: Observation): void {
 
 	// Move the reader clock, never the machine clock or Harness's files. Check each
 	// record against its own completion, not the start of the project or the run.
+	const retention = createWorkReader();
 	const times = rows.flatMap(row => [row.finishedAt! + 24 * HOUR, row.finishedAt! + 24 * HOUR + 1]);
 	for (const now of new Set(times.sort((a, b) => a - b))) {
 		const expected = rows.filter(row => now - row.finishedAt! <= 24 * HOUR).map(row => row.id);
-		assert.deepEqual(workRecords(repo, now).map(row => row.id), expected, "retention must start at each child's finish time");
+		assert.deepEqual(retention(repo, now).map(row => row.id), expected, "retention must start at each child's finish time");
 	}
 	console.log(`PASS ${scenario} (${runId}): 3 live → settled, 3 receipts, verified patch and commands, +72h live and 24h retention`);
 }
 
 async function run(harness: string, root: string): Promise<void> {
+	const future = createWorkReader();
 	const projects = new Map<string, Observation>();
 	const checked = new Set<string>();
 	const pending = new Set([RECOVERY, HAPPY]);
@@ -103,10 +105,10 @@ async function run(harness: string, root: string): Promise<void> {
 			for (const row of rows) {
 				if (row.outcome !== "running" || row.reason) continue;
 				seen.running.add(row.id);
-				// Project the first live child before there are any finished records
-				// that a future-dated read would permanently expire from Fleet's cache.
-				if (rows.length === 1 && !seen.longRunning) {
-					seen.longRunning = workRecords(repo, now + 72 * HOUR).some(item => item.id === row.id && item.outcome === "running");
+				// A child can settle between reads. The future clock cannot expire
+				// the live reader's rows, and another child can still prove liveness.
+				if (!seen.longRunning) {
+					seen.longRunning = future(repo, now + 72 * HOUR).some(item => item.id === row.id && item.outcome === "running");
 				}
 			}
 		}

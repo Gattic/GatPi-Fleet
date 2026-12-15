@@ -9,7 +9,7 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import { fleet } from "../scripts/fleet-fixture.ts";
 import { filterJobs, jobRows, jobsState, renderJobs } from "../src/dashboard/ui/views/jobs.ts";
 import { WorkMonitor } from "../src/manager/jobs/monitor.ts";
-import { WORK_LOG_MAX_BYTES, WORK_RECORDS_PER_PROJECT, workIdentity, workLog, workRecords } from "../src/manager/jobs/records.ts";
+import { WORK_LOG_MAX_BYTES, WORK_RECORDS_PER_PROJECT, createWorkReader, workIdentity, workLog, workRecords } from "../src/manager/jobs/records.ts";
 import { posixTest } from "./platform.ts";
 
 const test = posixTest("/proc identity and symlinks");
@@ -95,6 +95,54 @@ test("a long-running subagent stays ahead of recent completions and expires only
 	assert.equal(completed.outcome, "succeeded");
 	assert.equal(workRecords(root, now + 23 * HOUR)[0]?.id, "sub_long");
 	assert.deepEqual(workRecords(root, now + 25 * HOUR), []);
+});
+
+test("confirmed live work survives a full page of newer orphans, including jobs without exits", (t) => {
+	const root = project(t);
+	const now = Date.now();
+	subagent(root, "sub_quiet", "running", now - 72 * HOUR, { owner: self() });
+	assert.equal(workRecords(root, now)[0]?.id, "sub_quiet");
+	const staleOwner = { pid: process.pid, startTime: "previous-process" };
+	for (let i = 0; i < WORK_RECORDS_PER_PROJECT; i++) {
+		subagent(root, `sub_orphan_${i}`, "running", now - 1000 - i, { owner: staleOwner });
+	}
+	assert.equal(workRecords(root, now)[0]?.id, "sub_quiet");
+	for (let i = 0; i < WORK_RECORDS_PER_PROJECT; i++) job(root, id(now - i), now - i, { owner: staleOwner });
+	const rows = workRecords(root, now);
+	assert.equal(rows.length, WORK_RECORDS_PER_PROJECT);
+	assert.equal(rows[0].id, "sub_quiet");
+	assert.ok(rows.slice(1).every(row => row.outcome === "unknown"));
+});
+
+test("a full watch list still discovers new writes immediately and scans the quiet archive", (t) => {
+	const root = project(t);
+	const now = Date.now();
+	const owner = self();
+	function live(id: string, started: number, modified: number) {
+		subagent(root, id, "running", started, { owner });
+		const at = new Date(modified);
+		utimesSync(join(root, ".pi", "subagents", "records", `${id}.json`), at, at);
+	}
+	for (let i = 0; i < WORK_RECORDS_PER_PROJECT * 4; i++) live(`sub_watch_${i}`, now - 10000 - i, now - 10000 - i);
+	live("sub_cold", now - 10, now - 72 * HOUR);
+	assert.equal(workRecords(root, now).length, WORK_RECORDS_PER_PROJECT);
+	live("sub_new", now, now);
+	assert.equal(workRecords(root, now)[0].id, "sub_new");
+	for (let i = 0; i < 8; i++) workRecords(root, now);
+	assert.deepEqual(workRecords(root, now).slice(0, 2).map(row => row.id), ["sub_new", "sub_cold"]);
+});
+
+test("a simulated future poll cannot expire a child that just finished for the live reader", (t) => {
+	const root = project(t);
+	const now = Date.now();
+	const future = createWorkReader();
+	subagent(root, "sub_flip", "running", now, { owner: self() });
+	assert.equal(workRecords(root, now)[0]?.outcome, "running");
+	subagent(root, "sub_flip", "succeeded", now);
+	assert.deepEqual(future(root, now + 72 * HOUR), []);
+	assert.equal(workRecords(root, now)[0]?.outcome, "succeeded");
+	assert.equal(workRecords(root, now + 24 * HOUR)[0]?.id, "sub_flip");
+	assert.deepEqual(workRecords(root, now + 24 * HOUR + 1), []);
 });
 
 test("job records are read as the harness left them: running, exit 0, exit 139, stopped by the guard, without a guard, and orphaned", (t) => {
