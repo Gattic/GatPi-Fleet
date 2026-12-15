@@ -79,6 +79,24 @@ function subagent(root: string, id: string, status: string, at: number, extra: R
 /** A job id as the harness makes them: the start time in base 36, then four hex digits. */
 const id = (startedAt: number, suffix = "0a1b") => `job-${startedAt.toString(36)}-${suffix}`;
 
+test("a long-running subagent stays ahead of recent completions and expires only after it ends", (t) => {
+	const root = project(t);
+	const now = Date.now();
+	const old = now - 72 * HOUR;
+	const file = join(root, ".pi", "subagents", "records", "sub_long.json");
+	subagent(root, "sub_long", "running", old, { owner: self(), budget: null });
+	utimesSync(file, new Date(old), new Date(old));
+	assert.equal(workRecords(root, old)[0]?.outcome, "running");
+	for (let i = 0; i < WORK_RECORDS_PER_PROJECT; i++) subagent(root, `sub_finished_${i}`, "succeeded", now - 1000 - i);
+	assert.equal(workRecords(root, now)[0]?.id, "sub_long");
+	subagent(root, "sub_long", "succeeded", now);
+	const [completed] = workRecords(root, now);
+	assert.equal(completed.id, "sub_long");
+	assert.equal(completed.outcome, "succeeded");
+	assert.equal(workRecords(root, now + 23 * HOUR)[0]?.id, "sub_long");
+	assert.deepEqual(workRecords(root, now + 25 * HOUR), []);
+});
+
 test("job records are read as the harness left them: running, exit 0, exit 139, stopped by the guard, without a guard, and orphaned", (t) => {
 	const root = project(t);
 	const now = Date.now();
@@ -143,7 +161,27 @@ test("subagent records give every status its outcome, with the budget used and t
 	assert.equal(records.get("sub_ok")!.finishedAt, now - 1000);
 });
 
-test("a project's records are bounded: a day of them, the newest fifty, chosen before any is opened", (t) => {
+test("a cold scan discovers old live work in bounded pages without permanently ignoring an orphan", (t) => {
+	const root = project(t);
+	const now = Date.now();
+	const old = now - 48 * HOUR;
+	const dir = join(root, ".pi", "subagents", "records");
+	for (let i = 0; i < WORK_RECORDS_PER_PROJECT * 3; i++) {
+		subagent(root, `sub_done_${i}`, "succeeded", old);
+		utimesSync(join(dir, `sub_done_${i}.json`), new Date(old), new Date(old));
+	}
+	for (const [id, owner] of [["sub_active", self()], ["sub_orphan", { pid: 2 ** 22 - 3 }], ["sub_unowned", undefined]] as const) {
+		subagent(root, id, "running", old - HOUR, { owner });
+		utimesSync(join(dir, `${id}.json`), new Date(old - HOUR), new Date(old - HOUR));
+	}
+	assert.deepEqual(workRecords(root, now), [], "a cold poll does not open the entire archive");
+	for (let i = 0; i < 3; i++) workRecords(root, now);
+	assert.deepEqual(workRecords(root, now).map(record => record.id), ["sub_active"]);
+	subagent(root, "sub_orphan", "failed", now);
+	assert.deepEqual(workRecords(root, now).map(record => record.outcome), ["running", "failed"]);
+});
+
+test("a project's jobs are bounded: a day of them, the newest fifty, chosen before any is opened", (t) => {
 	const root = project(t);
 	const now = Date.now();
 	const dir = join(root, ".pi", "jobs");

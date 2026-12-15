@@ -141,7 +141,7 @@ function jobRecord(dir: string, cwd: string, id: string, hasExit: boolean): Work
 
 const SUBAGENT_OUTCOME: Record<string, WorkRecord["outcome"]> = { created: "running", queued: "running", running: "running", succeeded: "succeeded", failed: "failed", timed_out: "failed", cancelled: "stopped" };
 
-function subagentRecord(file: string, cwd: string): WorkRecord | undefined {
+function subagentRecord(file: string, cwd: string, now: number): WorkRecord | undefined {
 	const record = readJson(file);
 	const id = typeof record?.id === "string" && SUBAGENT_ID.test(record.id) ? record.id : undefined;
 	if (!record || !id) return undefined;
@@ -151,6 +151,9 @@ function subagentRecord(file: string, cwd: string): WorkRecord | undefined {
 	// A record still marked running whose owner is gone was never settled.
 	const orphaned = outcome === "running" && owner.pid !== undefined && !sameProcess(owner.pid, owner.startTime);
 	if (orphaned) outcome = "unknown";
+	const startedAt = time(record.startedAt) ?? time(record.createdAt) ?? mtime(file) ?? 0;
+	// Only a live supervisor can keep an unfinished record past retention.
+	if (outcome === "running" && now - startedAt > WORK_RETENTION_MS && (owner.pid === undefined || status === "created")) return undefined;
 	const budget = object(record.budget);
 	const used = object(record.diagnostics);
 	const [maxModel, maxTools] = [count(budget.maxModelCalls), count(budget.maxToolCalls)];
@@ -160,7 +163,7 @@ function subagentRecord(file: string, cwd: string): WorkRecord | undefined {
 		name: text(record.role, NAME_LIMIT) ?? id,
 		detail: text(record.task, DETAIL_LIMIT),
 		sessionId: typeof record.parentSessionId === "string" ? record.parentSessionId : undefined,
-		startedAt: time(record.startedAt) ?? time(record.createdAt) ?? mtime(file) ?? 0,
+		startedAt,
 		finishedAt: outcome === "running" ? undefined : time(record.finishedAt),
 		outcome,
 		reason: orphaned ? "owner gone, not settled" : outcome === "running" ? (status === "running" ? undefined : status) : outcome === "succeeded" ? undefined : text(termination.code, NAME_LIMIT) ?? (status || undefined),
@@ -174,6 +177,7 @@ interface Candidate {
 	/** When it ended, or while it may still run, when it started. */
 	at: number;
 	settled: boolean;
+	record?: WorkRecord;
 }
 
 function names(dir: string): string[] {
@@ -187,6 +191,7 @@ function names(dir: string): string[] {
 /** Per project: what is too old to list (it never comes back), and the records that can no longer change. */
 const expired = new Map<string, Set<string>>();
 const settledRecords = new Map<string, WorkRecord>();
+const subagentScans = new Map<string, { running: Set<string>; offset: number }>();
 
 function forget(cwd: string, id: string, old: Set<string>): void {
 	old.add(id);
@@ -195,7 +200,8 @@ function forget(cwd: string, id: string, old: Set<string>): void {
 
 /**
  * The newest records of project `cwd`: what runs, and what ended in the last 24 hours, at most
- * WORK_RECORDS_PER_PROJECT. They are chosen by file names and times; only the chosen are opened.
+ * WORK_RECORDS_PER_PROJECT. A job's exit file signals completion; a subagent's
+ * state lives inside its record, so classify it before applying the cap.
  */
 export function workRecords(cwd: string, now: number): WorkRecord[] {
 	const jobs = join(cwd, ".pi", "jobs");
@@ -214,22 +220,47 @@ export function workRecords(cwd: string, now: number): WorkRecord[] {
 		if (at === undefined || now - at > WORK_RETENTION_MS) forget(cwd, id, old);
 		else candidates.push({ kind: "job", id, at, settled });
 	}
+	const scan = subagentScans.get(cwd) ?? { running: new Set<string>(), offset: 0 };
+	const unread: { id: string; at: number }[] = [];
 	for (const name of names(subagents)) {
 		const id = name.endsWith(".json") ? name.slice(0, -5) : "";
 		if (!SUBAGENT_ID.test(id) || old.has(id)) continue;
-		const at = mtime(join(subagents, name));
-		if (at === undefined || now - at > WORK_RETENTION_MS) forget(cwd, id, old);
-		else candidates.push({ kind: "subagent", id, at, settled: false });
+		const record = settledRecords.get(`${cwd}\0${id}`);
+		if (record?.finishedAt !== undefined) {
+			if (now - record.finishedAt > WORK_RETENTION_MS) forget(cwd, id, old);
+			else candidates.push({ kind: "subagent", id, at: record.finishedAt, settled: true, record });
+		} else unread.push({ id, at: scan.running.has(id) ? Infinity : mtime(join(subagents, name)) ?? 0 });
+	}
+	// Keep watching visible children, then prefer recent writes. Probe one
+	// additional page per poll so old, quiet children are discovered too.
+	unread.sort((a, b) => b.at - a.at);
+	const page = WORK_RECORDS_PER_PROJECT;
+	const start = page + scan.offset < unread.length ? page + scan.offset : page;
+	const selected = unread.slice(0, page).concat(unread.slice(start, start + page));
+	for (const { id } of selected) {
+		const record = subagentRecord(join(subagents, `${id}.json`), cwd, now);
+		if (!record || record.id !== id) continue;
+		const settled = record.finishedAt !== undefined;
+		const at = record.finishedAt ?? record.startedAt;
+		if (record.outcome !== "running" && now - at > WORK_RETENTION_MS) {
+			// An orphan can still be reconciled. Only terminal records are immutable.
+			if (settled) forget(cwd, id, old);
+			continue;
+		}
+		if (settled) settledRecords.set(`${cwd}\0${id}`, record);
+		candidates.push({ kind: "subagent", id, at, settled, record });
 	}
 	const records: WorkRecord[] = [];
 	for (const candidate of candidates.sort((a, b) => Number(a.settled) - Number(b.settled) || b.at - a.at).slice(0, WORK_RECORDS_PER_PROJECT)) {
 		const key = `${cwd}\0${candidate.id}`;
-		const record = settledRecords.get(key) ?? (candidate.kind === "job" ? jobRecord(jobs, cwd, candidate.id, candidate.settled) : subagentRecord(join(subagents, `${candidate.id}.json`), cwd));
+		const record = candidate.record ?? settledRecords.get(key) ?? jobRecord(jobs, cwd, candidate.id, candidate.settled);
 		if (!record) continue;
 		// A record with its end written is read once.
-		if (record.outcome !== "running" && record.finishedAt !== undefined) settledRecords.set(key, record);
+		if (record.kind === "job" && record.finishedAt !== undefined) settledRecords.set(key, record);
 		records.push(record);
 	}
+	const running = new Set(records.filter(record => record.kind === "subagent" && record.outcome === "running").map(record => record.id));
+	subagentScans.set(cwd, { running, offset: start + page < unread.length ? start : 0 });
 	return records;
 }
 
