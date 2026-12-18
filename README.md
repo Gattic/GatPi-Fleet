@@ -578,6 +578,13 @@ remote host: bridges, /proc, screen, git ── pi-dash-relay ══ ssh stdio �
   pi-dash and `/reload` the sessions to publish nested detail; a missing publisher is labelled,
   not displayed as an empty roadmap. The suggested next prompt comes the same way from the GatPi-Harness
   prompt-suggestions extension (`prompt-suggestion:changed`).
+- A session that has left its plan is marked: when the roadmap snapshot's `focus.drift` is set, the
+  session's row shows `⚠` in the PLAN column and its detail page gives the reason under the plan
+  ("9 prompts since a planned item was completed · open: M6"). The signals are counted by
+  GatPi-Harness; pi-dash only displays them.
+- Before the bridge submits a prompt sent from pi-dash it emits `operator-prompt:submitted` with
+  `{ text }` on the extension bus. Pi tags every extension-submitted prompt alike, so this is how
+  GatPi-Harness tells the operator's prompts from the continuations it writes itself.
 
 Files written: shared Anthropic usage readings and polling deadlines in `~/.pi/agent/pi-dash/quota/`
 (private state/lock files per account, no credentials; see [Account quotas](docs/QUOTAS.md)),
