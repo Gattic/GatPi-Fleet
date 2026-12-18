@@ -125,6 +125,12 @@ export interface RoadmapViewer {
 	totalEntries: number;
 }
 
+/** Where the session stands against its plan. Absent from publishers that do not track it. */
+export interface PlanFocus {
+	/** Why the session looks off its plan, in one line; null while it is on it. */
+	drift: string | null;
+}
+
 /** Published by the GatPi-Harness roadmap extension on the `roadmap:changed` event. */
 export interface PlanSnapshot {
 	title: string;
@@ -134,6 +140,7 @@ export interface PlanSnapshot {
 	blocked: number;
 	milestones: PlanStep[];
 	activePath: PlanStep[];
+	focus?: PlanFocus;
 	/** Absent when the roadmap publisher does not supply nested detail. */
 	viewer?: RoadmapViewer;
 }
@@ -354,6 +361,12 @@ export interface SwarmCommandReceipt {
 	postSeq?: number | null;
 	deduped?: boolean;
 }
+
+/**
+ * Emitted with `{ text }` immediately before the bridge submits a prompt the operator sent from pi-dash. Pi tags every
+ * prompt an extension submits alike; this is what tells the operator's from the ones other extensions write.
+ */
+export const OPERATOR_PROMPT_EVENT = "operator-prompt:submitted";
 
 /** Published by the GatPi-Harness prompt-suggestions extension: the suggested next prompt, or null. */
 export const PROMPT_SUGGESTION_CHANGED_EVENT = "prompt-suggestion:changed";

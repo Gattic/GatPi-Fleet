@@ -125,6 +125,7 @@ function planFocus(plan: PlanSnapshot | undefined, width: number, extras: number
 	const right = `${planBar(plan.complete, plan.total, 20)} ${theme.muted(`${plan.complete}/${plan.total}`)}${plan.blocked ? theme.error(` · ⚠ ${plan.blocked} blocked`) : ""}`;
 	const tree = roadmapTree(plan);
 	const lines = [fit(`${field("PLAN")}${theme.bold(theme.text(tree.title))}${tree.lifecycle !== "active" ? theme.dim(` (${tree.lifecycle})`) : ""}`, width - visibleWidth(right) - 1) + ` ${right}`];
+	if (plan.focus?.drift) lines.push(fit(`${INDENT}${theme.waiting(`⚠ ${oneLine(plan.focus.drift)}`)}`, width));
 	// Without nested detail the tree's roots are the plan's milestones.
 	const milestones: Milestone[] = tree.roots.map((node) => ({ title: node.entry.title, status: node.entry.status, path: node.entry.path }));
 	if (extras >= 1 && milestones.length) lines.push(`${INDENT}${milestoneWindow(milestones, width - FIELD_WIDTH)}`);

@@ -33,6 +33,7 @@ import {
 	type PendingQuestion,
 	type PiUsage,
 	type PlanSnapshot,
+	OPERATOR_PROMPT_EVENT,
 	PROMPT_SUGGESTION_CHANGED_EVENT,
 	PROMPT_SUGGESTION_MODEL_EVENT,
 	PROMPT_SUGGESTION_REQUEST_EVENT,
@@ -937,7 +938,10 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 		if (!parsed) throw new Error("slash command is empty");
 		const { name, args } = parsed;
 		if (name.startsWith("pi-dash-")) throw new Error(`unknown slash command /${name}`);
-		if (pi.getCommands().some((candidate) => candidate.name === name)) {
+		const known = pi.getCommands().find((candidate) => candidate.name === name);
+		if (known) {
+			// Pi runs an extension command itself; only a skill or a template becomes a prompt.
+			if (known.source !== "extension") pi.events.emit(OPERATOR_PROMPT_EVENT, { text });
 			// Extension commands run even while streaming; skills and templates queue as steer or follow-up.
 			if (session.isIdle()) pi.sendUserMessage(text, { expandPromptTemplates: true });
 			else pi.sendUserMessage(text, { deliverAs: command.deliverAs ?? "steer", expandPromptTemplates: true });
@@ -997,8 +1001,11 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 				// pi refuses a prompt while it summarizes a branch, and would only tell its own terminal.
 				if (navigation || state.activity?.kind === "summarizing") throw new Error("The session is moving in its tree; send again when it has moved");
 				if (text.startsWith("/")) await runSlash(text, command, target, ctx, state);
-				else if (ctx.isIdle()) pi.sendUserMessage(text);
-				else pi.sendUserMessage(text, { deliverAs: command.deliverAs ?? "steer" });
+				else {
+					pi.events.emit(OPERATOR_PROMPT_EVENT, { text });
+					if (ctx.isIdle()) pi.sendUserMessage(text);
+					else pi.sendUserMessage(text, { deliverAs: command.deliverAs ?? "steer" });
+				}
 				set({ lastPrompt: clip(text, TEXT_LIMIT) });
 				return;
 			}

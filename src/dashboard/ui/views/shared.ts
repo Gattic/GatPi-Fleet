@@ -224,7 +224,8 @@ export function planCell(row: SessionRow, width: number): string {
 	if (plan) {
 		const done = plan.total > 0 && plan.complete >= plan.total;
 		const leaf = done ? "done" : (plan.activePath.at(-1)?.title ?? plan.title);
-		return fit(`${planBar(plan.complete, plan.total, 6)} ${theme.muted(`${plan.complete}/${plan.total}`)} ${done ? theme.working(leaf) : theme.text(leaf)}`, width);
+		const drift = plan.focus?.drift ? `${theme.waiting("⚠")} ` : "";
+		return fit(`${planBar(plan.complete, plan.total, 6)} ${theme.muted(`${plan.complete}/${plan.total}`)} ${drift}${done ? theme.working(leaf) : theme.text(leaf)}`, width);
 	}
 	if (row.bridge?.lastPrompt) return fit(theme.dim(`"${row.bridge.lastPrompt}"`), width);
 	return fit(theme.dim("—"), width);

@@ -52,6 +52,7 @@ function startBridge(t: TestContext, entries: unknown[] = [], catalogue: { scope
 			emit: (name: string, data: unknown) => bus.get(name)?.(data),
 		},
 		getCommands: () => [
+			{ name: "roadmap", description: "Show the roadmap", source: "extension", sourceInfo: { path: join(root, "roadmap"), source: "extension", scope: "user", origin: "top-level" } },
 			{ name: "review", description: "Review the diff", source: "prompt", sourceInfo: { path: join(root, "prompts/review.md"), source: "prompt", scope: "project", origin: "top-level" } },
 			{ name: "skill:commit", description: "Commit work", source: "skill", sourceInfo: { path: join(root, "skills/commit"), source: "skill", scope: "user", origin: "top-level" } },
 			{ name: "pi-dash-reload", description: "Reload pi resources from pi-dash", source: "extension", sourceInfo: { path: join(root, "bridge"), source: "extension", scope: "user", origin: "top-level" } },
@@ -621,6 +622,30 @@ test("skills, prompt templates and extension commands run through Pi's own expan
 	assert.equal((await command({ kind: "prompt", text: "/skill:commit", deliverAs: "followUp" })).ok, true);
 	assert.deepEqual(sent.at(-1), { text: "/skill:commit", options: { deliverAs: "followUp", expandPromptTemplates: true } }, "a skill queues as the chosen delivery while the agent works");
 	assert.equal(sent.length, 3);
+});
+
+test("a prompt the operator sends is announced before it is submitted; the bridge's own commands are not", async (t) => {
+	const { command, sent, bus } = startBridge(t);
+	const order: string[] = [];
+	bus.set("operator-prompt:submitted", (data) => order.push(`announced ${(data as { text: string }).text}`));
+	const submitted = () => order.push(...sent.splice(0).map((message) => `sent ${message.text}`));
+	assert.equal((await command({ kind: "prompt", text: "  Continue with M6  " })).ok, true);
+	submitted();
+	assert.equal((await command({ kind: "prompt", text: "/review API compatibility" })).ok, true);
+	submitted();
+	assert.deepEqual(order, ["announced Continue with M6", "sent Continue with M6", "announced /review API compatibility", "sent /review API compatibility"], "the text announced is the text submitted");
+
+	order.length = 0;
+	assert.equal((await command({ kind: "prompt", text: "/roadmap" })).ok, true);
+	submitted();
+	assert.deepEqual(order, ["sent /roadmap"], "Pi runs an extension command itself, so no prompt follows to match an announcement");
+
+	order.length = 0;
+	assert.equal((await command({ kind: "prompt", text: "/thinking high" })).ok, true);
+	assert.equal((await command({ kind: "reload" })).ok, true);
+	await new Promise<void>((resolve) => setImmediate(resolve));
+	submitted();
+	assert.deepEqual(order, ["sent /pi-dash-reload"], "what pi-dash runs itself is not an operator prompt");
 });
 
 test("built-ins with a remote equivalent execute without a prompt", async (t) => {

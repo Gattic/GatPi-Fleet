@@ -452,6 +452,28 @@ test("plan counts with three digits are shown whole", () => {
 	}
 });
 
+test("a session that has drifted off its plan is marked on its row and explained on its detail page", () => {
+	const ctx = context();
+	const plan = { title: "Implement PLAN-10", lifecycle: "active", complete: 17, total: 19, blocked: 1, milestones: [], activePath: [{ title: "Acceptance runbook", status: "active" }] };
+	const drift = "25 prompts since a planned item was completed · open: M6 Integration and acceptance";
+	ctx.store.setState(101, state(101, { plan: { ...plan, focus: { drift: null } } }));
+	ctx.selected = ctx.store.rows.get("101");
+	assert.doesNotMatch(strip(renderOverview(ctx, 120, 30).join("\n")), /⚠/, "a session on its plan carries no marker");
+	assert.doesNotMatch(strip(renderDetail(ctx, 120, 40).join("\n")), /⚠ \d+ prompts/);
+	const rows = renderDetail(ctx, 80, 24).length;
+
+	ctx.store.setState(101, state(101, { plan: { ...plan, focus: { drift } } }));
+	for (const width of [80, 120, 160]) {
+		const overview = renderOverview(ctx, width, 30);
+		assert.match(strip(overview.join("\n")), /^▌1 .* 17\/19 ⚠ Acce/m, `the row says so at ${width} columns`);
+		for (const line of overview) assert.ok(visibleWidth(line) <= width);
+	}
+	const detail = renderDetail(ctx, 120, 40);
+	assert.match(strip(detail.join("\n")), /^ PLAN +Implement PLAN-10 .*\n +⚠ 25 prompts since a planned item was completed · open: M6 Integration and acceptance *$/m, "the detail page gives the reason under the plan");
+	for (const line of detail) assert.ok(visibleWidth(line) <= 120);
+	assert.equal(renderDetail(ctx, 80, 24).length, rows, "the line takes a row from the workbench, not from the page");
+});
+
 test("overview sparklines share one scale, so an idle session does not look busy", () => {
 	const ctx = context();
 	const load = (pid: number, cores: number) => {
