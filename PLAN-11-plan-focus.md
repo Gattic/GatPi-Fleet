@@ -57,7 +57,7 @@ Add this section after "Completing authorized plans". Remove what it supersedes:
 - This is a single-operator project. The user is the owner, approver and reviewer. Do not invent other owners, sign-off roles, approval stages, decision records, meeting templates, custody or attestation steps. When a decision belongs to the user, ask one direct question with your recommendation. When the user says to decide, decide from the evidence and proceed.
 - A document is a deliverable only when the plan lists it. Do not draft packets, checklists, templates, matrices or runbooks as preparation for work you could do, or ask about, directly. Revise a draft at most once after review; do not re-audit your own revision.
 - A limit stated for one step applies to that step. Standing safety boundaries (what must never be touched) persist. Do not restate, widen or accumulate limits across turns. When unsure whether a limit still applies, ask in one line.
-- If a prompt asks for work that does not advance an open outcome, do it when it is small. Otherwise say in one line that it is off-plan and what it displaces, then follow the answer. If several turns pass without a planned item moving, say so and propose the shortest path back.
+- If a prompt asks for work that does not advance an open outcome, do it when it is small and say in one line that it is off-plan. When it would displace an open outcome for more than one turn, ask first in one line: what it displaces and whether to proceed. If several turns pass without a planned item being completed, say so and propose the shortest path back.
 - End a reply with the next step that advances an open outcome. Do not offer another document, review or audit as the next step unless the plan lists it.
 ```
 
@@ -65,19 +65,20 @@ Add this section after "Completing authorized plans". Remove what it supersedes:
 
 | Change | Detail |
 |---|---|
-| Bind the root to the plan | `start` accepts `planPath`, and the root keeps it. A root with open outcomes is never cleared or replaced by a new prompt; `close`, `shelve` and `replace` stay as the explicit ways to change plans. A later `start` must name the outcome it serves with `parentId`, or it is recorded as added work. |
+| Bind the root to the plan | `start` accepts `planPath`, and the root keeps it. A root with open outcomes is never cleared or replaced by a new prompt; `close`, `shelve` and `replace` stay as the explicit ways to change plans. A later `start` nests under the item named by `parentId`, or under the active item when none is given, and is recorded as added work. |
 | Create the anchor from the whole plan | When no anchor exists, the injected roadmap text says so and gives one rule: if the prompt names a plan file or a phase of one, start the root from the whole plan, with finished phases marked done, then nest this prompt's work. This is what was missing in HavenModels, where each phase prompt became its own root. |
-| Separate planned from added | Items created by the plan's `start` are `planned`. Items added later are `added`. Only planned items count in the outcome totals and as progress. Adding a planned item, or promoting an added one, needs `scopeChange: true` with my instruction quoted in the note. |
-| Bound depth | Below a planned outcome: one supporting level and one helper level. A deeper `add_subtask` is refused with "park it or ask". `force` remains the explicit override. |
-| Park | New `park` action: one line plus the outcome it relates to, stored in a flat list outside the totals and shown by `report` and at closeout. |
-| Show open outcomes | Replace the injected active-leaf page with a focus block of about 600 characters: plan title and path, each open planned outcome with its status and blocker, the active path, the parked count, and prompts since a planned item last moved. |
+| Separate planned from added | Items created by the plan's `start`, or by an explicit `replace`, are `planned`. Items added later are `added`. Only planned items count in the outcome totals and as progress. Adding a planned item needs `scopeChange: true` with my instruction quoted in the note; the `promote` action turns added items into planned ones on the same condition. |
+| Bound depth | Below a planned item: one supporting level and one helper level. A deeper `add_subtask`, or a `start` that would nest deeper, is refused with `ROADMAP_DEPTH_EXCEEDED` and the advice to park it or ask. `force` remains the explicit override, and my own `/roadmap-*` commands are not bounded. |
+| Park | New `park` action: one line of at most 300 characters plus the outcome it relates to, stored in a flat list outside the totals. The list is shown with the plan and when the roadmap is closed, shelved, archived or cleared. |
+| Show open outcomes | Replace the injected active-leaf page with a focus block of at most 600 characters: plan title and path, up to six open planned outcomes with their blockers, the active path, the parked count, the prompts since a planned item was last completed, and the drift line when a signal is true. |
 | Publish it | `roadmapSnapshot` gains a `focus` object with the same fields. The snapshot already travels on `roadmap:changed`, which pi-dash consumes. |
 
 ```text
 Plan: PLAN-10 cross-project workspaces (PLAN-10-cross-project-workspaces.md) · outcomes 5/6
 Open: M6 Integration and acceptance (blocked: second machine)
-Now:  M6 › offline two-host simulation
-Parked: 3 · last planned item moved 14 prompts ago
+Now:  M6 Integration and acceptance › offline two-host simulation
+Parked: 3 · last planned item completed 14 prompts ago
+⚠ 14 prompts since a planned item was completed · open: M6 Integration and acceptance
 ```
 
 ### 4.3 Prompt suggestions (Harness)
