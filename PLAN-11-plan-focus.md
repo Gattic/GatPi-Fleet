@@ -95,10 +95,10 @@ Parked: 3 · last planned item moved 14 prompts ago
 
 Two mechanical signals, computed in one small module from roadmap state and the session, with no model call:
 
-1. No planned item has changed status in 8 prompts while outcomes are open.
+1. No planned item has been completed in 8 prompts while outcomes are open. The count restarts only when a planned item reaches a final status (done, verified, skipped or archived), not when one is started, blocked or paused.
 2. Three consecutive prompts were answered without a tool call and match the paperwork vocabulary.
 
-When either is true, the roadmap widget shows one line ("⚠ 9 prompts since a planned item moved · open: M6"), the focus block tells the agent, and `planFocus` carries it to the suggestion model. Nothing is blocked and no turn is started. pi-dash shows the same marker on the session row and the focus line in the session detail, both read from `focus` in the roadmap snapshot.
+When either is true, the roadmap widget shows one line ("⚠ 9 prompts since a planned item was completed · open: M6"), the focus block tells the agent, and `planFocus` carries it to the suggestion model. Nothing is blocked and no turn is started. pi-dash shows the same marker on the session row and the focus line in the session detail, both read from `focus` in the roadmap snapshot.
 
 ## 5. Order of work
 
