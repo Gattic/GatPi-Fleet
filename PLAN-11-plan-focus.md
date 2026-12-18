@@ -1,6 +1,6 @@
 # Plan 11: keep long sessions on the overarching plan
 
-**Status: merged to `main`, pushed and rolled out to OrangeLightning, ghome, RedMachine and nine further machines. Open: the pi-dash bridge on RedMachine and two machines that could not be reached (Section 8).** Long sessions drift into side investigations and paperwork while the plan they started from sits untouched. This plan gives every long session a persistent plan anchor, bounds supporting work, points prompt suggestions back at the plan, and shows drift before I have to ask. Most changes are in GatPi-Harness; one display change is in GatPi-Fleet; the instructions change in `~/.pi/agent/AGENTS.md`.
+**Status: merged to `main`, pushed and rolled out to OrangeLightning, ghome, RedMachine and nine further machines. Open: the pi-dash bridge on RedMachine and the two-week comparison (Section 8).** Long sessions drift into side investigations and paperwork while the plan they started from sits untouched. This plan gives every long session a persistent plan anchor, bounds supporting work, points prompt suggestions back at the plan, and shows drift before I have to ask. Most changes are in GatPi-Harness; one display change is in GatPi-Fleet; the instructions change in `~/.pi/agent/AGENTS.md`.
 
 ## 1. What goes wrong
 
@@ -136,17 +136,17 @@ All four were delegated to the implementation and decided as recommended.
 | Step | State | Check result |
 |---|---|---|
 | 1 | Done. `~/.pi/agent/AGENTS.md` carries "Staying on the plan" on all three machines; the previous file is in `~/.pi/agent/backups/agents-plan-focus-*` on each. | Six recorded moments, two samples each, through the configured suggestion model: before, 5 of 6 proposed a document and every one carried a restriction; after, 0 of 12 propose a document. The keyword check still flags 2 of 12; neither adds a hold or a prohibition (one says "restricted live-mechanism configuration" and "offline test suite", the other begins "Approve the blocked outcome and run the matched gameplay comparison"). |
-| 2 | Done in the Harness worktree. | PLAN-10 call-sequence replay: outcomes stay at 6 and end 5 complete, 1 blocked; the seventh root item and 11 M6 goals are recorded as added (this plan said ten; the recording has 11). Planned progress 17 of 19. |
-| 3 | Done in the Harness worktree. | With the plan focus, all four PLAN-10 and LOAD-01 replays name the open outcome. HavenModels had closed its roadmap, so its suggestions have no plan to return to; they propose work instead of documents. After "Circle back", the continuation names PLAN-10 and M6. |
-| 4 | Done in the Harness and Fleet worktrees. | A signal shows 33 prompts before my first drift question in PLAN-10, 13 before in HavenModels and 13 before in LOAD-01. HavenModels shows the document signal only, in the agent's turn context: with no roadmap there is nothing to count prompts against and no pi-dash marker. A real Pi with the Fleet bridge and the Harness roadmap counted eight prompts sent through the bridge and showed `⚠` in the dashboard row. |
-| 5 | Counters done. Rollout and the two-week comparison are open. | `scripts/audit-pi-sessions.py` reproduces Section 1 on all three machines: 431 sessions, 38 drift questions in 14 sessions, 18 in December. |
+| 2 | Done. | PLAN-10 call-sequence replay: outcomes stay at 6 and end 5 complete, 1 blocked; the seventh root item and 11 M6 goals are recorded as added (this plan said ten; the recording has 11). Planned progress 17 of 19. |
+| 3 | Done. | With the plan focus, all four PLAN-10 and LOAD-01 replays name the open outcome. HavenModels had closed its roadmap, so its suggestions have no plan to return to; they propose work instead of documents. After "Circle back", the continuation names PLAN-10 and M6. |
+| 4 | Done. | A signal shows 33 prompts before my first drift question in PLAN-10, 13 before in HavenModels and 13 before in LOAD-01. HavenModels shows the document signal only, in the agent's turn context: with no roadmap there is nothing to count prompts against and no pi-dash marker. A real Pi with the Fleet bridge and the Harness roadmap counted eight prompts sent through the bridge and showed `⚠` in the dashboard row. |
+| 5 | Counters done. Rollout done except the pi-dash bridge on RedMachine. The two-week comparison is open. | `scripts/audit-pi-sessions.py` reproduces Section 1 on all three machines: 431 sessions, 38 drift questions in 14 sessions, 18 in December. |
 
 Gates: Harness `npm run check` (394 test files), lint and typecheck pass. Fleet `tsc`, 421 unit tests and 56 end-to-end tests pass.
 
 Where the work is:
 
-- Harness: `GatPi-Fleet/.worktrees/focus-harness`, branch `feat/plan-focus`, commits `390bbff`, `350d891` and `c59cbc4` on `a6b7305`. Reference: `docs/plan-focus.md`.
-- Fleet: `GatPi-Fleet/.worktrees/focus-fleet`, branch `feat/plan-focus`, commit `38523c7` on `d61d926`.
+- Harness: merged to `main` as `ba3922f`. Branch `feat/plan-focus`, commits `390bbff`, `350d891` and `c59cbc4` on `a6b7305`, worktree `GatPi-Fleet/.worktrees/focus-harness`. Reference: `docs/plan-focus.md`.
+- Fleet: merged to `main` as `e70590a`. Branch `feat/plan-focus`, commit `38523c7` on `d61d926`, worktree `GatPi-Fleet/.worktrees/focus-fleet`.
 
 December baseline as the audit script counts it (to the 18th, all three machines): 18 drift questions in 2,118 prompts; 110 paperwork prompts, 66 of them without a tool call; longest paperwork run 8; deepest roadmap nesting 7. Section 5 quoted 9 for the longest run, which was read by hand, and 13 for nesting, which is the all-time maximum and was reached in October.
 
@@ -160,12 +160,11 @@ Rollout (18 December 2026). Targets: Harness `ba3922f`, Fleet `e70590a`, Pi runt
 | doofusrick | `scripts/update-fleet.sh`, 40 checks pass, run after the others had passed | `pi-dash-host update`, relay online | Done. |
 | RedMachine | Detached checkout fast-forwarded by hand `a5d962a` → `ba3922f`. The 54-extension offline smoke and `tests/plan-focus.test.js` pass against its npm Pi 1.10.0. | Held | The install directory holds the screen socket of the running Play2Train session; `pi-dash-host update RedMachine` waits until that session has ended. |
 | sparky0 | Its `main` carried one unpushed commit (`c7bf506`, a changelog entry of 13 December), so it could not be fast-forwarded. That commit was merged into `main` (`2aa5cc3`) and pushed; `scripts/update-fleet.sh --hosts sparky0` then passed its 40 checks. | `pi-dash-host update`, relay online | Done. sparky0 and OrangeLightning are at `2aa5cc3`, which differs from `ba3922f` only by that changelog entry; the other machines take it with their next update. |
-| gbig05, gbrain | Not reached | Not reached | No route to host; connection refused. To be retried when they answer. |
+| gbig05, gbrain | Skipped | Skipped | Unreachable on 18 December (no route to host; connection refused). Left out by decision; it is not known whether either carries a fleet install. |
 
-The script also updated the Pi runtime from `823b7be` to `dc005b0` and replaced `~/.pi/agent/AGENTS.md` on every machine it updated, with its usual backup. Each machine's `~/GatPi-Fleet` checkout was fast-forwarded to `e70590a`; sessions do not load the bridge from it but from the copy `pi-dash-host` installs in `~/.local/share/pi-dash`. Not touched: `mattLinuxNew`, which is another person's account. `shmeaServers` is ghome.
+The script also updated the Pi runtime from `823b7be` to `dc005b0` and replaced `~/.pi/agent/AGENTS.md` on every machine it updated, with its usual backup. The `~/GatPi-Fleet` checkout was fast-forwarded to `e70590a` on each machine that has one (RedMachine has none); sessions do not load the bridge from it but from the copy `pi-dash-host` installs in `~/.local/share/pi-dash`. Not touched: `mattLinuxNew`, which is another person's account. `shmeaServers` is ghome.
 
 Remaining:
 
 1. `pi-dash-host update RedMachine` once the Play2Train session has ended. Until then prompts sent from pi-dash to RedMachine are not counted as operator prompts.
-2. gbig05 and gbrain: `scripts/update-fleet.sh --hosts <host>` and the pi-dash bridge once they are reachable.
-3. Two weeks later, rerun `scripts/audit-pi-sessions.py` on each machine and compare `planAdherence.byMonth` with the December baseline.
+2. Two weeks later, rerun `scripts/audit-pi-sessions.py` on each machine and compare `planAdherence.byMonth` with the December baseline.
