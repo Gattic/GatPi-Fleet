@@ -144,3 +144,8 @@ Line-number and line-range audit against the current worktree files. This table 
 | `PLAN-10-M6-stage0-evidence-request.md` | No line-range citations; §1, §2.1, §2.2 and §6 resolve to headings; lines 44 and 51 are supplier-table rows (separator and `S0-INPUT-CONFIRM-A/B`) | MATCH |
 | `PLAN-10-cross-project-workspaces.md` | No line-range citations; `src/cart.ts:41` is an illustrative example, not a repository target | MATCH |
 | Fleet `docs/WORKSPACE-LIVE-ACCEPTANCE.md` | Runbook fixture line citations at lines 268, 291 and 386 resolve to synthetic `src/main.js` lines 1, 2 and 3 produced by Harness `tests/fixtures/workspace.js:28` and the append at runbook line 375 | MATCH |
+| `PLAN-10-M6-approval-decision-03.md` | Stage 0 evidence packet §4.4 lines 135–153; containment evidence lines 61–72; delayed recovery lines 41–62; resolved against the current worktree files | MATCH |
+
+## Decision update — D3c
+
+**D3c · Operating arrangement recorded 2026-12-19 08:42 UTC — attended simultaneous local-console plan; Stage 0 HOLD.** The requester directed a Stage 0 decision on whether an already-available isolated control platform can enforce both stop deadlines independently of ghome's guest, the pilot link and a person on site, and to adopt the attended local-console plan if not. [Decision 03](PLAN-10-M6-approval-decision-03.md) finds no such platform demonstrated on the current evidence, supersedes Decision 02's Option C operating arrangement (its technical baseline selection and safety boundaries remain), and adopts the attended simultaneous local-console plan. D3 remains open; all 18 cells remain HOLD; live execution stays HOLD and G1a stays paused.

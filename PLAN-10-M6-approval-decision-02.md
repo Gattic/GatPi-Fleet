@@ -51,3 +51,6 @@ I read this as authority to make the owner-fillable policy choices and to carry 
 2. Create the refreshed combined staged-input manifest from the selected baseline and confirm its digest out of band.
 3. Complete every Stage 0 field with actual people, contacts, limits, UTC window, custodian, retention and failure-hold arrangements; approve the required runbook amendment. Have an independent validator and custodian register the completed record.
 4. Only after a valid Stage 0 may a separate Stage 1 **P** preparation decision be considered. Live O1–O5 and both teardown receipts remain mandatory for M6 acceptance.
+---
+
+**Superseded operating arrangement (2026-12-19):** [Decision 03](PLAN-10-M6-approval-decision-03.md) finds no already-available isolated control platform demonstrated for Option C and adopts the attended simultaneous local-console plan. The Option C ruling above is historical; the technical baseline selection, safety boundaries and Stage 0 HOLD remain unchanged.
