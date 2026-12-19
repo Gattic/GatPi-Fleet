@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Component, OverlayOptions, TUI, TuiMouseEvent } from "@earendil-works/pi-tui";
 import { sessionDirName } from "../src/manager/actions/sessions.ts";
 import type { GitOperationResult, GitService, GitSummary } from "../src/manager/actions/git.ts";
+import { UncertainCommandError } from "../src/manager/collectors/bridges.ts";
 import { GpuMonitor } from "../src/manager/collectors/gpu.ts";
 import type { MachineInfo } from "../src/manager/collectors/machine.ts";
 import { ContextWindows } from "../src/manager/context/windows.ts";
@@ -114,7 +115,11 @@ function harness(sessionRoot: string, advisor?: HermesAdvisorClient, git: GitSer
 		requestRender: () => {},
 	} as unknown as TUI;
 	const sent: Command[] = [];
-	const network = { remotes, remote: (host: string) => remotes.get(host), isConnected: () => true, send: async (_row: SessionRow, command: Command) => void sent.push(command) } as unknown as Network;
+	let sendError: Error | undefined;
+	const network = { remotes, remote: (host: string) => remotes.get(host), isConnected: () => true, send: async (_row: SessionRow, command: Command) => {
+		if (sendError) throw sendError;
+		sent.push(command);
+	} } as unknown as Network;
 	const store = new Store(() => {});
 	const feedback: HermesFeedbackEvent[] = [];
 	const advisorService = advisor ?? {
@@ -172,6 +177,7 @@ function harness(sessionRoot: string, advisor?: HermesAdvisorClient, git: GitSer
 		failRecovery: (error: Error) => { recoveryError = error; },
 		restarted,
 		failRestart: (error: Error) => { restartError = error; },
+		failSend: (error: Error | undefined) => { sendError = error; },
 		sent,
 		quits: () => quits,
 		feedback,
@@ -1163,6 +1169,24 @@ test("M and T switch the model and thinking level; Z compacts after asking, only
 	assert.equal(ui.dialog(), undefined, "no dialog while working");
 	assert.match(strip(ui.app.render(120).at(-1) ?? ""), /proj is working; compact it when it is idle/);
 	assert.equal(ui.sent.length, sent);
+});
+
+test("a failed session command reports the error without an unhandled rejection", async () => {
+	const ui = harness("/nonexistent");
+	ui.store.setState(101, session({}));
+	ui.failSend(new UncertainCommandError("No acknowledgement; execution outcome is unknown"));
+	const unhandled: unknown[] = [];
+	const onUnhandled = (reason: unknown) => void unhandled.push(reason);
+	process.on("unhandledRejection", onUnhandled);
+	try {
+		ui.press("L", "y");
+		await eventually(() => assert.match(strip(ui.app.render(120).at(-1) ?? ""), /proj: No acknowledgement; execution outcome is unknown/));
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.deepEqual(unhandled, [], "the reported failure must not escape as an unhandled rejection");
+		assert.deepEqual(ui.sent, []);
+	} finally {
+		process.off("unhandledRejection", onUnhandled);
+	}
 });
 
 test("S restarts the same saved conversation after confirmation, only when idle with no answering ask and a saved file", async () => {

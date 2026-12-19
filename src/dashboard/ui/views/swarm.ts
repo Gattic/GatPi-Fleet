@@ -204,7 +204,7 @@ export class SwarmPage implements Page {
 			if (data === "p" || data === "u" || data === "x") {
 				const operation: SwarmControlOperation = data === "p" ? "pause" : data === "u" ? "resume" : "cancel";
 				host.confirm(`${operation[0].toUpperCase()}${operation.slice(1)} swarm run?`, `Run ${run.runId}\nState ${run.state} · seq ${run.seq}\nThis ${operation === "cancel" ? "cancels the run and interrupts owned attempts" : operation === "pause" ? "stops new admissions until resumed" : "allows admissions again"}.`, () => {
-					host.send(controlCommand(operation, run), `${operation} requested for ${run.runId}`).catch(() => {});
+					void host.send(controlCommand(operation, run), `${operation} requested for ${run.runId}`);
 				});
 				return true;
 			}
@@ -212,7 +212,7 @@ export class SwarmPage implements Page {
 				host.pick("Message swarm member", run.members.map((member) => ({ label: `@${member.handle} ${member.roleId} ${member.status}`, value: member.handle })), (item) => {
 					host.prompt("Message swarm member", "", "send", (text) => {
 						const command = { ...controlCommand("message", run), recipient: String(item.value), text };
-						host.send(command, `message queued for ${run.runId}`).catch(() => {});
+						void host.send(command, `message queued for ${run.runId}`);
 					});
 				});
 				return true;
