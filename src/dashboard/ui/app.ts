@@ -33,6 +33,7 @@ import { MemoryForm } from "./memory-form.ts";
 import type { Page, PageHost } from "./page.ts";
 import { keyHints, theme } from "./theme.ts";
 import { GitView } from "./git-view.ts";
+import { workspaceHarness, workspaceText } from "../../manager/remote/workspace.ts";
 import { SessionMenu } from "./session-menu.ts";
 import { ContextPage } from "./views/context.ts";
 import { DetailPage } from "./views/detail.ts";
@@ -294,6 +295,7 @@ export class App implements Component {
 		else if (data === "e") this.pickInterrupted();
 		else if (data === "h") this.showHosts();
 		else if (data === "n") this.newSession();
+		else if (data === "W") this.workspaceCopies();
 		// A tab's key opens it, and from it returns to the sessions.
 		else if (tab) this.open(this.view === tab[0] ? "overview" : tab[0]);
 		else if (matchesKey(data, Key.enter)) this.open("detail");
@@ -1021,6 +1023,27 @@ export class App implements Component {
 		} catch (error) {
 			failed(error as Error);
 		}
+	}
+
+	private workspaceCopies(): void {
+		const row = this.selected();
+		const cwd = row && !row.host && rowCwd(row);
+		if (!cwd) return this.notify("Select a local workspace session first", true);
+		let text = "Checking approved copies…";
+		this.read("Workspace copies · advisory · refreshes while open", () => text);
+		const opened = this.overlay;
+		const refresh = async () => {
+			if (this.overlay !== opened) return;
+			try {
+				text = workspaceText(await workspaceHarness().presence(cwd, AbortSignal.timeout(15000)));
+			} catch {
+				text = "Workspace unavailable. Check runtime, bindings, selected workspace and grants. Presence unknown.";
+			}
+			if (this.overlay !== opened) return;
+			this.services.tui.requestRender();
+			setTimeout(refresh, 15000).unref();
+		};
+		void refresh();
 	}
 
 	/** With remote hosts configured, `n` first asks where the session should run. */

@@ -45,7 +45,7 @@ export class ManagerRuntime {
 	/** This machine's session logs, read for the text of assistant turns while the memories are viewed. */
 	private readonly responses: ResponseIndex;
 	private readonly dismissals: Dismissals;
-	private readonly sampler: Sampler;
+	private readonly sampler?: Sampler;
 	private readonly listeners = new Set<() => void>();
 	/** Remote hosts with a sample request in flight. */
 	private readonly sampling = new Set<string>();
@@ -54,12 +54,18 @@ export class ManagerRuntime {
 	/**
 	 * `hosts`: remote hosts (hosts.json names) whose sessions to include; `relay` starts a host's relay (ssh by default);
 	 * `procRoot`: where this machine's processes are read (/proc by default).
+	 * `workspacePilot`: discover sessions through the isolated bridge directory only.
 	 */
-	constructor(options: { agent?: string; runtimeDir?: string; cacheDir?: string; cacheName?: string; procRoot?: string; hosts?: readonly string[]; relay?: (host: string) => readonly string[] } = {}) {
+	constructor(options: { agent?: string; runtimeDir?: string; cacheDir?: string; cacheName?: string; procRoot?: string; workspacePilot?: boolean; hosts?: readonly string[]; relay?: (host: string) => readonly string[] } = {}) {
 		const agent = options.agent ?? agentDir();
-		this.sampler = createProcSampler({ procRoot: options.procRoot });
+		if (options.workspacePilot) {
+			if (options.hosts?.length) throw new Error("Workspace pilot cannot subscribe to dashboard hosts");
+			this.gpu.available = false;
+		} else {
+			this.sampler = createProcSampler({ procRoot: options.procRoot });
+		}
 		this.sessionRoot = join(agent, "sessions");
-		this.recovery = new RecoveryJournal(agent);
+		this.recovery = new RecoveryJournal(agent, options.workspacePilot ? () => null : undefined);
 		this.runtimeDir = options.runtimeDir ?? socketDir();
 		this.cacheDir = options.cacheDir ?? cacheDir();
 		this.store = new Store(() => this.changed());
@@ -67,9 +73,9 @@ export class ManagerRuntime {
 		this.hub = new BridgeHub(this.runtimeDir, {
 			onState: (pid, state) => this.store.setState(pid, state),
 			onBye: (pid, reason) => this.store.bye(pid, reason),
-			onDisconnect: (pid) => this.store.disconnect(pid, pidAlive(pid)),
+			onDisconnect: (pid) => this.store.disconnect(pid, this.sampler ? pidAlive(pid) : false),
 			onIncompatible: (pid, version) => this.store.incompatible(pid, version),
-		});
+		}, { workspacePilot: options.workspacePilot });
 		const remotes = new Map(
 			(options.hosts ?? []).map((name) => [
 				name,
@@ -111,7 +117,7 @@ export class ManagerRuntime {
 		if (entry.host !== undefined) return this.network.remote(entry.host).request("recover", { instanceId: entry.instanceId });
 		const current = this.recovery.interrupted(entry.instanceId);
 		this.hub.scan();
-		this.store.applySample(this.sampler.sample(this.store.targets(), this.gpu.latest), this.gpu.latest, Date.now());
+		this.sampleLocal();
 		return launchSession({ cwd: current.cwd, label: current.name ?? "recovered", sessionFile: current.sessionFile }, hostRows(this.store.ordered(), undefined), this.runtimeDir);
 	}
 
@@ -145,7 +151,7 @@ export class ManagerRuntime {
 		if (target.host !== undefined) return this.network.remote(target.host).request("changeMemory", { cwd: target.cwd, change });
 		// A session that started a moment ago holds a copy too: look for the project's sessions again before changing anything.
 		this.hub.scan();
-		this.store.applySample(this.sampler.sample(this.store.targets(), this.gpu.latest), this.gpu.latest, Date.now());
+		this.sampleLocal();
 		return changeMemory(target.cwd, change, Date.now(), hostRows(this.store.ordered(), undefined), async (row, command) => {
 			if (!row.bridge) throw new Error("session has no bridge");
 			await this.hub.send(row.bridge, command);
@@ -164,7 +170,7 @@ export class ManagerRuntime {
 		const { host, slot, key } = row;
 		const screen = host === undefined
 			? await restartSession(row, this.hub, () => {
-				this.store.applySample(this.sampler.sample(this.store.targets(), this.gpu.latest), this.gpu.latest, Date.now());
+				this.sampleLocal();
 				return hostRows(this.store.ordered(), undefined);
 			}, this.runtimeDir)
 			: await this.network.remote(host).request("restart", { target: { pid: row.pid, sessionId: row.bridge.sessionId, instanceId: row.bridge.instanceId } }, 25_000);
@@ -214,36 +220,45 @@ export class ManagerRuntime {
 		}
 	}
 
+	private sampleLocal(): void {
+		if (this.sampler) this.store.applySample(this.sampler.sample(this.store.targets(), this.gpu.latest), this.gpu.latest, Date.now());
+	}
+
 	start(): void {
 		if (this.timers.length) throw new Error("manager already started");
 		mkdirSync(this.runtimeDir, { recursive: true, mode: 0o700 });
 		const sample = () => {
 			this.interrupted = this.recovery.list();
-			this.store.applySample(this.sampler.sample(this.store.targets(), this.gpu.latest), this.gpu.latest, Date.now());
+			this.sampleLocal();
 			for (const remote of this.network.remotes.values()) this.sampleRemote(remote);
 		};
 		const slow = () => { void this.quota.refresh().then(() => this.changed()); void this.gpu.poll(); };
 		// This machine's session files; each remote host's relay indexes its own and pushes the result.
 		const usage = () => this.usage.scan([...new Set([...this.usage.cwds(), ...hostRows(this.store.ordered(), undefined).flatMap((row) => rowCwd(row) ?? [])])]);
 		for (const remote of this.network.remotes.values()) remote.start();
-		this.sampler.start?.();
+		this.sampler?.start?.();
 		this.hub.scan();
-		sample();
-		slow();
+		// An empty procRoot cannot constrain cgroup or GPU process discovery.
+		// In the pilot do not start those collectors or their periodic refreshes.
+		if (this.sampler) {
+			sample();
+			slow();
+			void this.windows.load();
+			this.timers.push(setInterval(sample, SAMPLE_MS), setInterval(slow, 5000));
+		}
 		this.usage.start();
 		usage();
-		void this.windows.load();
-		this.timers = [
+		this.timers.push(
 			setInterval(() => { this.hub.scan(); this.releaseDismissed(); this.store.tick(Date.now()); this.changed(); }, 1000),
-			setInterval(sample, SAMPLE_MS), setInterval(slow, 5000), setInterval(usage, 15_000),
-		];
+			setInterval(usage, 15_000),
+		);
 	}
 
 	async close(): Promise<void> {
 		for (const timer of this.timers) clearInterval(timer);
 		this.timers = [];
 		this.listeners.clear();
-		this.sampler.close();
+		this.sampler?.close();
 		this.hub.close();
 		for (const remote of this.network.remotes.values()) remote.close();
 		this.usage.close();
