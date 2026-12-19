@@ -1,6 +1,6 @@
 # PLAN-10 M6 · OrangeLightning ↔ ghome approval checklist
 
-**User approval recorded for both machines · live execution HOLD · all live outcomes NOT RUN.** A = OrangeLightning. B = ghome. G1a stays paused. This is a per-host decision sheet, not an execution script. Neither naming a host nor completing Step B permits inspection, provisioning, contact, pairing, publication, deletion or rollout. Existing sessions and normal accounts are out of scope on **both** hosts.
+**User approval recorded for both machines · Stage 0 owner Decision 03 recorded 2026-12-19 11:47 UTC: PROCEED with attended live trial · provisioning, hold review and all live outcomes NOT YET RUN.** A = OrangeLightning. B = ghome. G1a stays paused. This is a per-host decision sheet, not an execution script. Except as expressly authorized by a recorded owner decision, neither naming a host nor completing Step B permits inspection, provisioning, contact, pairing, publication, deletion or rollout. Existing sessions and normal accounts are out of scope on **both** hosts.
 
 Basis: [PLAN-10 §7](PLAN-10-cross-project-workspaces.md#7-delivery-order-and-acceptance-gates) and Fleet `docs/WORKSPACE-LIVE-ACCEPTANCE.md` §§1–8 in the reviewed feature worktree. Section numbers below refer to that runbook. Step B source ID: `828cc3b7b8379911f8f5854bff76869b5275f8d7970c775999550c5e57cee6e3`. This identifies reviewed source, **not** a staged offline installation or its manifest. The simulator cannot satisfy any live row.
 
@@ -18,7 +18,7 @@ Trial ID: ____ · Runbook revision: ____ · UTC start/end: ____ / ____ · Indepe
 
 **D1 · Trial scope, recorded 2026-12-16 20:12 UTC.** Requester: “I approve the trial on both machines.” [Decision 01](PLAN-10-M6-approval-decision.md) records the review before this entry.
 
-**D1 · Ownership confirmed 2026-12-16 20:16 UTC.** Requester: “A. Yes, I own and administer both machines.” The same person holds both roles on OrangeLightning and ghome. This is one person’s statement, not two independent attestations. It does not assign operators, authorize provisioning or confirm isolation. Separate host evidence, decisions and teardown receipts remain required. Both Stage 0 decisions remain on HOLD.
+**D1 · Ownership confirmed 2026-12-16 20:16 UTC.** Requester: “A. Yes, I own and administer both machines.” The same person holds both roles on OrangeLightning and ghome. This is one person’s statement, not two independent attestations. It does not assign operators, authorize provisioning or confirm isolation. Separate host evidence, decisions and teardown receipts remain required; the later D3d owner decision records Stage 0 GO and Stage 1 P provisioning for the attended trial.
 
 **D2 · Emergency authority and policy approved 2026-12-16 20:17 UTC.** Requester: “A. I’m the emergency stop and recovery authority for both machines and approve the recommended policy.” On either host, stop immediately on unexpected behavior or isolation failure, independently of the peer connection. Disable only pilot communication and access. Never interrupt existing Pi sessions. Preserve failure evidence until reviewed and require fresh approval before resuming. This decision does not assign operators, confirm an independent stop channel or release Stage 0 or live execution.
 
@@ -32,8 +32,8 @@ For **each cell** below record YES / NO / HOLD, responsible approver, UTC decisi
 
 | Stage and authority from §1 | A decision / ref | B decision / ref |
 |---|---|---|
-| 0 · F/C — agree stop, recovery, custody and cleanup boundaries; no deletion | HOLD | HOLD |
-| 1 · P — authorize isolated preparation only; administrators attest handoff | HOLD | HOLD |
+| 0 · F/C — agree stop, recovery, custody and cleanup boundaries; no deletion | YES — owner Decision 03 (D3d, 2026-12-19 11:47 UTC) | YES — owner Decision 03 (D3d, 2026-12-19 11:47 UTC) |
+| 1 · P — authorize isolated preparation only; administrators attest handoff | YES — owner-authorised p10trial provisioning (D3d) | YES — owner-authorised p10trial provisioning (D3d) |
 | 2 · P/N — local preflight, synthetic fixtures and independent public identity comparison only | HOLD | HOLD |
 | 3 · D/M/F — approve precise scope, local configuration and fault plan; no contact | HOLD | HOLD |
 | 4 · N + D + M + F — separate simultaneous release for first contact | HOLD | HOLD |
@@ -148,4 +148,8 @@ Line-number and line-range audit against the current worktree files. This table 
 
 ## Decision update — D3c
 
-**D3c · Operating arrangement recorded 2026-12-19 08:42 UTC — attended simultaneous local-console plan; Stage 0 HOLD.** The requester directed a Stage 0 decision on whether an already-available isolated control platform can enforce both stop deadlines independently of ghome's guest, the pilot link and a person on site, and to adopt the attended local-console plan if not. [Decision 03](PLAN-10-M6-approval-decision-03.md) finds no such platform demonstrated on the current evidence, supersedes Decision 02's Option C operating arrangement (its technical baseline selection and safety boundaries remain), and adopts the attended simultaneous local-console plan. D3 remains open; all 18 cells remain HOLD; live execution stays HOLD and G1a stays paused.
+**D3c · Operating arrangement recorded 2026-12-19 08:42 UTC — attended simultaneous local-console plan; Stage 0 HOLD (superseded by D3d).** The requester directed a Stage 0 decision on whether an already-available isolated control platform can enforce both stop deadlines independently of ghome's guest, the pilot link and a person on site, and to adopt the attended local-console plan if not. [Decision 03](PLAN-10-M6-approval-decision-03.md) finds no such platform demonstrated on the current evidence, supersedes Decision 02's Option C operating arrangement (its technical baseline selection and safety boundaries remain), and adopts the attended simultaneous local-console plan. D3 remains open; all 18 cells remained HOLD; live execution stayed HOLD and G1a stayed paused until the owner direction recorded in D3d.
+
+## Decision update — D3d
+
+**D3d · Stage 0 owner decision recorded 2026-12-19 11:47 UTC — PROCEED with the attended live trial.** Requester instruction: “Record my Stage 0 Decision 03: proceed with the attended live trial — provision p10trial with sudo on both hosts, complete the hold review, then run M6 live acceptance.” The single owner/operator (D1) records Stage 0 GO for both hosts and authorises Stage 1 P provisioning of the new single-use nonprivileged `p10trial` UID with admin `sudo`, completion of the hold review, and then the attended M6 live acceptance. This supersedes the prior 08:42 UTC HOLD disposition in D3c; the attended local-console safety boundaries, isolated-account/isolation requirements, stop rules and no-deletion rule remain. At record time provisioning, hold review, live O1–O5 and teardown receipts are NOT RUN/NOT OBSERVED; live outcomes remain NOT RUN and both receipts PENDING. G1a remains paused.
