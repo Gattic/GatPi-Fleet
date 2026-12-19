@@ -98,6 +98,7 @@ export async function workspaceClient(alias: string, op: WorkspaceOperation, aut
 }
 
 export function workspaceText(data: Overview): string {
+	if (!data.results.length) return "No approved workspace copies.";
 	const lines: string[] = [];
 	for (const project of new Set(data.results.map(c => c.project))) {
 		const copies = data.results.filter(c => c.project === project);
@@ -107,7 +108,7 @@ export function workspaceText(data: Overview): string {
 			const dirty = snapshot?.dirty == null ? "unknown" : snapshot.dirty ? "dirty" : "clean";
 			const seen = copy.lastSeen ? new Date(copy.lastSeen).toISOString() : "unknown";
 			const active = copy.sessions?.map(s => s.id).join(", ") || "unknown";
-			lines.push(`  ${copy.label} · ${copy.key} · ${copy.status}`, `  ${snapshot?.branch || "—"} ${snapshot?.head?.slice(0, 10) || "—"} · ${dirty} · sessions ${active} · observed ${seen}`);
+			lines.push(`  ${copy.label} · ${copy.key} · ${copy.status}`, `  ${snapshot?.branch || "—"} ${snapshot?.head?.slice(0, 10) || "—"} · ${dirty} · sessions ${active} · observed ${seen} · presence ${copy.presence || "unknown"}`);
 		}
 	}
 	for (const overlap of data.overlaps) lines.push(`Possible overlap: ${overlap.copies.join(" / ")}`, ...overlap.paths.map(path => `  ${path}`));

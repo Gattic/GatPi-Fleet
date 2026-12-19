@@ -680,6 +680,8 @@ export interface ReaderOptions {
 	keepPosition?: boolean;
 	/** Open at the end of the text and follow it as it grows, until scrolled. */
 	follow?: boolean;
+	/** Shrink the frame to its content instead of padding to the terminal height. */
+	fit?: boolean;
 	height: () => number;
 	/** Hints for the keys `onKey` handles. */
 	keys: [string, string][];
@@ -717,11 +719,11 @@ export class Reader implements Component {
 	}
 
 	render(width: number): string[] {
-		const height = Math.max(1, this.options.height() - 2);
+		const maxHeight = Math.max(1, this.options.height() - 2);
 		this.pane.setText(this.options.text(), this.options.keepPosition);
-		const view = this.pane.render(frameInner(width), height);
+		const view = this.pane.render(frameInner(width), maxHeight);
 		const body = [...view.lines];
-		while (body.length < height) body.push("");
+		if (!this.options.fit) while (body.length < maxHeight) body.push("");
 		const total = view.above + view.lines.length + view.below;
 		const position = total > view.lines.length ? `${theme.muted(`${view.above + 1}–${view.above + view.lines.length}/${total}`)}  ` : "";
 		const title = typeof this.options.title === "function" ? this.options.title() : this.options.title;
