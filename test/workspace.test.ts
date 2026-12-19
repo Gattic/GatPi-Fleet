@@ -70,3 +70,12 @@ test("workspace display keeps exact origins and never describes a disconnected c
 	assert.match(text, /laptop:two · unavailable\n.*sessions unknown/);
 	assert.match(text, /Possible overlap: desk:one \/ laptop:two\n  src\/cart.ts/);
 });
+
+test("workspace display marks presence-advertising copies and avoids an empty overlay", () => {
+	const text = workspaceText({ results: [
+		{ project: "shop", key: "desk:one", host: "desk", label: "main", status: "complete", snapshot: { head: "abc", branch: "work", dirty: false }, lastSeen: 1700000000000, presence: "active", sessions: [{ id: "live" }] },
+	], remaining: [], overlaps: [] });
+	assert.match(text, /desk:one · complete/);
+	assert.match(text, /sessions live · observed 2023-11-14T22:13:20\.000Z · presence active/);
+	assert.equal(workspaceText({ results: [], remaining: [], overlaps: [] }), "No approved workspace copies.");
+});

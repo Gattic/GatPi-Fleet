@@ -8,7 +8,7 @@ import { QuotaMonitor } from "../src/manager/collectors/quota.ts";
 import { Store } from "../src/manager/model/store.ts";
 import { activityLane, gauge, planBar, sparkline, splitBar, stackedArea, stackedBar, stretch } from "../src/dashboard/ui/charts.ts";
 import { LANE } from "../src/manager/model/status.ts";
-import { AskView } from "../src/dashboard/ui/overlays.ts";
+import { AskView, Reader } from "../src/dashboard/ui/overlays.ts";
 import { theme } from "../src/dashboard/ui/theme.ts";
 import { detailState, renderDetail } from "../src/dashboard/ui/views/detail.ts";
 import { contextRows, contextState, renderContext } from "../src/dashboard/ui/views/context.ts";
@@ -788,4 +788,19 @@ test("the ask view fills 80×24 and 150×45 with the newest answer in view, and 
 	const tui = { terminal: { rows: 24, columns: 80 }, requestRender: () => {} } as unknown as TUI;
 	const failed = new AskView(tui, { target: "1 proj", asks: () => asks.slice(0, 2), height: () => 24, onAsk: async () => {}, onClose: () => {} });
 	assert.match(failed.render(80).map(strip).join("\n"), /Why did it fail\?[\s\S]*✖ prompt is too long/);
+});
+
+test("content-sized reader omits empty rows while full readers still fill the viewport", () => {
+	const options = {
+		title: "Workspace copies",
+		text: () => "gatpi-fleet\n  GatPi Fleet · live · presence active",
+		plain: true,
+		height: () => 24,
+		keys: [["Esc", "close"] as [string, string]],
+		onKey: () => {},
+	};
+	const fitted = new Reader({ ...options, fit: true }).render(80).map(strip);
+	assert.equal(fitted.length, 4, "header + two content rows + footer");
+	assert.match(fitted.join("\n"), /presence active/);
+	assert.equal(new Reader(options).render(80).length, 24, "ordinary readers keep the existing full-height frame");
 });

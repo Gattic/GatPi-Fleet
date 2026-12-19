@@ -1030,7 +1030,7 @@ export class App implements Component {
 		const cwd = row && !row.host && rowCwd(row);
 		if (!cwd) return this.notify("Select a local workspace session first", true);
 		let text = "Checking approved copies…";
-		this.read("Workspace copies · advisory · refreshes while open", () => text);
+		this.read("Workspace copies · advisory · refreshes while open", () => text, false, true);
 		const opened = this.overlay;
 		const refresh = async () => {
 			if (this.overlay !== opened) return;
@@ -1385,7 +1385,7 @@ export class App implements Component {
 	}
 
 	/** Plain text full screen, read again on every render: a tool's output, a job's log. */
-	private read(title: string, text: () => string, follow = false): void {
+	private read(title: string, text: () => string, follow = false, fit = false): void {
 		this.show(
 			new Reader({
 				title,
@@ -1393,6 +1393,7 @@ export class App implements Component {
 				plain: true,
 				keepPosition: true,
 				follow,
+				fit,
 				height: () => this.services.tui.terminal.rows,
 				keys: [["Home/End", "top/end"], ["Esc", "close"]],
 				onKey: (data) => {
