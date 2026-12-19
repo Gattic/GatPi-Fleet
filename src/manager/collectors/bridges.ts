@@ -1,5 +1,5 @@
 // Discovers bridge sockets, keeps one connection per pi process, and sends commands.
-import { readdirSync, unlinkSync } from "node:fs";
+import { lstatSync, readdirSync, unlinkSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { join } from "node:path";
 import { endpointIsFile, endpointRoot } from "../../platform/index.ts";
@@ -62,10 +62,12 @@ export class BridgeHub {
 	private nextId = 1;
 	private readonly dir: string;
 	private readonly events: BridgeEvents;
+	private readonly workspacePilot: boolean;
 
-	constructor(dir: string, events: BridgeEvents) {
+	constructor(dir: string, events: BridgeEvents, options: { workspacePilot?: boolean } = {}) {
 		this.dir = dir;
 		this.events = events;
+		this.workspacePilot = options.workspacePilot === true;
 	}
 
 	scan(): void {
@@ -78,7 +80,11 @@ export class BridgeHub {
 		for (const name of names) {
 			const pid = pidFromSocketName(name);
 			if (pid === undefined || this.connections.has(pid)) continue;
-			if (!pidAlive(pid)) {
+			if (this.workspacePilot) {
+				// A stale socket name is not authority to probe a possibly reused PID.
+				const file = lstatSync(join(this.dir, name), { throwIfNoEntry: false });
+				if (!file?.isSocket() || file.uid !== process.getuid?.()) continue;
+			} else if (!pidAlive(pid)) {
 				// A socket file is left behind by a pi that crashed or was killed; a named pipe goes with its server.
 				if (endpointIsFile()) {
 					try {

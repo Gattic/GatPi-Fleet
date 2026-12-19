@@ -378,6 +378,8 @@ For remote hosts, run `pi-dash-host add HOST` to update the relay, then `/reload
 
 ## Remote hosts
 
+For an explicitly paired [cross-project workspace](docs/CROSS-PROJECT-WORKSPACES.md), select a local session and press `W` to compare its copies, recent sessions and overlapping edits. This optional pilot is separate from adding a dashboard host.
+
 pi-dash also shows and drives the pi sessions of other machines. It reaches them over ssh, so a
 host needs nothing that listens on the network, and adding a machine is one command run here:
 

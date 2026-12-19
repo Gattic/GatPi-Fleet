@@ -806,6 +806,7 @@ const HELP: [string, [string, string][]][] = [
 		[
 			["n", "new session in a project (→ its history: resume a saved conversation), or a new project in any folder or a new one"],
 			["r", "resume interrupted session / pick from the selected project"],
+			["W", "compare workspace copies, live sessions and overlapping changes from a local session"],
 			["e", "find interrupted sessions across projects; resume or dismiss"],
 			["c / C", "close session / close and start a new one"],
 			["S", "restart session: close gracefully and resume the same saved conversation"],

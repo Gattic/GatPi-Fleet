@@ -235,10 +235,18 @@ function serve(): void {
 	scanUsage();
 }
 
-if (process.argv[2] === "install") {
+if (process.argv[2] === "workspace" && process.argv.length === 3) {
+	try {
+		const { serveWorkspace } = await import("../manager/remote/workspace.ts");
+		await serveWorkspace();
+	} catch {
+		process.stderr.write("Workspace request refused or unavailable\n");
+		process.exitCode = 1;
+	}
+} else if (process.argv[2] === "install") {
 	execFileSync("pi", ["install", dirname(dirname(dirname(fileURLToPath(import.meta.url))))], { stdio: "inherit" });
 } else if (process.argv.length > 2) {
-	process.stderr.write("usage: pi-dash-relay [install]\n");
+	process.stderr.write("usage: pi-dash-relay [install|workspace]\n");
 	process.exit(2);
 } else {
 	serve();
