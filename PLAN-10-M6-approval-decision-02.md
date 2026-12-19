@@ -34,7 +34,7 @@ I read this as authority to make the owner-fillable policy choices and to carry 
 | Refreshed combined staged input | **MISSING** | No combined current manifest or owner-confirmed out-of-band digest exists. |
 | Operators, administrators, window, limits and custody | **MISSING** | No named operators, concrete UTC window, administrator platform attestations, evidence custodian, retention reference or failure-hold appointment exists. |
 | Independent validation and Stage 0 registration | **NOT PERFORMED** | The author of this decision cannot also be its independent validator. No validator or custodian has been appointed. |
-| Stage 0 | **HOLD** | Both owner cells remain HOLD; policy agreement cannot substitute for the missing evidence above. |
+| Stage 0 | **HOLD at time of Decision 02** | Both owner cells remained HOLD; policy agreement could not substitute for the missing evidence above. Superseded by the owner's Decision 03 direction recorded 2026-12-19 11:47 UTC. |
 | Stages 1–8 | **HOLD / BLOCKED / NOT RUN** | As recorded in [Decision 01](PLAN-10-M6-approval-decision.md); no downstream stage was attempted. |
 | Live O1–O5 | **0/5 — ALL NOT RUN** | No live observation supports acceptance. |
 | Teardown receipts A / B | **PENDING / PENDING** | No pilot was started and no receipt is claimed. |
@@ -53,4 +53,4 @@ I read this as authority to make the owner-fillable policy choices and to carry 
 4. Only after a valid Stage 0 may a separate Stage 1 **P** preparation decision be considered. Live O1–O5 and both teardown receipts remain mandatory for M6 acceptance.
 ---
 
-**Superseded operating arrangement (2026-12-19):** [Decision 03](PLAN-10-M6-approval-decision-03.md) finds no already-available isolated control platform demonstrated for Option C and adopts the attended simultaneous local-console plan. The Option C ruling above is historical; the technical baseline selection, safety boundaries and Stage 0 HOLD remain unchanged.
+**Superseded operating arrangement (2026-12-19):** [Decision 03](PLAN-10-M6-approval-decision-03.md) finds no already-available isolated control platform demonstrated for Option C and adopts the attended simultaneous local-console plan. The Option C ruling above is historical; the technical baseline selection and safety boundaries remain. Stage 0 HOLD was superseded later on 2026-12-19 11:47 UTC by the owner's Decision 03 direction to proceed with the attended live trial.
