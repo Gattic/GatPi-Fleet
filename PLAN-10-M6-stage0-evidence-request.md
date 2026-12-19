@@ -408,3 +408,6 @@ The later production of `S0-VALIDATION-01` (`VALID_YES`) and `S0-REGISTER-01` (`
 - [ ] Confirm validator outcome is `VALID_YES` with all ten checks `PASS` and evidence references; otherwise record `REGISTERED_HOLD` or `REJECTED_NOT_REGISTERED` — never infer a pass or alter a supplier's bytes.
 - [ ] Store `S0-VALIDATION-01`, `S0-INDEX-01`, the owner terms/decisions and all supporting artifacts together; record `S0-REGISTER-01` bound to their digests and keep the Stage 0/live holds unchanged.
 - [ ] Return a receipt stating registration outcome, exact stored digest list, missing/invalid items if any, and next review deadline; do not authorize staging, host access, deletion or Stage 1 preparation.
+---
+
+**Route status (2026-12-19): NOT SELECTED FOR THE ACTIVE PLAN.** [Decision 03](PLAN-10-M6-approval-decision-03.md) adopts the attended simultaneous local-console plan because no already-available Route C platform is demonstrated. This Route C evidence packet is retained as historical specification only; it is not the active Stage 0 path. Stage 0 remains HOLD and all existing holds are unchanged.
