@@ -31,8 +31,8 @@ export interface PageHost {
 	changeMemory(target: MemoryTarget, change: MemoryChange): Promise<MemoryRow | null>;
 	/** Run a session command (by its key) on the selected session. */
 	command(key: string): void;
-	/** Send a typed command to the selected session and report its receipt; the app reports failures. */
-	send(command: Command, success: string): Promise<unknown>;
+	/** Send a typed command to the selected session: resolves to its receipt, or undefined after the app reports a failure. */
+	send(command: Command, success: string): Promise<unknown | undefined>;
 	notify(text: string, error?: boolean): void;
 }
 

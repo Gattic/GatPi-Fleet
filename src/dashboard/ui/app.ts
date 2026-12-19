@@ -163,7 +163,10 @@ export class App implements Component {
 			},
 			send: (command, success) => {
 				const row = this.selected();
-				if (!row) return Promise.reject(new Error("No session selected"));
+				if (!row) {
+					this.notify("No session selected", true);
+					return Promise.resolve(undefined);
+				}
 				return this.send(row, command, success);
 			},
 			notify: (text, error) => this.notify(text, error),
@@ -499,7 +502,7 @@ export class App implements Component {
 		return true;
 	}
 
-	private send(row: SessionRow, command: Command, success: string): Promise<unknown> {
+	private send(row: SessionRow, command: Command, success: string): Promise<unknown | undefined> {
 		return this.services.network.send(row, command).then(
 			(receipt) => {
 				this.notify(success);
@@ -507,7 +510,7 @@ export class App implements Component {
 			},
 			(error: Error) => {
 				this.notify(`${rowLabel(row)}: ${error.message}`, true);
-				throw error;
+				return undefined;
 			},
 		);
 	}
