@@ -1,6 +1,6 @@
 # Plan 11: keep long sessions on the overarching plan
 
-**Status: merged to `main`, pushed and rolled out to OrangeLightning, ghome, RedMachine and nine further machines. Open: the pi-dash bridge on RedMachine and the two-week comparison (Section 8).** Long sessions drift into side investigations and paperwork while the plan they started from sits untouched. This plan gives every long session a persistent plan anchor, bounds supporting work, points prompt suggestions back at the plan, and shows drift before I have to ask. Most changes are in GatPi-Harness; one display change is in GatPi-Fleet; the instructions change in `~/.pi/agent/AGENTS.md`.
+**Status: merged to `main`, pushed and rolled out to OrangeLightning, ghome, RedMachine and nine further machines. Rollout completed 19 December 2026; open: the two-week comparison, due 2 January 2027 (Section 8).** Long sessions drift into side investigations and paperwork while the plan they started from sits untouched. This plan gives every long session a persistent plan anchor, bounds supporting work, points prompt suggestions back at the plan, and shows drift before I have to ask. Most changes are in GatPi-Harness; one display change is in GatPi-Fleet; the instructions change in `~/.pi/agent/AGENTS.md`.
 
 ## 1. What goes wrong
 
@@ -140,7 +140,7 @@ All four were delegated to the implementation and decided as recommended.
 | 2 | Done. | PLAN-10 call-sequence replay: outcomes stay at 6 and end 5 complete, 1 blocked; the seventh root item and 11 M6 goals are recorded as added (this plan said ten; the recording has 11). Planned progress 17 of 19. |
 | 3 | Done. | With the plan focus, all four PLAN-10 and LOAD-01 replays name the open outcome. HavenModels had closed its roadmap, so its suggestions have no plan to return to; they propose work instead of documents. After "Circle back", the continuation names PLAN-10 and M6. |
 | 4 | Done. | A signal shows 33 prompts before my first drift question in PLAN-10, 13 before in HavenModels and 13 before in LOAD-01. HavenModels shows the document signal only, in the agent's turn context: with no roadmap there is nothing to count prompts against and no pi-dash marker. A real Pi with the Fleet bridge and the Harness roadmap counted eight prompts sent through the bridge and showed `⚠` in the dashboard row. |
-| 5 | Counters done. Rollout done except the pi-dash bridge on RedMachine. The two-week comparison is open. | `scripts/audit-pi-sessions.py` reproduces Section 1 on all three machines: 431 sessions, 38 drift questions in 14 sessions, 18 in December. |
+| 5 | Counters and rollout done 19 December 2026 (11/11 hosts PASS; RedMachine updated in place). Two-week comparison started 19 December 2026 20:40 UTC; due 2 January 2027 20:40 UTC. | `scripts/audit-pi-sessions.py` reproduces Section 1 on all three machines: 431 sessions, 38 drift questions in 14 sessions, 18 in December. `scripts/compare-plan-adherence.py` is on Harness main and the initial comparison against the stored baseline shows prompts 2821→2830 (+9) and no change in the other counters. |
 
 Gates: Harness `npm run check` (394 test files), lint and typecheck pass. Fleet `tsc`, 421 unit tests and 56 end-to-end tests pass.
 
@@ -159,13 +159,14 @@ Rollout (18 December 2026). Targets: Harness `ba3922f`, Fleet `e70590a`, Pi runt
 | ghome | `scripts/update-fleet.sh`, 40 checks pass | `pi-dash-host update`, relay online | Done. Running sessions were not restarted. |
 | gbig00–gbig04, sparky1, sparky2 | `scripts/update-fleet.sh`, 40 checks pass on each | `pi-dash-host update`, relay online | Done. The two sessions running on gbig03 are still running. |
 | doofusrick | `scripts/update-fleet.sh`, 40 checks pass, run after the others had passed | `pi-dash-host update`, relay online | Done. |
-| RedMachine | Detached checkout fast-forwarded by hand `a5d962a` → `ba3922f`. The 54-extension offline smoke and `tests/plan-focus.test.js` pass against its npm Pi 1.10.0. | Held | The install directory holds the screen socket of the running Play2Train session; `pi-dash-host update RedMachine` waits until that session has ended. |
+| RedMachine | Detached checkout fast-forwarded by hand `ba3922f` → `9c794d5`. | Updated in place | The Fleet payload was updated to `fc693c0` on 19 December while preserving the active Play2Train screen socket. |
 | sparky0 | Its `main` carried one unpushed commit (`c7bf506`, a changelog entry of 13 December), so it could not be fast-forwarded. That commit was merged into `main` (`2aa5cc3`) and pushed; `scripts/update-fleet.sh --hosts sparky0` then passed its 40 checks. | `pi-dash-host update`, relay online | Done. sparky0 and OrangeLightning are at `2aa5cc3`, which differs from `ba3922f` only by that changelog entry; the other machines take it with their next update. |
 | gbig05, gbrain | Skipped | Skipped | Unreachable on 18 December (no route to host; connection refused). Left out by decision; it is not known whether either carries a fleet install. |
 
 The script also updated the Pi runtime from `823b7be` to `dc005b0` and replaced `~/.pi/agent/AGENTS.md` on every machine it updated, with its usual backup. The `~/GatPi-Fleet` checkout was fast-forwarded to `e70590a` on each machine that has one (RedMachine has none); sessions do not load the bridge from it but from the copy `pi-dash-host` installs in `~/.local/share/pi-dash`. Not touched: `mattLinuxNew`, which is another person's account. `shmeaServers` is ghome.
 
+Rollout completion (19 December 2026). The follow-up fleet run `rollout-5-1-3-20261220` finished at `2026-12-19T20:23:26Z` with 11/11 hosts PASS and 40 checks each: Harness `9c794d5`, Fleet `fc693c0`, AGENTS.md `69c0e035` (evidence `/home/robert/GatPi-Harness/.pi/fleet-update-rollout-5-1-3-20261220`). RedMachine's Harness was fast-forwarded to `9c794d5` and its installed Fleet payload was updated to `fc693c0` in place, preserving the running Play2Train session and screen socket. The two-week measurement clock starts at `2026-12-19T20:40:00Z`; the December baseline was captured at `2026-12-19T20:50:13Z` in `/home/robert/GatPi-Harness/.pi/session-audit/plan-focus-baseline-2026-12.json`.
+
 Remaining:
 
-1. `pi-dash-host update RedMachine` once the Play2Train session has ended. Until then prompts sent from pi-dash to RedMachine are not counted as operator prompts.
-2. Two weeks later, rerun `scripts/audit-pi-sessions.py` on each machine and compare `planAdherence.byMonth` with the December baseline.
+1. After `2027-01-02T20:40:00Z`, rerun `scripts/compare-plan-adherence.py` against the stored December baseline and compare `planAdherence.byMonth` with Section 1.
