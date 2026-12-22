@@ -657,7 +657,7 @@ node scripts/delegation-smoke.ts ../delegation-lifecycle-harness
 ```
 
 Use Linux, Node.js 22.19 or newer, Git, a POSIX shell and a Harness-compatible `pi` on PATH
-(tested with Pi 1.10.0). Install dependencies in both checkouts first. To select another local
+(tested with Pi 1.11.0). Install dependencies in both checkouts first. To select another local
 Pi executable, set `PI_SUBAGENT_RPC_COMMAND` to its absolute path. The script runs Harness's
 `tests/swarm-e2e-real-rpc.test.js` with real RPC children and a scripted provider on loopback;
 no provider credentials, deployed dashboard, `screen` or `tmux` are needed.
