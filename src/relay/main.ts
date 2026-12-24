@@ -138,7 +138,7 @@ function serve(): void {
 			if (typeof path !== "string") throw new Error("invalid path");
 			return listDirectories(path);
 		},
-		launch: ({ cwd, label, sessionFile, create }) => launchSession({ cwd: expandDirectory(cwd), label, sessionFile, create: create === true }, sessionFile ? launchRows() : [], dir),
+		launch: ({ cwd, label, sessionFile, create, trustFolder }) => launchSession({ cwd: expandDirectory(cwd), label, sessionFile, create: create === true, trustFolder: trustFolder === true }, sessionFile ? launchRows() : [], dir),
 		restart: ({ target }) => {
 			const row = launchRows().find((row) => row.bridge && sameSession(row.bridge, target));
 			if (!row) throw new Error("Session changed; refresh before restarting");

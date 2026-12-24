@@ -54,11 +54,13 @@ const Directory = { host: Type.Union([text(255), Type.Null()]), path: text(4096)
 export const DirectoriesRequestSchema = object(Directory);
 export type DirectoriesRequest = Static<typeof DirectoriesRequestSchema>;
 export const directoriesRequest = Schema.Compile(DirectoriesRequestSchema);
+// Only fresh launches can carry an explicit decision about the folder shown on the phone.
+const FreshLaunch = { requestId: RequestId, epoch: RequestId, trustFolder: Type.Optional(Type.Literal(true)) };
 export const LaunchRequestSchema = Type.Union([
-	// A listed project, or with `sessionRef` a session of its history.
-	object({ requestId: RequestId, epoch: RequestId, projectId: Reference, sessionRef: Type.Optional(Reference) }),
+	object({ requestId: RequestId, epoch: RequestId, projectId: Reference, sessionRef: Reference }),
+	object({ ...FreshLaunch, projectId: Reference }),
 	// A new project: a directory pi need not have run in, or with `folder` a new one made in it.
-	object({ requestId: RequestId, epoch: RequestId, directory: object({ ...Directory, folder: Type.Optional(text(255)) }) }),
+	object({ ...FreshLaunch, directory: object({ ...Directory, folder: Type.Optional(text(255)) }) }),
 ]);
 export const GitRequestSchema = object({ requestId: RequestId, epoch: RequestId, revision: Reference, action: Type.Union([
 	object({ kind: Type.Literal("pull") }), object({ kind: Type.Literal("push") }),

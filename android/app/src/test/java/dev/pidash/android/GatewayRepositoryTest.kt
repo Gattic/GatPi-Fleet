@@ -135,6 +135,10 @@ class GatewayRepositoryTest {
         app.launch(project)
         assertEquals(listOf("GET /api/v1/projects", "POST /api/v1/sessions"), vpn.requests.filter { it != "GET /api/v1/events" })
         assertNull("the launch receipt came back", app.pending())
+        assertTrue(!vpn.launches.single().has("trustFolder"))
+        app.launch(project, trustFolder = true)
+        assertTrue(vpn.launches.last().getBoolean("trustFolder"))
+        assertEquals(project.id, vpn.launches.last().getString("projectId"))
     }
 
     @Test fun aProjectsMemoriesAreAskedForWithAQuestionAndLeaveNoReceipt() {
@@ -176,8 +180,10 @@ class GatewayRepositoryTest {
         assertEquals(true, app.launch(directory, null)?.accepted)
         assertJson("""{"host":"box00","path":"/home/user/code"}""", gateway.launches.single().getJSONObject("directory"))
         assertEquals("Accepted: New project · code. Completion is shown in session state.", app.message())
-        assertEquals(true, app.launch(directory, "fresh")?.accepted)
+        assertTrue(!gateway.launches.single().has("trustFolder"))
+        assertEquals(true, app.launch(directory, "fresh", trustFolder = true)?.accepted)
         val made = gateway.launches.last()
+        assertTrue(made.getBoolean("trustFolder"))
         assertJson("""{"host":"box00","path":"/home/user/code","folder":"fresh"}""", made.getJSONObject("directory"))
         assertTrue("a directory takes the place of a listed project", !made.has("projectId") && made.has("requestId") && made.has("epoch"))
         assertNull("the launch receipt came back", app.pending())
@@ -185,6 +191,7 @@ class GatewayRepositoryTest {
         // What the host refuses is its reason, and nothing is left to reconcile.
         gateway.launchReceipt = { id -> JSONObject().put("requestId", id).put("state", "failed").put("error", "/home/user/code/fresh already exists; open it instead") }
         val refused = app.launch(directory, "fresh")
+        assertTrue("trust is not sticky", !gateway.launches.last().has("trustFolder"))
         assertEquals(listOf(false, "/home/user/code/fresh already exists; open it instead"), listOf(refused?.accepted, refused?.reason))
         assertNull(app.pending())
 
@@ -342,9 +349,9 @@ class GatewayRepositoryTest {
         fun memories(project: Project, query: MemoryQuery, offset: Int) = onMain { repository.memories(project, query, offset) }
         fun changeMemory(project: Project, change: MemoryChange) = onMain { repository.changeMemory(project, change) }
         fun message() = repository.state.value.message
-        fun launch(project: Project) = onMain { repository.launch(project, null) }
+        fun launch(project: Project, trustFolder: Boolean = false) = onMain { repository.launch(project, null, trustFolder) }
         fun directory(host: String?, path: String) = onMain { repository.directory(host, path) }
-        fun launch(directory: Directory, folder: String?) = onMain { repository.launch(directory, folder) }
+        fun launch(directory: Directory, folder: String?, trustFolder: Boolean = false) = onMain { repository.launch(directory, folder, trustFolder) }
         fun pending() = repository.pending.value
         fun session() = repository.state.value.sessions.single()
         fun select(id: String?) = onMain { repository.select(id) }

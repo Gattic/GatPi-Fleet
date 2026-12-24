@@ -12,13 +12,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -240,13 +245,33 @@ private fun DashNavigation(screen: Screen, fresh: Boolean, vm: DashViewModel) {
 }
 
 @Composable
-private fun ConfirmationDialog(confirmation: Confirmation, canConfirm: Boolean, onConfirm: () -> Unit, onCancel: () -> Unit) {
+internal fun ConfirmationDialog(confirmation: Confirmation, canConfirm: Boolean, onConfirm: (Boolean) -> Unit, onCancel: () -> Unit) {
+    // Never carry approval into the next launch, even on the same host.
+    var trustFolder by remember(confirmation) { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onCancel,
         icon = { Icon(Icons.Filled.Warning, null, tint = MaterialTheme.colorScheme.tertiary) },
         title = { Text(confirmation.title) },
-        text = { Text(confirmation.description) },
-        confirmButton = { TextButton(onClick = onConfirm, enabled = canConfirm) { Text("Confirm") } },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(confirmation.description)
+                if (confirmation.canTrustFolder) {
+                    Row(
+                        Modifier.fillMaxWidth().toggleable(value = trustFolder, enabled = canConfirm, role = Role.Checkbox, onValueChange = { trustFolder = it }),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = trustFolder, onCheckedChange = null, enabled = canConfirm, modifier = Modifier.padding(12.dp))
+                        Text("Trust this folder", style = MaterialTheme.typography.titleSmall)
+                    }
+                    Text(
+                        if (trustFolder) "Pi can install packages and run project extensions. Pi remembers trust for this folder and its subfolders when it checks project resources."
+                        else "Leave off to use Pi’s usual trust settings. Pi may wait for approval on the computer before connecting.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onConfirm(trustFolder) }, enabled = canConfirm) { Text(if (trustFolder) "Trust and start" else "Confirm") } },
         dismissButton = { OutlinedButton(onClick = onCancel) { Text("Cancel") } },
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     )

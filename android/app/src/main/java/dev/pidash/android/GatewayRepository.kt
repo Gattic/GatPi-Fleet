@@ -250,16 +250,21 @@ class GatewayRepository(private val scope: CoroutineScope, private val vault: Se
      * Starts pi in [directory], or with [folder] in a new folder of that name which its host makes there. Resolves to
      * how it ended, or to null when the host has not said within [RECEIPT_MS].
      */
-    suspend fun launch(directory: Directory, folder: String?): Outcome? {
+    suspend fun launch(directory: Directory, folder: String?, trustFolder: Boolean): Outcome? {
         val target = JSONObject().put("host", directory.host ?: JSONObject.NULL).put("path", directory.path)
         folder?.let { target.put("folder", it) }
-        val pending = submit("/api/v1/sessions", JSONObject().put("directory", target), "New project · ${folder ?: directory.label}")
+        val pending = submitLaunch(JSONObject().put("directory", target), trustFolder, "New project · ${folder ?: directory.label}")
         return withTimeoutOrNull(RECEIPT_MS) { outcome.first { it?.id == pending.id } }
     }
-    suspend fun launch(project: Project, history: History?) {
+    suspend fun launch(project: Project, history: History?, trustFolder: Boolean) {
+        require(history == null || !trustFolder) { "Folder trust requires a fresh session" }
         val body = JSONObject().put("projectId", project.id)
         history?.let { body.put("sessionRef", it.id) }
-        submit("/api/v1/sessions", body, "${if (history == null) "New" else "Resume"} · ${project.label}")
+        submitLaunch(body, trustFolder, "${if (history == null) "New" else "Resume"} · ${project.label}")
+    }
+    private suspend fun submitLaunch(body: JSONObject, trustFolder: Boolean, description: String): Pending {
+        if (trustFolder) body.put("trustFolder", true)
+        return submit("/api/v1/sessions", body, if (trustFolder) "Trust folder · $description" else description)
     }
     private suspend fun submit(path: String, input: JSONObject, description: String): Pending {
         val state = mutable.value

@@ -657,7 +657,8 @@
         "required": [
           "requestId",
           "epoch",
-          "projectId"
+          "projectId",
+          "sessionRef"
         ],
         "properties": {
           "requestId": {
@@ -684,6 +685,33 @@
         "required": [
           "requestId",
           "epoch",
+          "projectId"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$"
+          },
+          "epoch": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$"
+          },
+          "trustFolder": {
+            "type": "boolean",
+            "const": true
+          },
+          "projectId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$"
+          }
+        },
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "required": [
+          "requestId",
+          "epoch",
           "directory"
         ],
         "properties": {
@@ -694,6 +722,10 @@
           "epoch": {
             "type": "string",
             "pattern": "^[a-f0-9-]{36}$"
+          },
+          "trustFolder": {
+            "type": "boolean",
+            "const": true
           },
           "directory": {
             "type": "object",

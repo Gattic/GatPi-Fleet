@@ -330,6 +330,32 @@ test("new session is acknowledged as a typed command and dispatches the command-
 	assert.deepEqual(sent, [{ text: "/pi-dash-new", options: { deliverAs: "followUp", expandPromptTemplates: true } }], "a refused new session never dispatches");
 });
 
+test("startup consent cannot be inherited or used for another directory, a noninteractive run or a later request", (t) => {
+	const previous = process.env.PI_DASH_TRUST_FOLDER;
+	t.after(() => {
+		if (previous === undefined) delete process.env.PI_DASH_TRUST_FOLDER;
+		else process.env.PI_DASH_TRUST_FOLDER = previous;
+	});
+	const cwd = process.cwd();
+	const other = join(cwd, "another");
+	const load = (folder: string) => {
+		process.env.PI_DASH_TRUST_FOLDER = folder;
+		const handlers = new Map<string, Handler>();
+		piDashBridge({
+			on: (name: string, handler: Handler) => handlers.set(name, handler),
+			registerCommand() {}, events: { on() {}, emit() {} },
+		} as unknown as ExtensionAPI);
+		assert.equal(process.env.PI_DASH_TRUST_FOLDER, undefined);
+		return handlers.get("project_trust");
+	};
+	assert.equal(load(other), undefined, "the pi process started in a different directory");
+	const ui = { cwd, mode: "tui", hasUI: true } as ExtensionContext;
+	const decide = load(cwd)!;
+	assert.deepEqual(decide({ cwd: other }, ui), { trusted: "undecided" });
+	assert.deepEqual(decide({ cwd }, ui), { trusted: "undecided" }, "the first request consumed the choice");
+	assert.deepEqual(load(cwd)!({ cwd }, { ...ui, mode: "rpc", hasUI: false }), { trusted: "undecided" });
+});
+
 test("a second pi-dash install loaded into the same session registers nothing, so the bridge's commands keep their names", (t) => {
 	const { bus, commands, handlers } = startBridge(t);
 	// The same session's event bus, as pi gives it to every extension it loads: the bridge already there answers on it.

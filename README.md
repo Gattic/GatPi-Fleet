@@ -433,8 +433,9 @@ pi-dash reconnects on its own, backing off up to a minute. While a host is unrea
 sessions show `… reconnecting`. The jobs page reads each host's job and subagent records through
 its relay, and the memories page reads and changes a remote project's memories there (relay v10),
 with its assistant turns' text from that host's session logs (relay v13), and a new project's folder
-is chosen and made through it (relay v14), so hosts installed before
-it need `pi-dash-host add HOST` once; that does not touch their running pi sessions.
+is chosen and made through it (relay v14). The phone can also **Trust this folder** when starting
+a fresh session so Pi need not wait for a decision before the bridge connects (relay v15).
+Update older hosts with `pi-dash-host add HOST` once; that does not touch their running pi sessions.
 
 A host's relay runs as you on that host, like its bridges. pi-dash still treats what it sends as
 another machine's: text is shown without terminal control sequences, and a relay that sends

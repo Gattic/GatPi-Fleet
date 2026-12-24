@@ -94,7 +94,9 @@ test("a remote host's bridges, samples, listings and commands go through the rel
 
 	const { states, log, events } = recorder();
 	const bin = join(root, "bin"); mkdirSync(bin);
-	writeFileSync(join(bin, "screen"), '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "Screen version 4.09.01 (GNU)"; fi\nexit 0\n', { mode: 0o700 });
+	writeFileSync(join(bin, "screen"), '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "Screen version 4.09.01 (GNU)"; exit 0; fi\nif [ "$1" = "-c" ]; then shift 6; exec "$@"; fi\n', { mode: 0o700 });
+	const launchRecord = join(root, "started");
+	writeFileSync(join(bin, "pi"), `#!/bin/sh\nprintf '%s\\n' "$PI_DASH_TRUST_FOLDER" >> '${launchRecord}'\n`, { mode: 0o700 });
 	const remote = new RemoteHost("box", events, ["env", `PATH=${bin}:${process.env.PATH}`, `XDG_RUNTIME_DIR=${runtime}`, `XDG_CONFIG_HOME=${join(root, "config")}`, `XDG_CACHE_HOME=${join(root, "cache")}`, `PI_CODING_AGENT_DIR=${agent}`, process.execPath, RELAY]);
 	t.after(() => remote.close());
 	remote.start();
@@ -238,7 +240,9 @@ test("a remote host's bridges, samples, listings and commands go through the rel
 	assert.ok(listing.directories.includes("project") && !listing.directories.includes("fresh"));
 	await assert.rejects(remote.request("directories", { path: "project" }), /project is not an absolute path/);
 	await assert.rejects(remote.request("directories", { path: join(root, "missing") }), /missing does not exist/);
-	assert.match(await remote.request("launch", { cwd: join(root, "fresh"), label: "fresh", create: true }), /^pi-fresh-/);
+	assert.match(await remote.request("launch", { cwd: join(here, "fresh"), label: "fresh", create: true, trustFolder: true }), /^pi-fresh-/);
+	await remote.request("launch", { cwd: here, label: "ordinary" });
+	assert.equal(readFileSync(launchRecord, "utf8"), `${join(here, "fresh")}\n\n`, "only the new folder was approved on the launch host");
 	assert.ok((await remote.request("directories", { path: root })).directories.includes("fresh"));
 	await assert.rejects(remote.request("launch", { cwd: join(root, "fresh"), label: "fresh", create: true }), /fresh already exists; open it instead/);
 	await assert.rejects(remote.request("launch", { cwd: "fresh", label: "fresh" }), /fresh is not an absolute path/);

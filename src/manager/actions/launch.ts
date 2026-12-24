@@ -46,6 +46,8 @@ export interface LaunchOptions {
 	sessionFile?: string;
 	/** Make `cwd` first: a new folder in a directory that exists. */
 	create?: boolean;
+	/** The operator explicitly approved this fresh session's directory on the phone. */
+	trustFolder?: boolean;
 }
 
 export function launchReservation(file: string, runtimeDir: string): string {
@@ -186,6 +188,11 @@ export function launchSession(options: LaunchOptions, rows: readonly SessionRow[
 /** Reservation remains until its screen exits, or its Windows tab's session host, including if this controller dies. */
 function startSession(options: LaunchOptions, rows: readonly SessionRow[], runtimeDir: string): string {
 	const cwd = realpathSync(options.cwd);
+	if (options.trustFolder) {
+		if (WINDOWS || options.sessionFile) throw new Error("Folder trust requires a fresh session in GNU screen");
+		// The picker shows a canonical path. Never follow a link substituted after confirmation.
+		if (cwd !== options.cwd) throw new Error("Folder path changed; reopen the folder and confirm again");
+	}
 	// Detached, pi would end at once in what is not a directory, with nothing to say so.
 	if (!statSync(cwd).isDirectory()) throw new Error(`${options.cwd} is not a directory`);
 	const file = options.sessionFile ? realpathSync(options.sessionFile) : undefined;
@@ -219,8 +226,12 @@ function startSession(options: LaunchOptions, rows: readonly SessionRow[], runti
 	const { path: screenrc, env } = screen!;
 	delete env.TMUX;
 	delete env.TMUX_PANE;
+	delete env.PI_DASH_TRUST_FOLDER;
+	// Scope consent to this pi invocation, not Screen or any other window it opens. Paths stay positional.
+	const trust = options.trustFolder === true ? 'export PI_DASH_TRUST_FOLDER="$1"; ' : "";
+	const start = `cleanup="$2"; trap 'if [ -n "$cleanup" ]; then rm -f -- "$cleanup"; fi' EXIT; cd -- "$1" || exit; ${trust}shift 2; pi "$@"`;
 	try {
-		execFileSync("screen", ["-c", screenrc, "-dmS", name, "-t", options.label, "sh", "-c", 'cleanup="$2"; trap \'if [ -n "$cleanup" ]; then rm -f -- "$cleanup"; fi\' EXIT; cd -- "$1" || exit; shift 2; pi "$@"', "pi-dash", cwd, reservation ?? "", ...(file ? ["--session", file] : [])], { stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", env });
+		execFileSync("screen", ["-c", screenrc, "-dmS", name, "-t", options.label, "sh", "-c", start, "pi-dash", cwd, reservation ?? "", ...(file ? ["--session", file] : [])], { stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", env });
 	} catch (error) {
 		if (reservation) rmSync(reservation, { force: true });
 		// screen says why it did not start (on stdout, e.g. about /run/screen); the failed command line does not.

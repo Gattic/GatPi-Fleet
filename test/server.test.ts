@@ -18,7 +18,7 @@ import { sessionTree, treeEntryText } from "../src/bridge/tree.ts";
 import { emptyUsage, encodeMessage, LineDecoder, PROTOCOL_VERSION, socketPath, type ClientMessage, type Command, type MemoryStoreChange, type QueryMessage, type SessionState } from "../src/protocol/index.ts";
 import { DeviceStore } from "../src/server/auth.ts";
 import { loadConfig } from "../src/server/config.ts";
-import { type ApiError, CommandRequestSchema, DirectoriesRequestSchema, GitRequestSchema, LaunchRequestSchema, MemoriesRequestSchema, MemoryChangeRequestSchema, SubscriptionSchema } from "../src/server/contract.ts";
+import { type ApiError, CommandRequestSchema, DirectoriesRequestSchema, GitRequestSchema, launchRequest, LaunchRequestSchema, MemoriesRequestSchema, MemoryChangeRequestSchema, SubscriptionSchema } from "../src/server/contract.ts";
 import { Gateway } from "../src/server/gateway.ts";
 import { Receipts } from "../src/server/receipts.ts";
 import { SessionGit } from "../src/server/git.ts";
@@ -363,7 +363,7 @@ test("HTTPS gateway authenticates, streams private projections, and never replay
 	process.env.PATH = bin;
 	process.env.XDG_CONFIG_HOME = join(dir, "config");
 	try {
-		const refused = { requestId: randomUUID(), epoch: info.epoch, projectId: ref(project) };
+		const refused = { requestId: randomUUID(), epoch: info.epoch, projectId: ref(project), trustFolder: true };
 		assert.equal((await get("/api/v1/sessions", refused)).status, 202);
 		const receipt = (await until(() => frames.find((f) => f.receipt?.requestId === refused.requestId && f.receipt.state !== "received"))).receipt;
 		assert.deepEqual([receipt.state, receipt.error], ["failed", "screen could not start pi: Directory '/run/screen' must have mode 777."]);
@@ -385,19 +385,20 @@ test("HTTPS gateway authenticates, streams private projections, and never replay
 		}
 		assert.equal((await get("/api/v1/directories")).status, 404, "a question is posted");
 		assert.equal((await get("/api/v1/info")).data.capabilities.includes("new-project"), true);
-		// This screen records the directory pi would start in.
+		// Run the launch shell, but record the cwd and any approval instead of starting pi.
 		const record = join(dir, "started");
-		writeFileSync(join(bin, "screen"), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo 'Screen version 4.09.01 (GNU)'; exit 0; fi\nprintf '%s\\n' "\${11}" >> '${record}'\n`, { mode: 0o700 });
-		const start = async (directory: unknown) => {
-			const input = { requestId: randomUUID(), epoch: info.epoch, directory };
+		writeFileSync(join(bin, "screen"), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo 'Screen version 4.09.01 (GNU)'; exit 0; fi\nshift 7; exec /bin/sh "$@"\n`, { mode: 0o700 });
+		writeFileSync(join(bin, "pi"), `#!/bin/sh\nprintf '%s:%s\\n' "$PWD" "$PI_DASH_TRUST_FOLDER" >> '${record}'\n`, { mode: 0o700 });
+		const start = async (directory: unknown, trustFolder?: true) => {
+			const input = { requestId: randomUUID(), epoch: info.epoch, directory, trustFolder };
 			assert.equal((await get("/api/v1/sessions", input)).status, 202);
 			return (await until(() => frames.find((f) => f.receipt?.requestId === input.requestId && f.receipt.state !== "received"))).receipt;
 		};
 		const opened = await start({ host: null, path: join(places, "alpha") });
 		assert.deepEqual([opened.state, /^pi-alpha-\w+$/.test(opened.result.screen)], ["accepted", true]);
-		const made = await start({ host: null, path: places, folder: " beta " });
+		const made = await start({ host: null, path: places, folder: " beta " }, true);
 		assert.deepEqual([made.state, /^pi-beta-\w+$/.test(made.result.screen), statSync(join(places, "beta")).isDirectory()], ["accepted", true, true]);
-		assert.deepEqual(readFileSync(record, "utf8").trim().split("\n"), [join(places, "alpha"), join(places, "beta")]);
+		assert.deepEqual(readFileSync(record, "utf8").trim().split("\n"), [`${join(places, "alpha")}:`, `${join(places, "beta")}:${join(places, "beta")}`]);
 		for (const [directory, error] of [
 			[{ host: null, path: places, folder: "beta" }, `${join(places, "beta")} already exists; open it instead`],
 			[{ host: null, path: places, folder: "../escape" }, "A folder name cannot contain / or \\"],
@@ -455,6 +456,13 @@ test("HTTPS gateway authenticates, streams private projections, and never replay
 	await assert.rejects(stream({ Authorization: auth }), /Unexpected server response: 401/);
 	await until(() => closed);
 	assert.ok(!readFileSync(devices.path, "utf8").includes(paired.token));
+});
+
+test("folder trust is an explicit opt-in for fresh launches, never a resume or a separate path", () => {
+	const fresh = { requestId: randomUUID(), epoch: randomUUID(), projectId: ref("project"), trustFolder: true };
+	assert.ok(launchRequest.Check(fresh));
+	assert.ok(!launchRequest.Check({ ...fresh, sessionRef: ref("history") }));
+	for (const trustFolder of ["yes", "/another", 1, false, null]) assert.ok(!launchRequest.Check({ ...fresh, trustFolder }));
 });
 
 test("the gateway lists, drives and dismisses the sessions of remote hosts", async (t) => {

@@ -18,7 +18,7 @@ Errors use HTTP status plus `{ "error": "description" }`.
 
 | Method/path | Response |
 |---|---|
-| `GET /api/v1/info` | `version`, `epoch`, host `label`, `capabilities` (`sessions`, `commands`, `launch`, `usage`, `git`, `context`, `memories`, `memory-changes`, `g1-display`, `tree`, `suggestion-model`, `swarm-control`, `new-project`) |
+| `GET /api/v1/info` | `version`, `epoch`, host `label`, `capabilities` (`sessions`, `commands`, `launch`, `usage`, `git`, `context`, `memories`, `memory-changes`, `g1-display`, `tree`, `suggestion-model`, `swarm-control`, `new-project`, `trust-folder`) |
 | `GET /api/v1/sessions` | `sessions` overview array (epoch is supplied by info/the stream) |
 | `GET /api/v1/sessions/:id` | Selected detail object |
 | `GET /api/v1/sessions/:id/git` | Git menu: `epoch`, `revision`, `location`, `head`, nullable `branch`/`upstream`/`pushRemote`, `ahead`/`behind`, `tree`, working-session `warning`, editable `commitPrompt`, and `actions` (`kind`, `label`, nullable `blocked`/`description`) |
@@ -452,7 +452,17 @@ what it refuses is the receipt's `error` (`… does not exist`, `… is not a di
 `… is not an absolute path`, `Could not create …: permission denied`), and a host this
 gateway does not list is `Host is not configured here; refresh`. One request names a
 listed project or a directory, never both (`400`). The audit records the action as
-`new-project` or `new-folder` with an opaque reference to the host and path, not the path.
+`new-project` or `new-folder` with an opaque reference to the host, path and folder, not the path.
+
+With capability `trust-folder`, a fresh launch may include a top-level `trustFolder: true`, e.g.
+`{requestId, epoch, directory: {host: null, path: "/srv/code", folder: "demo"}, trustFolder: true}`.
+This explicitly approves `/srv/code/demo`, not `/srv/code`. The same field is available with
+`projectId` but never `sessionRef`. Omit it for normal Pi trust handling. Other values, a separate
+trust path and trust on resume are invalid (`400`). The choice is part of the original receipted
+launch, marked `:trust-folder` in the audit. The launch host (relay v15 for remote projects)
+rejects a changed canonical path. The global Fleet bridge answers Pi's startup `project_trust`
+event for that exact working directory with `remember: true`. Pi owns persistence and inheritance;
+no event means no saved change. Launch acceptance still means Screen started, not that Pi connected.
 
 `POST /api/v1/directories` lists where a new project can start: `{host, path}` as above,
 answered with `{host, path, parent, directories, truncated}`. `path` is the directory

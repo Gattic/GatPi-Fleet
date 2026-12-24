@@ -296,8 +296,21 @@ create one. Only the one folder is made, never its parents, and a
 launch that fails takes the folder it made with it. Only folder names are sent to the phone, at
 most 1,000 a folder, and no file is listed or read. The page is a sub-page of Projects: Back returns
 to the project list. Update and restart the gateway before using it, and run
-`pi-dash-host add HOST` for each remote host (relay v14): an older gateway is named with "Update
+`pi-dash-host add HOST` for each remote host (relay v15): an older gateway is named with "Update
 the host: it cannot start new projects yet".
+
+**Trust this folder** is off by default. When opening a folder, creating one, or starting a fresh
+session in a listed project, check the full path and host in the confirmation. If you trust the
+project, select **Trust this folder** → **Trust and start**. Pi can then load project settings,
+install packages and run extensions. When Pi checks project trust at startup, it remembers the
+decision for that folder (inherited by subfolders), not its parent. For **Create and open**, that
+means the new folder. A folder with no protected resources needs no decision and none is saved.
+
+Leaving it off keeps Pi's normal trust behavior, which can include a prompt on the computer.
+Use the updated gateway, relay and globally installed Fleet bridge with a Pi supporting
+`project_trust`. This is a launch choice, not a command to a running session: it prevents the
+startup prompt from leaving a new session at **no bridge** but cannot answer a prompt that was
+already on screen.
 
 **Memories** on a project in Projects opens that project's memories page: what GatPi-Harness
 remembers about the project, read by the project's host. **Find** lists the memories, newest

@@ -433,6 +433,17 @@ let askSeq = 0;
 const BRIDGE_LOADED_EVENT = "pi-dash:bridge-loaded";
 
 export default function piDashBridge(pi: ExtensionAPI): void {
+	// Pi resolves trust before session_start opens our socket. Consume the launch decision now so
+	// a child process, reload or session switch cannot inherit it. Pi owns the actual trust store.
+	let approved = process.env.PI_DASH_TRUST_FOLDER;
+	delete process.env.PI_DASH_TRUST_FOLDER;
+	if (approved && approved === process.cwd()) {
+		pi.on("project_trust", (event, ctx) => {
+			const matches = ctx.mode === "tui" && ctx.hasUI && event.cwd === approved && ctx.cwd === approved;
+			approved = undefined;
+			return matches ? { trusted: "yes", remember: true } : { trusted: "undecided" };
+		});
+	}
 	// A machine can have pi-dash registered with its pi twice: its own checkout (`pi install`) and the copy that
 	// another machine's `pi-dash-host add` installed. pi loads both, and gives a command that two extensions
 	// register other names (`pi-dash-new:1`, `pi-dash-new:2`): neither bridge could then run its own, and pi sent
@@ -1294,6 +1305,7 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 	});
 
 	pi.on("session_start", (_event, context) => {
+		approved = undefined; // A folder without protected resources needed no trust decision.
 		if (context.mode !== "tui") return;
 		ctx = context;
 		capturedSystem = undefined;

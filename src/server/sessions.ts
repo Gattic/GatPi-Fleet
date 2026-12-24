@@ -351,29 +351,30 @@ export class Sessions {
 		}
 	}
 	/** Starts pi in a directory of a host, or in a new folder made in it. The host checks the path, makes the folder and starts the session. */
-	private async launchIn(directory: Extract<LaunchRequest, { directory: unknown }>["directory"]): Promise<{ screen: string }> {
+	private async launchIn({ directory, trustFolder }: Extract<LaunchRequest, { directory: unknown }>): Promise<{ screen: string }> {
 		const host = this.remoteHost(directory.host);
 		const folder = directory.folder === undefined ? undefined : folderName(directory.folder);
 		let screen: string;
 		if (host === undefined) {
 			const parent = expandDirectory(directory.path);
 			const cwd = folder === undefined ? parent : join(parent, folder);
-			screen = launchSession({ cwd, label: basename(cwd), create: folder !== undefined }, [], this.runtime.runtimeDir);
+			screen = launchSession({ cwd, label: basename(cwd), create: folder !== undefined, trustFolder }, [], this.runtime.runtimeDir);
 		} else {
 			const cwd = folder === undefined ? directory.path : hostPath.join(directory.path, folder);
-			screen = await this.runtime.network.remote(host).request("launch", { cwd, label: hostPath.basename(cwd), create: folder !== undefined });
+			screen = await this.runtime.network.remote(host).request("launch", { cwd, label: hostPath.basename(cwd), create: folder !== undefined, trustFolder });
 		}
 		this.runtime.store.expectLaunch(screen, undefined, undefined, host);
 		return { screen };
 	}
 	async launch(input: LaunchRequest): Promise<{ screen: string }> {
-		if ("directory" in input) return this.launchIn(input.directory);
+		if ("directory" in input) return this.launchIn(input);
 		const project = await this.project(input.projectId);
 		const host = project.host ?? undefined;
-		const file = input.sessionRef ? (await this.sessionsOf(project)).find((s) => ref(s.path) === input.sessionRef)?.path : undefined;
-		if (input.sessionRef && !file) throw new ApiError(404, "Historical session no longer exists");
+		const sessionRef = "sessionRef" in input ? input.sessionRef : undefined;
+		const file = sessionRef ? (await this.sessionsOf(project)).find((s) => ref(s.path) === sessionRef)?.path : undefined;
+		if (sessionRef && !file) throw new ApiError(404, "Historical session no longer exists");
 		const rows = hostRows(this.runtime.store.ordered(), host);
-		const options = { cwd: project.path, label: project.label, sessionFile: file };
+		const options = { cwd: project.path, label: project.label, sessionFile: file, trustFolder: "trustFolder" in input && input.trustFolder };
 		let screen: string;
 		if (host === undefined) {
 			if (file) {

@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -15,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import dev.pidash.android.Confirmation
 import dev.pidash.android.Directory
 import dev.pidash.android.Folder
 import dev.pidash.android.HOME_DIRECTORY
@@ -51,6 +54,23 @@ class NewProjectScreenTest {
         assertEquals(listOf<Pair<String?, String>>("box00" to "/home/user/code/alpha", "box00" to "/home/user/code/.cache", "box00" to "/home/user", null to HOME_DIRECTORY), browsed)
         compose.onNodeWithText("Open pi here").performClick()
         assertEquals(1, opened)
+    }
+
+    @Test fun trustIsExplicitAndDoesNotCarryOverToAnotherFolder() {
+        var confirmation by mutableStateOf(Confirmation("New project", code.location, directory = code, launchEpoch = "first"))
+        val choices = mutableListOf<Boolean>()
+        compose.setContent {
+            MaterialTheme { ConfirmationDialog(confirmation, canConfirm = true, onConfirm = { choices += it }, onCancel = {}) }
+        }
+        compose.onNodeWithText(code.location).assertIsDisplayed()
+        compose.onNodeWithText("Trust this folder").assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithText("Trust and start").performClick()
+        confirmation = confirmation.copy(description = "box00:/home/user/other", directory = code.copy(path = "/home/user/other"))
+        compose.onNodeWithText("Trust this folder").assertIsOff()
+        compose.onNodeWithText("Confirm").performClick()
+        assertEquals(listOf(true, false), choices)
+        confirmation = Confirmation("Close session?", "Close pi")
+        compose.onNodeWithText("Trust this folder").assertDoesNotExist()
     }
 
     @Test fun aNewFolderNeedsANameAndIsAskedForByIt() {

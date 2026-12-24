@@ -237,6 +237,12 @@ test("a new project's folder is made for its session, and a launch that fails le
 	// screen's arguments end with the directory pi starts in and the (absent) reservation.
 	assert.deepEqual(readFileSync(record, "utf8").split("\n").slice(-4), ["pi-dash", fresh, "", ""]);
 
+	// Trust is for the canonical path shown, not another folder now reachable through it.
+	const link = join(root, "redirected");
+	fs.symlinkSync(fresh, link);
+	assert.throws(() => launchSession({ cwd: link, label: "redirected", trustFolder: true }, [], root), /Folder path changed/);
+	assert.throws(() => launchSession({ cwd: fresh, label: "resume", sessionFile: "history", trustFolder: true }, [], root), /requires a fresh session/);
+
 	// The name of a folder that exists is not taken over, and what is in it stays.
 	writeFileSync(join(fresh, "kept.txt"), "");
 	assert.throws(() => launchSession({ cwd: fresh, label: "fresh", create: true }, [], root), { message: `${fresh} already exists; open it instead` });

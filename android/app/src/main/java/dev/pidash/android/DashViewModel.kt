@@ -48,7 +48,9 @@ internal fun sessionPageLostSelection(screen: Screen, state: Dashboard): Boolean
     screen == Screen.Session && state.connected && state.selected == null
 
 /** [directory] is where a new project starts: in that folder, or with [folder] in a new one of that name made there. */
-data class Confirmation(val title: String, val description: String, val target: Session? = null, val command: JSONObject? = null, val project: Project? = null, val history: History? = null, val dismissReceipt: Boolean = false, val git: GitConfirmation? = null, val memory: Memory? = null, val directory: Directory? = null, val folder: String? = null)
+data class Confirmation(val title: String, val description: String, val target: Session? = null, val command: JSONObject? = null, val project: Project? = null, val history: History? = null, val dismissReceipt: Boolean = false, val git: GitConfirmation? = null, val memory: Memory? = null, val directory: Directory? = null, val folder: String? = null, val launchEpoch: String? = null) {
+    val canTrustFolder: Boolean get() = directory != null || (project != null && history == null)
+}
 
 /** [drafts] are kept in the app's encrypted vault for the selected session; tests pass their own. */
 class DashViewModel @JvmOverloads constructor(
@@ -196,11 +198,17 @@ class DashViewModel @JvmOverloads constructor(
         }
         confirmation.value = Confirmation(title, "${session.label}\n${session.project}\n${session.statusLabel}\n\n$text", session, JSONObject().put("kind", kind))
     }
-    fun confirmLaunch(p: Project, h: History?) { confirmation.value = Confirmation(if (h == null) "New session" else "Resume session", "${p.location}\n${h?.title ?: "Start a fresh pi session"}", project = p, history = h) }
-    fun confirmed() {
+    fun confirmLaunch(p: Project, h: History?) {
+        confirmation.value = Confirmation(if (h == null) "New session" else "Resume session", "${p.location}\n${h?.title ?: "Start a fresh pi session"}",
+            project = p, history = h, launchEpoch = repository.state.value.epoch)
+    }
+    fun confirmed(trustFolder: Boolean = false) {
         val c = confirmation.value ?: return
         confirmation.value = null
         run {
+            if (trustFolder) require(c.canTrustFolder && c.launchEpoch != null && c.launchEpoch == repository.state.value.epoch) {
+                "Gateway or folder changed; open the folder and confirm again"
+            }
             when {
                 c.dismissReceipt -> { repository.clearPending(); repository.message("Receipt dismissed after manual inspection; no command was replayed") }
                 c.git != null -> { closeGit(); repository.gitAction(c.git) }
@@ -214,8 +222,8 @@ class DashViewModel @JvmOverloads constructor(
                     if (c.command.getString("kind") in listOf("reload", "new", "restart")) back()
                 }
                 // The new session appears in Sessions. What the host refuses is said in the status line, and the folder stays open.
-                c.directory != null -> if (repository.launch(c.directory, c.folder)?.accepted == true) { closeNewProject(); back() }
-                c.project != null -> repository.launch(c.project, c.history)
+                c.directory != null -> if (repository.launch(c.directory, c.folder, trustFolder)?.accepted == true) { closeNewProject(); back() }
+                c.project != null -> repository.launch(c.project, c.history, trustFolder)
             }
         }
     }
@@ -424,8 +432,10 @@ class DashViewModel @JvmOverloads constructor(
     fun confirmNewProject(folder: String? = null) {
         val directory = newProject.value?.directory ?: return
         val name = folder?.trim()
-        confirmation.value = if (name == null) Confirmation("New project", "${directory.location}\n\nStart a fresh pi session in this folder.", directory = directory)
-            else Confirmation("New project in a new folder", "${directory.location}\n\nCreate the folder \"$name\" here and start a fresh pi session in it.", directory = directory, folder = name)
+        val location = if (name == null) directory.location else "${directory.location.trimEnd('/')}/$name"
+        val action = if (name == null) "Start a fresh pi session in this folder." else "Create this folder and start a fresh pi session in it."
+        confirmation.value = Confirmation(if (name == null) "New project" else "New project in a new folder", "$location\n\n$action",
+            directory = directory, folder = name, launchEpoch = repository.state.value.epoch)
     }
     /** Opens the form for a new memory, or for [memory] to be rewritten. */
     fun editMemory(memory: Memory? = null) { memoryEdit.value = MemoryEdit(memory) }
