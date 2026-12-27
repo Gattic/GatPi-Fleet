@@ -161,6 +161,35 @@ test("the indexer keeps the latest assistant context, peak, model and request co
 	assert.deepEqual(indexer.files.get(file)?.context, { tokens: 500, at: T0 + 6000, model: "anthropic/opus", peak: 500, requests: 1 });
 });
 
+test("pi's side requests are counted under their model without sizing the context", (t) => {
+	const root = mkdtempSync(join(tmpdir(), "pi-dash-side-usage-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const sessions = join(root, "sessions");
+	const dir = join(sessions, "--proj--");
+	mkdirSync(dir, { recursive: true });
+	const file = join(dir, "s1.jsonl");
+	const [header, prompt, reply] = sessionLines("s1", "/proj", T0);
+	// While a tool runs, pi re-reads the cached prompt with one output token to keep the cache alive.
+	const warm = JSON.stringify({ type: "usage", id: "w1", parentId: "a1", timestamp: new Date(T0 + 2500).toISOString(), kind: "cache_warm", provider: "anthropic", model: "claude-opus-5-5", usage: usage(2, 1, 1150, 0.02) });
+	writeFileSync(file, `${[header, prompt, reply, warm].join("\n")}\n`);
+
+	const records: UsageRecord[] = [];
+	scanBuffer(readFileSync(file), {}, records);
+	assert.deepEqual(
+		records.map((record) => [record.model, record.tokens, record.cacheRead, record.cost, record.conversation]),
+		[
+			["anthropic/claude-opus-5-5", 1150, 1000, 0.5, true],
+			["anthropic/claude-opus-5-5", 1153, 1150, 0.02, false],
+		],
+	);
+
+	const indexer = new UsageIndexer();
+	indexer.scan({ sessionRoot: sessions, subagentCwds: [], retentionMs: 30 * 86_400_000 }, T0 + 10_000);
+	const indexed = indexer.files.get(file)!;
+	assert.equal(tokensOf(indexed), 1150 + 1153, "the warming request is part of what the session spent");
+	assert.deepEqual(indexed.context, { tokens: 1150, at: T0 + 2000, model: "anthropic/claude-opus-5-5", peak: 1150, requests: 1 }, "a warming request is not a turn of the conversation");
+});
+
 test("a provider's own occupancy sizes the context, its billing total does not", (t) => {
 	const root = mkdtempSync(join(tmpdir(), "pi-dash-acp-usage-"));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -196,6 +225,14 @@ test("a version 1 usage cache is discarded rather than read without context", (t
 	writeFileSync(cache, JSON.stringify({ version: 1, files: [{ path: "/old.jsonl", kind: "session", size: 1, mtimeMs: 1, offset: 1, hours: {} }] }));
 	const indexer = new UsageIndexer(cache);
 	assert.deepEqual(indexer.load(), []);
+});
+
+test("a version 3 usage cache is discarded, as it never counted pi's side requests", (t) => {
+	const root = mkdtempSync(join(tmpdir(), "pi-dash-cache-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const cache = join(root, "cache.json");
+	writeFileSync(cache, JSON.stringify({ version: 3, files: [{ path: "/old.jsonl", kind: "session", size: 1, mtimeMs: 1, offset: 1, hours: {} }] }));
+	assert.deepEqual(new UsageIndexer(cache).load(), []);
 });
 
 /** A session file of `turns` assistant replies of 1150 tokens each, dated at `start`; returns one reply line. */

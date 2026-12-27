@@ -7,7 +7,8 @@ import type { FileUsage, ScanRequest } from "./types.ts";
 
 // Version 3: a request's context is the provider's own occupancy (`contextTokens`) when it reports one,
 // not the billing total the older versions kept.
-const CACHE_VERSION = 3;
+// Version 4: pi's side requests (`usage` entries, such as cache warming) are counted; older versions skipped them.
+const CACHE_VERSION = 4;
 /** One step of a scan reads this much (see `steps`): small, so that a step takes a millisecond or less. */
 const CHUNK_BYTES = 256 * 1024;
 const HOUR_MS = 3_600_000;
@@ -216,8 +217,8 @@ export class UsageIndexer {
 					bucket.cost += usage.cost;
 					bucket.cacheRead += usage.cacheRead;
 					bucket.prompt += usage.prompt;
-					// Tool and summary usage are nested LLM work, not requests that size the session's context.
-					if (usage.model.startsWith("(")) continue;
+					// Nested, summary and side usage is billed work, not a request that sizes the session's context.
+					if (!usage.conversation) continue;
 					// A provider that runs its own loop reports the request's own occupancy beside a billing
 					// total; only the former is the context's size.
 					const context = usage.context ?? usage.tokens;

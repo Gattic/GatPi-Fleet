@@ -6,6 +6,11 @@ export interface UsageRecord {
 	ts: number;
 	/** "provider/model", or "(summary)" / "(tool)" for nested and summary usage. */
 	model: string;
+	/**
+	 * Whether this was a request of the conversation itself, whose prompt is the session's context.
+	 * Nested tool calls, summaries and pi's side requests (cache warming) are billed without being one.
+	 */
+	conversation: boolean;
 	tokens: number;
 	cost: number;
 	cacheRead: number;
@@ -33,6 +38,7 @@ const PREFIX_INFO = Buffer.from('{"type":"session_info"');
 const PREFIX_MESSAGE = Buffer.from('{"type":"message"');
 const PREFIX_COMPACTION = Buffer.from('{"type":"compaction"');
 const PREFIX_BRANCH_SUMMARY = Buffer.from('{"type":"branch_summary"');
+const PREFIX_USAGE = Buffer.from('{"type":"usage"');
 const ROLE_ASSISTANT = Buffer.from('"message":{"role":"assistant"');
 const ROLE_TOOL_RESULT = Buffer.from('"message":{"role":"toolResult"');
 const ROLE_USER = Buffer.from('"message":{"role":"user"');
@@ -63,12 +69,13 @@ function objectAt(line: Buffer, open: number): unknown {
 	return undefined;
 }
 
-function record(ts: number, model: string, usage: PiUsage | undefined): UsageRecord | undefined {
+function record(ts: number, model: string, usage: PiUsage | undefined, conversation: boolean): UsageRecord | undefined {
 	if (!usage || !Number.isFinite(ts)) return undefined;
 	const contextTokens = usage.contextTokens;
 	return {
 		ts,
 		model,
+		conversation,
 		tokens: usageTokens(usage),
 		cost: usage.cost?.total ?? 0,
 		cacheRead: usage.cacheRead ?? 0,
@@ -95,13 +102,13 @@ export function scanLine(line: Buffer, meta: FileMeta, out: UsageRecord[]): void
 			const before = line.subarray(0, usageIndex);
 			const provider = stringAfter(line, before.lastIndexOf(KEY_PROVIDER), KEY_PROVIDER) ?? "unknown";
 			const model = stringAfter(line, before.lastIndexOf(KEY_MODEL), KEY_MODEL) ?? "unknown";
-			const entry = record(ts, `${provider}/${model}`, objectAt(line, usageIndex + KEY_USAGE.length - 1) as PiUsage);
+			const entry = record(ts, `${provider}/${model}`, objectAt(line, usageIndex + KEY_USAGE.length - 1) as PiUsage, true);
 			if (entry) out.push(entry);
 		} else if (head.indexOf(ROLE_TOOL_RESULT) >= 0) {
 			// Nested LLM usage is rare; tool details may contain unrelated "usage" keys, so parse fully.
 			if (line.indexOf(KEY_USAGE) < 0) return;
 			const message = JSON.parse(line.toString("utf8")).message as { usage?: PiUsage };
-			const entry = record(ts, "(tool)", message.usage);
+			const entry = record(ts, "(tool)", message.usage, false);
 			if (entry) out.push(entry);
 		} else if (meta.firstPrompt === undefined && head.indexOf(ROLE_USER) >= 0) {
 			const text = textOf((JSON.parse(line.toString("utf8")).message as { content: unknown }).content).replace(/\s+/g, " ").trim();
@@ -109,7 +116,12 @@ export function scanLine(line: Buffer, meta: FileMeta, out: UsageRecord[]): void
 		}
 	} else if (startsWith(line, PREFIX_COMPACTION) || startsWith(line, PREFIX_BRANCH_SUMMARY)) {
 		const entry = JSON.parse(line.toString("utf8")) as { timestamp: string; usage?: PiUsage };
-		const usage = record(Date.parse(entry.timestamp), "(summary)", entry.usage);
+		const usage = record(Date.parse(entry.timestamp), "(summary)", entry.usage, false);
+		if (usage) out.push(usage);
+	} else if (startsWith(line, PREFIX_USAGE)) {
+		// A request pi sent beside the conversation (keeping the prompt cache warm, an extension's own call).
+		const entry = JSON.parse(line.toString("utf8")) as { timestamp: string; provider?: string; model?: string; usage?: PiUsage };
+		const usage = record(Date.parse(entry.timestamp), `${entry.provider ?? "unknown"}/${entry.model ?? "unknown"}`, entry.usage, false);
 		if (usage) out.push(usage);
 	} else if (startsWith(line, PREFIX_INFO)) {
 		const name = (JSON.parse(line.toString("utf8")) as { name?: string }).name?.trim();
