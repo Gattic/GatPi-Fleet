@@ -43,7 +43,7 @@ troubleshooting. This README remains the reference for current commands and beha
   memory, with a trend while there is room), ten of them in two rows; `h` opens a table with each
   machine's link, load, cores, sessions and spend, and why an offline one is offline.
 - **API usage**: tokens and API-equivalent $ per session (direct, nested tool LLM calls,
-  subagents), per-minute trends, separate multi-login account cooldowns,
+  pi's cache-warming requests, subagents), per-minute trends, separate multi-login account cooldowns,
   and a usage view for today / 7 days / 30 days in $ or tokens, across this machine and your
   [remote hosts](#remote-hosts) with a per-host share. Anthropic (including its separate Fable
   week), Codex and xAI subscription
