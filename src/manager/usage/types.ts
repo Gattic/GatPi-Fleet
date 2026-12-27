@@ -11,6 +11,8 @@ export interface FileUsage {
 	/** The remote host (hosts.json name) whose file this is; unset for this machine's. Paths only identify a file within their host. */
 	host?: string;
 	kind: "session" | "subagent";
+	/** A log of runs that had no session (no-session.ts): its usage counts, but it is no conversation and has no context. */
+	noSession?: true;
 	cwd?: string;
 	sessionId?: string;
 	/** For subagent files: the pi session that spawned the subagent. */
@@ -29,6 +31,8 @@ export interface FileUsage {
 
 export interface ScanRequest {
 	sessionRoot: string;
+	/** Directory of the usage logs of runs without a session. */
+	noSessionDir?: string;
 	/** Project directories whose `.pi/subagents/rpc-sessions` should be indexed. */
 	subagentCwds: string[];
 	retentionMs: number;

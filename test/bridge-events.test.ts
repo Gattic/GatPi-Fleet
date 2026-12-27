@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -396,6 +396,32 @@ test("bridge tracks file/name, retains reload recovery until replacement, and cl
 		}
 	}
 });
+
+for (const mode of ["tui", "print"]) {
+	test(`bridge logs the usage of a ${mode} session only while pi keeps no file for it`, (t) => {
+		const { handlers, session, ctx, root } = startBridge(t);
+		handlers.get("session_shutdown")!({ reason: "new" });
+		const usage = { input: 3, output: 4, cacheRead: 0, cacheWrite: 0, cost: { total: 0.1 } };
+		const reply = { role: "assistant", provider: "openai", model: "gpt-6.3-astra", content: [{ type: "text", text: "private" }], usage };
+		const dir = join(root, "pi-dash", "no-session");
+		session.file = join(root, "saved.jsonl");
+		handlers.get("session_start")!({}, { ...ctx, mode } as ExtensionContext);
+		handlers.get("message_end")!({ message: reply });
+		assert.equal(existsSync(dir), false, "a saved session's usage is in its own file");
+		handlers.get("session_shutdown")!({ reason: "new" });
+
+		session.file = undefined;
+		handlers.get("session_start")!({}, { ...ctx, mode } as ExtensionContext);
+		handlers.get("message_end")!({ message: { role: "user", content: "private prompt" } });
+		handlers.get("message_end")!({ message: reply });
+		const [name, ...others] = readdirSync(dir);
+		assert.deepEqual(others, []);
+		const text = readFileSync(join(dir, name), "utf8");
+		assert.deepEqual(text.trimEnd().split("\n").map((line) => JSON.parse(line).type), ["session", "session_info", "message"]);
+		assert.deepEqual(JSON.parse(text.trimEnd().split("\n")[2]).message, { role: "assistant", provider: "openai", model: "gpt-6.3-astra", usage });
+		assert.doesNotMatch(text, /private/);
+	});
+}
 
 test("bridge carries nested roadmap viewer snapshots and clears them without invoking the model", async (t) => {
 	const { publish, snapshot, handlers, ctx } = startBridge(t);

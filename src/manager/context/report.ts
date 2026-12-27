@@ -79,7 +79,7 @@ export function contextRows(sources: ContextSources, scope: ContextScope): Conte
 	if (scope !== "open") {
 		const since = scope === "today" ? startOfToday(sources.now) : sources.now - USAGE_RETENTION_MS;
 		for (const file of sources.usage.files.values()) {
-			if (file.kind !== "session" || file.mtimeMs < since) continue;
+			if (file.kind !== "session" || file.noSession || file.mtimeMs < since) continue;
 			const owner = ownerSessionId(file);
 			if (owner && openOwners.has(owner)) continue;
 			const { project, title } = sessionTitle(file);

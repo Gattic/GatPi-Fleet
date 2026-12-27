@@ -21,6 +21,7 @@ import { hostRows, rowCwd, rowIncarnation, rowLabel, SAMPLE_MS, type SessionRow,
 import { Network } from "./network.ts";
 import { relayCommand } from "./remote/hosts.ts";
 import { RemoteHost } from "./remote/host.ts";
+import { noSessionDir } from "./usage/no-session.ts";
 import { UsageIndex, USAGE_RETENTION_MS } from "./usage/usage-index.ts";
 
 export class ManagerRuntime {
@@ -104,7 +105,7 @@ export class ManagerRuntime {
 		});
 		this.memories = new MemoryMonitor(remotes, this.responses, () => this.changed());
 		this.quota = new QuotaMonitor(join(agent, "multi-login-state.json"), join(agent, "auth.json"));
-		this.usage = new UsageIndex({ sessionRoot: this.sessionRoot, cachePath: join(this.cacheDir, options.cacheName ?? "usage-index.json"), retentionMs: USAGE_RETENTION_MS, onUpdate: () => this.changed() });
+		this.usage = new UsageIndex({ sessionRoot: this.sessionRoot, noSessionDir: noSessionDir(), cachePath: join(this.cacheDir, options.cacheName ?? "usage-index.json"), retentionMs: USAGE_RETENTION_MS, onUpdate: () => this.changed() });
 	}
 
 	/** Offline hosts offer no actionable recovery until their process identities can be checked. */

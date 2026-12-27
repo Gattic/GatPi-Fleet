@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { type FileMeta, scanBuffer, type UsageRecord } from "../src/manager/usage/extract.ts";
 import { UsageIndexer } from "../src/manager/usage/indexer.ts";
+import { logNoSessionUsage, noSessionDir } from "../src/manager/usage/no-session.ts";
 import { ContextWindows } from "../src/manager/context/windows.ts";
 import type { FileUsage, IndexUpdate } from "../src/manager/usage/types.ts";
 import { UsageIndex } from "../src/manager/usage/usage-index.ts";
@@ -123,6 +124,47 @@ test("UsageIndexer indexes incrementally, handles rewrites, and enforces retenti
 	const later = T0 + 31 * 86_400_000;
 	const expired = reloaded.scan(request, later);
 	assert.deepEqual(expired.removed, [file], "files older than the retention window are dropped");
+});
+
+test("usage of runs without a session is logged per day and project, indexed, and kept apart from contexts", (t) => {
+	const root = mkdtempSync(join(tmpdir(), "pi-dash-no-session-"));
+	const previousAgent = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = root;
+	t.after(() => {
+		if (previousAgent === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgent;
+		rmSync(root, { recursive: true, force: true });
+	});
+	const now = new Date();
+	const assistant = (input: number) => ({ type: "message" as const, message: { role: "assistant" as const, provider: "openai", model: "gpt-6.3-astra", usage: usage(input, 10, 0, 0.25) } });
+	const dir = noSessionDir();
+	mkdirSync(dir, { recursive: true });
+	const expired = join(dir, "no-session-old.jsonl");
+	writeFileSync(expired, "");
+	utimesSync(expired, new Date(0), new Date(0));
+
+	logNoSessionUsage("/work/mell", assistant(100), now);
+	logNoSessionUsage("/work/mell", { type: "compaction", usage: usage(5, 5, 0, 0.5) }, now);
+	logNoSessionUsage("/other/mell", assistant(1), now);
+	assert.equal(existsSync(expired), false, "logs past the retention window are dropped");
+	assert.equal(readdirSync(dir).length, 2, "projects of the same name keep their own logs");
+	// The lines the MELL translation pipeline appends for its own calls (its token-log.ts).
+	writeFileSync(join(dir, "language-pipeline-mell.jsonl"), [
+		{ type: "session", id: "language-pipeline-mell", timestamp: now.toISOString(), cwd: "/work/mell" },
+		{ type: "message", timestamp: now.toISOString(), call: "run-1/rwa_1-reviewer-1", message: { role: "assistant", provider: "openai", model: "gpt-6.3-astra", stopReason: "stop", usage: usage(1000, 0, 0, 1) } },
+	].map((line) => `${JSON.stringify(line)}\n`).join(""));
+
+	const indexer = new UsageIndexer();
+	const { changed } = indexer.scan({ sessionRoot: join(root, "sessions"), noSessionDir: dir, subagentCwds: [], retentionMs: 30 * 86_400_000 }, now.getTime());
+	assert.equal(changed.length, 3);
+	assert.ok(changed.every((file) => file.kind === "session" && file.noSession && file.context === undefined));
+	const index = new UsageIndex({ sessionRoot: "", cachePath: "", retentionMs: 0, onUpdate: () => {} });
+	index.apply({ changed, removed: [], scanned: true, durationMs: 0 });
+	const models = index.byModel(now.getTime() - 3_600_000);
+	assert.equal(models.get("openai/gpt-6.3-astra")?.tokens, 1121);
+	assert.equal(models.get("openai/gpt-6.3-astra")?.cost, 1.5);
+	assert.equal(models.get("(summary)")?.tokens, 10);
+	assert.equal(index.byOwner(0).size, 3);
 });
 
 test("the indexer keeps the latest assistant context, peak, model and request count", (t) => {
