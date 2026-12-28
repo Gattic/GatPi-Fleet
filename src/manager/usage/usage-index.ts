@@ -65,6 +65,7 @@ function flatten(file: FileUsage): FileBuckets {
 
 export interface UsageIndexOptions {
 	sessionRoot: string;
+	noSessionDir?: string;
 	cachePath: string;
 	retentionMs: number;
 	onUpdate: (update: IndexUpdate) => void;
@@ -105,7 +106,7 @@ export class UsageIndex {
 	scan(subagentCwds: readonly string[]): void {
 		if (!this.indexer || this.scanning) return;
 		this.scanning = true;
-		const request = { sessionRoot: this.options.sessionRoot, subagentCwds: [...subagentCwds], retentionMs: this.options.retentionMs };
+		const request = { sessionRoot: this.options.sessionRoot, noSessionDir: this.options.noSessionDir, subagentCwds: [...subagentCwds], retentionMs: this.options.retentionMs };
 		this.task = { steps: this.indexer.steps(request), startedAt: Date.now() };
 		this.nextSlice = setImmediate(() => this.runSlice());
 	}

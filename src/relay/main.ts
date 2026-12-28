@@ -24,6 +24,7 @@ import { queryMemories } from "../manager/memory/query.ts";
 import { ResponseIndex } from "../manager/memory/responses.ts";
 import { openCwds, rowCwd, rowIncarnation, Store } from "../manager/model/store.ts";
 import { agentDir, RecoveryJournal } from "../manager/recovery.ts";
+import { noSessionDir } from "../manager/usage/no-session.ts";
 import type { IndexUpdate } from "../manager/usage/types.ts";
 import { UsageIndex, USAGE_RETENTION_MS } from "../manager/usage/usage-index.ts";
 import { cacheDir, diffState, LineDecoder, PROTOCOL_VERSION, sameSession, type SessionState, socketDir } from "../protocol/index.ts";
@@ -74,6 +75,7 @@ function serve(): void {
 	let scanReported = false;
 	const usage = new UsageIndex({
 		sessionRoot,
+		noSessionDir: noSessionDir(),
 		cachePath: join(cacheDir(), "usage-index-relay.json"),
 		retentionMs: USAGE_RETENTION_MS,
 		onUpdate: (update: IndexUpdate) => {

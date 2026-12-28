@@ -80,6 +80,7 @@ import { DESKTOP_ONLY_SLASH_COMMANDS, parseSlashCommand, publishedSlashCommands 
 import { clip, toolDetail, truncate } from "./text.ts";
 import { sessionTree, treeEntryText } from "./tree.ts";
 import { RecoveryJournal } from "../manager/recovery.ts";
+import { logNoSessionUsage, type UsageEntry } from "../manager/usage/no-session.ts";
 
 const FLUSH_INTERVAL_MS = 250;
 const HEARTBEAT_MS = 10_000;
@@ -457,6 +458,8 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 	});
 	let ctx: ExtensionContext | undefined;
 	let state: SessionState | undefined;
+	/** The project of a session that pi keeps no file for, whose usage is logged here. */
+	let noSessionCwd: string | undefined;
 	/** The last request's leading system message: exact prompt and tool declarations. */
 	let capturedSystem: SystemMessage | undefined;
 	// Reload and new session are command-context-only. Dispatch through commands, never through agent prompts.
@@ -703,6 +706,10 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 		const indirect = { ...settled.indirect };
 		if (usage) addUsage(direct, usage);
 		set({ usage: { direct, indirect } });
+	}
+
+	function logNoSession(entry: UsageEntry): void {
+		if (noSessionCwd !== undefined) logNoSessionUsage(noSessionCwd, entry);
 	}
 
 	function recordUsage(usage: PiUsage, kind: "direct" | "indirect", timestamp: number): void {
@@ -1305,6 +1312,7 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 	});
 
 	pi.on("session_start", (_event, context) => {
+		noSessionCwd = context.sessionManager.getSessionFile() === undefined ? context.cwd : undefined;
 		approved = undefined; // A folder without protected resources needed no trust decision.
 		if (context.mode !== "tui") return;
 		ctx = context;
@@ -1438,6 +1446,12 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 			const prompt = textOf(message.content);
 			if (prompt.trim()) set({ prompts: remember(state.prompts, prompt) });
 		}
+		if (message.role === "assistant") {
+			const { role, provider, model, usage } = message;
+			if (usageTokens(usage)) logNoSession({ type: "message", message: { role, provider, model, usage } });
+		} else if (message.role === "toolResult" && message.usage) {
+			logNoSession({ type: "message", message: { role: message.role, usage: message.usage } });
+		}
 	});
 
 	pi.on("turn_end", () => {
@@ -1477,12 +1491,14 @@ export default function piDashBridge(pi: ExtensionAPI): void {
 		setActivity(currentToolActivity());
 		refreshContext();
 		settleWhenIdle();
+		if (event.compactionEntry.usage) logNoSession({ type: "compaction", usage: event.compactionEntry.usage });
 	});
 
 	pi.on("session_tree", (event) => {
 		touch();
 		if (event.summaryEntry?.usage) recordUsage(event.summaryEntry.usage, "direct", Date.now());
 		refreshContext();
+		if (event.summaryEntry?.usage) logNoSession({ type: "branch_summary", usage: event.summaryEntry.usage });
 	});
 
 	pi.on("after_provider_response", (event) => {

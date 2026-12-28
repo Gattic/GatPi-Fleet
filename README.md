@@ -456,6 +456,12 @@ before. Each host keeps a derived cache at `~/.cache/pi-dash/usage-index-relay.j
 KB), so a reconnect does not re-read its session files; run `pi-dash-host add HOST` once to update a host's
 relay for this.
 
+Runs started with `--no-session` count too. Pi writes no file for them, so the bridge logs their token
+counts (never prompts or replies) to `~/.pi/agent/pi-dash/no-session/`, one file a day and project, dropped
+after 30 days. They appear as one entry per project and day, and not in the context view. A program that also
+runs pi with `--no-extensions` can append the same lines itself: a `session` header with `id` and `cwd`, then
+`{"type":"message","timestamp":…,"message":{"role":"assistant","provider":…,"model":…,"usage":{…}}}`.
+
 The context breakdown is published by the bridge, so a remote session shows it only after that host's
 pi-dash bridge is updated. Until then its row keeps the measured tokens/window and is marked
 `no breakdown`; no composition is invented.
@@ -591,6 +597,7 @@ remote host: bridges, /proc, screen, git ── pi-dash-relay ══ ssh stdio �
 
 Files written: shared Anthropic usage readings and polling deadlines in `~/.pi/agent/pi-dash/quota/`
 (private state/lock files per account, no credentials; see [Account quotas](docs/QUOTAS.md)),
+token counts of runs without a session in `~/.pi/agent/pi-dash/no-session/` (30 days),
 the usage index cache at `~/.cache/pi-dash/usage-index.json` (derived, keeps
 30 days, about 200 KB; remote hosts keep their own as `usage-index-relay.json`), where assistant responses
 are in the session logs at `~/.cache/pi-dash/responses-index.json` (derived: hashes and places, about 3 MB

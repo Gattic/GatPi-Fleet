@@ -126,6 +126,7 @@ export class UsageIndexer {
 		const cutoffHour = Math.floor(cutoff / HOUR_MS);
 		const scan: Scan = { cutoff, changed: [], seen: new Set() };
 		for (const dir of listDirs(request.sessionRoot)) yield* this.scanDir(dir, "session", undefined, scan);
+		if (request.noSessionDir) yield* this.scanDir(request.noSessionDir, "session", undefined, scan, true);
 		for (const cwd of request.subagentCwds) {
 			for (const dir of listDirs(join(cwd, ".pi", "subagents", "rpc-sessions"))) {
 				const id = basename(dir);
@@ -160,7 +161,7 @@ export class UsageIndexer {
 	 * and checks every session file there is, thousands of them; nothing it makes for a file, its
 	 * path included, outlives that file's directory, so that all of it is collected young.
 	 */
-	private *scanDir(dir: string, kind: FileUsage["kind"], parentSessionId: string | undefined, scan: Scan): Generator<void> {
+	private *scanDir(dir: string, kind: FileUsage["kind"], parentSessionId: string | undefined, scan: Scan, noSession = false): Generator<void> {
 		for (const path of listJsonl(dir)) {
 			let size: number;
 			let mtimeMs: number;
@@ -176,7 +177,7 @@ export class UsageIndexer {
 				continue;
 			}
 			if (!entry || size < entry.offset || !endsLineAt(path, entry.offset)) {
-				entry = { path, kind, size: 0, mtimeMs: 0, offset: 0, hours: {} };
+				entry = { path, kind, ...(noSession ? { noSession } : {}), size: 0, mtimeMs: 0, offset: 0, hours: {} };
 				this.files.set(path, entry);
 			}
 			scan.seen.add(entry);
@@ -217,8 +218,9 @@ export class UsageIndexer {
 					bucket.cost += usage.cost;
 					bucket.cacheRead += usage.cacheRead;
 					bucket.prompt += usage.prompt;
-					// Nested, summary and side usage is billed work, not a request that sizes the session's context.
-					if (!usage.conversation) continue;
+					// Nested, summary and side usage, and the usage of a run without a session, is billed work, not a
+					// request that sizes a session's context.
+					if (entry.noSession || !usage.conversation) continue;
 					// A provider that runs its own loop reports the request's own occupancy beside a billing
 					// total; only the former is the context's size.
 					const context = usage.context ?? usage.tokens;
