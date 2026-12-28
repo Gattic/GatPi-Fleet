@@ -165,6 +165,19 @@ export class ManagerRuntime {
 
 	private changed(): void { for (const listener of this.listeners) listener(); }
 
+	/** Starts the saved conversation of an exited session again and replaces its row with the new run. */
+	async resume(row: SessionRow): Promise<void> {
+		if (row.exitedAt === undefined) throw new Error("Only exited sessions can be resumed");
+		const state = row.bridge;
+		if (!state?.sessionFile) throw new Error("Resume requires a saved conversation");
+		const { host, slot, key } = row;
+		const options = { cwd: state.cwd, label: rowLabel({ ...row, host: undefined }), sessionFile: state.sessionFile };
+		const screen = host === undefined
+			? launchSession(options, hostRows(this.store.ordered(), undefined), this.runtimeDir)
+			: await this.network.remote(host).request("launch", options);
+		this.store.expectLaunch(screen, slot, key, host);
+	}
+
 	async restart(row: SessionRow): Promise<void> {
 		if (!row.bridge) throw new Error("Session has no bridge");
 		const { host, slot, key } = row;

@@ -45,7 +45,7 @@ export const CommandSchema = Type.Union([
 	object({ kind: Type.Literal("swarm"), commandId: RequestId, operation: Type.Union([Type.Literal("pause"), Type.Literal("resume"), Type.Literal("cancel")]), runId: text(120), expectedSeq: Type.Integer({ minimum: 0 }), expectedState: Type.Optional(text(80)), confirmation: text(120) }),
 	object({ kind: Type.Literal("swarm"), commandId: RequestId, operation: Type.Literal("message"), runId: text(120), expectedSeq: Type.Integer({ minimum: 0 }), expectedState: Type.Optional(text(80)), confirmation: Type.Optional(text(120)), recipient: text(80), text: text(4000) }),
 	// The managers act on these, not the bridge.
-	object({ kind: Type.Literal("restart") }), object({ kind: Type.Literal("dismiss") }),
+	object({ kind: Type.Literal("resume") }), object({ kind: Type.Literal("restart") }), object({ kind: Type.Literal("dismiss") }),
 ]);
 export const CommandRequestSchema = object({ requestId: RequestId, epoch: RequestId, revision: Reference, command: CommandSchema });
 /** A directory of a host as a client names it: absolute, or under the host's home (`~`). `host` is a remote host's name, or null for the gateway's machine. */

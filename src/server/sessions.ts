@@ -16,7 +16,7 @@ import { MAX_APPROVALS, MAX_PROMPTS, MAX_QUESTIONS, MAX_SLASH_COMMANDS, SLASH_CO
 import { ApiError, type CommandRequest, type DirectoriesRequest, type LaunchRequest, MAX_PROMPT, type MemoriesRequest, type MemoryChangeRequest } from "./contract.ts";
 
 type CommandKind = CommandRequest["command"]["kind"];
-const COMMANDS = ["prompt", "ask", "abort", "shutdown", "compact", "rename", "model", "thinking", "reload", "new", "restart", "suggest", "suggestionModel", "dismiss", "approval", "question", "tree", "label", "swarm"] as const satisfies readonly CommandKind[];
+const COMMANDS = ["prompt", "ask", "abort", "shutdown", "compact", "rename", "model", "thinking", "reload", "new", "resume", "restart", "suggest", "suggestionModel", "dismiss", "approval", "question", "tree", "label", "swarm"] as const satisfies readonly CommandKind[];
 
 /** A directory to start or resume pi in, on this machine (host null) or a remote host. */
 export interface ProjectChoice {
@@ -44,6 +44,10 @@ function reachable(row: SessionRow): SessionState | string {
 }
 export function disabled(row: SessionRow, kind: CommandKind): string | null {
 	if (kind === "dismiss") return row.exitedAt === undefined ? "Only exited sessions can be dismissed" : null;
+	if (kind === "resume") {
+		if (row.exitedAt === undefined) return "Only exited sessions can be resumed";
+		return row.bridge?.sessionFile ? null : "Resume requires a saved conversation";
+	}
 	const bridge = reachable(row);
 	if (typeof bridge === "string") return bridge;
 	if (kind === "suggest" && bridge.phase !== "idle") return "Request a prompt suggestion only while idle";
@@ -234,6 +238,7 @@ export class Sessions {
 		const reason = disabled(row, command.kind);
 		if (reason) throw new ApiError(409, reason);
 		if (command.kind === "dismiss") return this.runtime.dismiss(row);
+		if (command.kind === "resume") return this.runtime.resume(row);
 		if (command.kind === "restart") return this.runtime.restart(row);
 		if (command.kind === "swarm") {
 			const snapshot = row.bridge!.swarm;

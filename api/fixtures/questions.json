@@ -30,6 +30,7 @@
     "thinking": null,
     "reload": "Reload, new session and restart only while idle",
     "new": "Reload, new session and restart only while idle",
+    "resume": "Only exited sessions can be resumed",
     "restart": "Reload, new session and restart only while idle",
     "suggest": "Request a prompt suggestion only while idle",
     "suggestionModel": null,

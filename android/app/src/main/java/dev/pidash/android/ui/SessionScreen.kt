@@ -553,7 +553,11 @@ private fun ManageTab(vm: DashViewModel, state: Dashboard, detail: Detail, enabl
         SectionCard("Run control") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val danger = ButtonDefaults.outlinedButtonColors(contentColor = Pi.Error)
-                listOf("abort" to "Abort", "compact" to "Compact", "reload" to "Reload", "new" to "New session", "restart" to "Restart", "shutdown" to "Close gracefully").forEach { (kind, label) ->
+                val controls = buildList {
+                    if (session.status == "exited" && "resume" in session.commands) add("resume" to "Resume")
+                    addAll(listOf("abort" to "Abort", "compact" to "Compact", "reload" to "Reload", "new" to "New session", "restart" to "Restart", "shutdown" to "Close gracefully"))
+                }
+                controls.forEach { (kind, label) ->
                     val destructive = kind in listOf("abort", "restart", "shutdown")
                     OutlinedButton(
                         onClick = { vm.confirm(session, kind) }, enabled = can(kind),

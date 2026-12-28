@@ -266,7 +266,8 @@ commands the host advertises for that session, greys out blocked ones and stays 
 while an action is pending; it never leaves the overview. Run control asks for confirmation and names
 the pressed session, which becomes the selected session when you confirm. A header
 that stays in view shows its status, model and thinking level, context fill (CTX), the active
-roadmap step with progress, why it cannot be prompted (if so) and, once exited, **Dismiss**.
+roadmap step with progress, why it cannot be prompted (if so) and, once exited, **Dismiss**. In the
+**Manage** tab, an exited session with a saved conversation also offers **Resume**.
 Below it, four tabs split the detail by what you are doing:
 
 - **Chat**: the latest exchange and the prompt composer.
@@ -461,7 +462,9 @@ starts a fresh conversation in the same project, like desktop `/new` or `/clear`
 previous conversation stays saved in pi's history. **Restart** gracefully closes pi and
 resumes the same saved conversation in a new process on the same host. Reload, new session
 and restart require idle state with no answering side question; restart requires a saved
-conversation. The phone returns to Sessions so you can select the new instance.
+conversation. For an exited session, **Manage → Run control → Resume** starts pi again on the same
+host with its saved conversation; it needs a saved conversation and asks first. After reload, new
+session, restart or resume the phone returns to Sessions so you can select the new instance.
 If exit takes over 15 seconds, restart stops without launching; inspect the session and
 resume from Projects if appropriate. Update the gateway, remote relays and bridges
 (protocol 7), then `/reload` existing desktop sessions before using the new controls.
