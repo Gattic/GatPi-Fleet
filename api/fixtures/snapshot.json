@@ -37,6 +37,7 @@
         "thinking": null,
         "reload": null,
         "new": null,
+        "resume": "Only exited sessions can be resumed",
         "restart": "Restart requires a saved conversation",
         "suggest": null,
         "suggestionModel": null,

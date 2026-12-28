@@ -193,6 +193,7 @@ class DashViewModel @JvmOverloads constructor(
             "compact" -> "Compact context?" to "Summarise this session's context now using its model? Only available while idle."
             "reload" -> "Reload session?" to "Reload pi's extensions, skills, prompts, themes and context files without closing pi or clearing the conversation. Only available while idle. Select the reloaded session from Sessions afterward."
             "new" -> "New session?" to "Start a fresh conversation in the same project, like pi's /new or /clear. This clears the current session's context; its saved conversation stays in pi's history. Only available while idle. Select the new session from Sessions afterward."
+            "resume" -> "Resume session?" to "Start pi again on the same host and resume this exited session's saved conversation. Select the resumed session from Sessions afterward."
             "restart" -> "Restart session?" to "Close pi gracefully, then resume this same saved conversation in a new pi process on the same host. Only available while idle. Select the restarted session from Sessions afterward."
             else -> error("Unsupported confirmation")
         }
@@ -219,7 +220,7 @@ class DashViewModel @JvmOverloads constructor(
                     // The command API acts on the selected session; a menu confirmation names its target explicitly.
                     if (repository.state.value.selected != c.target.id) repository.select(c.target.id)
                     repository.command(c.target, c.command)
-                    if (c.command.getString("kind") in listOf("reload", "new", "restart")) back()
+                    if (c.command.getString("kind") in listOf("reload", "new", "resume", "restart")) back()
                 }
                 // The new session appears in Sessions. What the host refuses is said in the status line, and the folder stays open.
                 c.directory != null -> if (repository.launch(c.directory, c.folder, trustFolder)?.accepted == true) { closeNewProject(); back() }

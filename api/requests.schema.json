@@ -524,6 +524,19 @@
             "properties": {
               "kind": {
                 "type": "string",
+                "const": "resume"
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
                 "const": "restart"
               }
             },

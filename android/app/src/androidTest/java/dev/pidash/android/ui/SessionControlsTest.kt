@@ -60,5 +60,36 @@ class SessionControlsTest {
         for (label in listOf("Reload", "New session", "Restart")) compose.onNodeWithText(label).assertIsNotEnabled()
         compose.runOnIdle { current.value = session.copy(commands = emptyMap()); enabled.value = true }
         for (label in listOf("Reload", "New session", "Restart")) compose.onNodeWithText(label).assertIsNotEnabled()
+        compose.onNodeWithText("Resume").assertDoesNotExist()
+    }
+
+    @Test fun exitedSessionsOfferResumeInTheManageTabAndConfirmResumingTheSavedConversation() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        val drafts = Drafts(object : DraftStorage {
+            override fun read(): String? = null
+            override fun save(document: String) = Unit
+        }) { session.id }
+        val vm = DashViewModel(app, SavedStateHandle(), drafts)
+        val exited = session.copy(status = "exited", statusLabel = "exited", commands = mapOf("resume" to null, "dismiss" to null))
+        val current = mutableStateOf(exited)
+        val enabled = mutableStateOf(true)
+        compose.setContent {
+            MaterialTheme { SessionScreen(vm, Dashboard(detail = Detail(current.value, null, emptyList(), null, null, null, emptyList(), emptyList(), emptyList())), enabled.value) }
+        }
+        compose.onNodeWithText("Manage").performClick()
+        compose.onNodeWithText("Resume").performScrollTo().assertIsEnabled().performClick()
+        compose.runOnIdle {
+            val confirmation = vm.confirmation.value!!
+            assertEquals(exited, confirmation.target)
+            assertEquals("resume", confirmation.command!!.getString("kind"))
+            assertTrue(confirmation.description.contains("saved conversation"))
+            vm.confirmation.value = null
+        }
+        compose.runOnIdle { current.value = exited.copy(commands = mapOf("resume" to "Resume requires a saved conversation", "dismiss" to null)) }
+        compose.onNodeWithText("Resume").assertIsNotEnabled()
+        compose.runOnIdle { current.value = exited; enabled.value = false }
+        compose.onNodeWithText("Resume").assertIsNotEnabled()
+        compose.runOnIdle { current.value = exited.copy(commands = mapOf("dismiss" to null)); enabled.value = true }
+        compose.onNodeWithText("Resume").assertDoesNotExist()
     }
 }
