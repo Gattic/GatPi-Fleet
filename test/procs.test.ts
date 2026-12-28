@@ -96,8 +96,9 @@ function userSystemdAvailable(): boolean {
 
 test("work run in a transient systemd unit is attributed to the session that started it", { skip: !userSystemdAvailable() && "no user systemd" }, async () => {
 	// Like build_project: the tool runs `systemd-run --user --wait`; the work lives in
-	// run-p<clientPid>-i<n>.service, outside the pi process tree.
-	const root = spawn("sh", ["-c", "systemd-run --user --wait --collect -q sh -c 'timeout 6 sh -c \"while :; do :; done\"'"], { detached: true, stdio: "ignore" });
+	// run-p<clientPid>-i<n>.service, outside the pi process tree. Name the unit explicitly:
+	// systemd-run's automatic name varies across systemd versions and need not carry the client pid.
+	const root = spawn("sh", ["-c", "systemd-run --user --wait --collect -q --unit=run-p$$-i1.service sh -c 'timeout 6 sh -c \"while :; do :; done\"'"], { detached: true, stdio: "ignore" });
 	children.push(root);
 	const sampler = new ProcSampler();
 	const target = { key: "t", pid: root.pid as number };

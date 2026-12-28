@@ -10,7 +10,6 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.IOException
-import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.security.MessageDigest
 import java.util.Collections
@@ -43,10 +42,13 @@ class SecurityTest {
             val other = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
             val wrongTrust = Pairing.parse(pairingDocument(other, server.url("/").toString()))
             val untrusted = wrongTrust.client()
-            val rejection = assertThrows(ConnectException::class.java) { runBlocking { gatewayJson(untrusted, wrongTrust.urls.single(), wrongTrust.token, "/api/v1/info") } }
+            // OkHttp 5 may surface the TLS failure directly or wrap it in a route-fallback ConnectException.
+            val rejection = assertThrows(IOException::class.java) { runBlocking { gatewayJson(untrusted, wrongTrust.urls.single(), wrongTrust.token, "/api/v1/info") } }
             val rejectedByTls = generateSequence(rejection as Throwable?) { it.cause }
-                .any { failure -> failure.suppressed.any { it is javax.net.ssl.SSLHandshakeException } }
+                .flatMap { failure -> sequenceOf(failure) + failure.suppressed.asSequence() }
+                .any { it is javax.net.ssl.SSLHandshakeException }
             assertTrue("untrusted certificate rejection should retain the handshake failure", rejectedByTls)
+            assertEquals("untrusted certificate rejection must not send a request", 1, server.requestCount)
             untrusted.connectionPool.evictAll(); untrusted.dispatcher.executorService.shutdown()
             val wrongHost = Pairing.parse(pairingDocument(cert, "https://127.0.0.1:${server.port}"))
             assertThrows(javax.net.ssl.SSLPeerUnverifiedException::class.java) { runBlocking { gatewayJson(client, wrongHost.urls.single(), wrongHost.token, "/api/v1/info") } }
