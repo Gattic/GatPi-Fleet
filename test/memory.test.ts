@@ -435,11 +435,11 @@ test("a long list is read a window at a time around the cursor, which stays on i
 
 	assert.ok(wheel(250));
 	assert.deepEqual(memoryQuery(page.state), find({ offset: 100 }), "the window follows the cursor");
-	assert.match(frame(), /^▌ episodic +Assistant turn +4h11m 0\.45 +— inferred +content of mem_250 *$/m);
+	assert.match(frame(), /^▌ episodic +Assistant turn +4h11m 0\.45 +— inferred +(?:pi-message +)?content of mem_250 *$/m);
 	assert.match(frame(), /── Assistant turn · mem_250 · episodic · inferred ─/);
 	assert.doesNotMatch(frame(), /^[▌ ] …/m, "every row in view is among those read");
 	wheel(1000);
-	assert.match(frame(), /^▌ episodic +Assistant turn +7h30m 0\.45 +— inferred +content of mem_449 *$/m, "the cursor stops at the last memory");
+	assert.match(frame(), /^▌ episodic +Assistant turn +7h30m 0\.45 +— inferred +(?:pi-message +)?content of mem_449 *$/m, "the cursor stops at the last memory");
 	assert.match(frame(), /–450 of 450 /);
 	assert.deepEqual(memoryQuery(page.state), find({ offset: 300 }));
 	assert.ok(page.handleInput("k", ui.host));
