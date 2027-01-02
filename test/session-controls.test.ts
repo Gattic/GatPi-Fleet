@@ -9,6 +9,9 @@ import type { SessionRow } from "../src/manager/model/store.ts";
 import { emptyUsage, MAX_SUGGESTION_DIRECTION, type Command } from "../src/protocol/index.ts";
 import { commandRequest } from "../src/server/contract.ts";
 import { Sessions, summary } from "../src/server/sessions.ts";
+import { posixTest } from "./platform.ts";
+
+const posix = posixTest("the fake screen is a shell script");
 
 function fixture() {
 	const runtime = new ManagerRuntime({ hosts: ["box"] });
@@ -81,7 +84,7 @@ test("resume is a typed exited-only action for a saved conversation", async (t) 
 	assert.equal(resumed.mock.callCount(), 1);
 });
 
-test("local resume launches the exited session's saved conversation", async (t) => {
+posix("local resume launches the exited session's saved conversation", async (t) => {
 	const root = mkdtempSync(join(tmpdir(), "pi-dash-resume-"));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
 	const cwd = join(root, "project"); mkdirSync(cwd);
